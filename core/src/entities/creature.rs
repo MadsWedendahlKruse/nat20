@@ -199,6 +199,15 @@ impl EntityTemplate for CharacterTemplate {
             &self.level_up_decisions,
         );
 
+        systems::helpers::get_component_mut::<CharacterLevels>(&mut engine_state.world, entity)
+            .add_experience(
+                rules()
+                    .experience_per_level
+                    .get(&self.levels)
+                    .cloned()
+                    .unwrap_or(0),
+            );
+
         Ok(entity)
     }
 }
