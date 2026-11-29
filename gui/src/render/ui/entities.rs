@@ -165,7 +165,9 @@ fn render_overview(
             ui.same_line();
             render_if_present::<CreatureType>(ui, world, entity);
 
-            render_if_present::<CharacterLevels>(ui, world, entity);
+            if let Ok(levels) = world.get::<&CharacterLevels>(entity) {
+                levels.render_with_context(ui, true);
+            }
             render_if_present::<ChallengeRating>(ui, world, entity);
             render_if_present::<LifeState>(ui, world, entity);
             render_if_present::<HitPoints>(ui, world, entity);

@@ -379,7 +379,7 @@ impl ImguiRenderableMutWithContext<&mut EngineState> for CreatureDebugWindow {
             CreatureDebugState::Experience { amount } => {
                 ui.separator_with_text("Experience");
 
-                let width_token = ui.push_item_width(200.0);
+                let width_token = ui.push_item_width(70.0);
                 ui.input_scalar("Amount", amount)
                     .auto_select_all(true)
                     .enter_returns_true(true)

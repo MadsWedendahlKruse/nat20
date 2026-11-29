@@ -36,7 +36,7 @@ use nat20_core::{
         time::{TimeDuration, TimeMode},
     },
     engine::engine_state::EngineState,
-    registry::registry::FeatsRegistry,
+    registry::registry::{FeatsRegistry, rules},
     systems::{self, geometry::DisplacementTemplate},
 };
 use strum::IntoEnumIterator;
@@ -78,24 +78,58 @@ impl ImguiRenderable for CharacterLevels {
         }
         let all_classes = class_strings.join(", ");
         ui.text(all_classes);
+    }
+}
 
-        let xp_for_next_level = self.experience_for_next_level().unwrap_or(u32::MAX);
-        render_progress_bar(
-            ui,
-            self.experience(),
-            xp_for_next_level,
-            None,
-            self.experience() as f32 / xp_for_next_level as f32,
-            150.0,
-            "XP",
-            None,
-            Some(ProgressBarColor {
-                color_full: [0.5, 0.0, 1.0, 1.0],
-                color_empty: [0.5, 0.0, 1.0, 1.0],
-                color_full_bg: [0.25, 0.0, 0.5, 1.0],
-                color_empty_bg: [0.25, 0.0, 0.5, 1.0],
-            }),
-        );
+impl ImguiRenderableWithContext<bool> for CharacterLevels {
+    fn render_with_context(&self, ui: &imgui::Ui, render_xp: bool) {
+        self.render(ui);
+
+        if render_xp {
+            // Only render the XP from level n to n+1
+            let xp_current_level = rules()
+                .experience_per_level
+                .get(&(self.total_level()))
+                .copied()
+                .unwrap_or(0);
+            let xp_next_level = self.experience_for_next_level().unwrap_or(u32::MAX);
+            let xp_progress = self.experience() - xp_current_level;
+            let xp_total_needed = xp_next_level - xp_current_level;
+
+            render_progress_bar(
+                ui,
+                xp_progress,
+                xp_total_needed,
+                None,
+                xp_progress as f32 / xp_total_needed as f32,
+                150.0,
+                "XP",
+                None,
+                Some(ProgressBarColor {
+                    color_full: [0.5, 0.0, 1.0, 1.0],
+                    color_empty: [0.5, 0.0, 1.0, 1.0],
+                    color_full_bg: [0.25, 0.0, 0.5, 1.0],
+                    color_empty_bg: [0.25, 0.0, 0.5, 1.0],
+                }),
+            );
+
+            if ui.is_item_hovered() {
+                ui.tooltip(|| {
+                    ui.separator_with_text("Experience");
+                    ui.text(format!("Total XP: {}", self.experience()));
+                    ui.text(format!(
+                        "Total XP required for next level: {}",
+                        xp_next_level
+                    ));
+                    ui.text(format!(
+                        "Progress to next level: {}/{} ({:.2}%)",
+                        xp_progress,
+                        xp_total_needed,
+                        xp_progress as f32 / xp_total_needed as f32 * 100.0
+                    ));
+                });
+            }
+        }
     }
 }
 
