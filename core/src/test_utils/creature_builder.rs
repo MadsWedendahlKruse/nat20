@@ -5,7 +5,8 @@ use parry3d::na::Point3;
 
 use crate::{
     components::{
-        id::EntityIdentifier,
+        faction::FactionSet,
+        id::{EntityIdentifier, FactionId},
         resource::RechargeRule,
         time::{EntityClock, TimeMode},
     },
@@ -35,6 +36,7 @@ pub struct CreatureBuilder<T> {
     position: Option<(Point3<f32>, bool)>,
     time_mode: TimeMode,
     entity_id: Option<Entity>,
+    faction: Option<FactionId>,
 }
 
 impl CreatureBuilder<CharacterTemplate> {
@@ -75,6 +77,7 @@ where
             time_mode: TimeMode::RealTime,
             position: None,
             entity_id: None,
+            faction: None,
         }
     }
 
@@ -85,6 +88,11 @@ where
 
     pub fn time_mode(&mut self, time_mode: TimeMode) -> &mut Self {
         self.time_mode = time_mode;
+        self
+    }
+
+    pub fn faction(&mut self, faction: FactionId) -> &mut Self {
+        self.faction = Some(faction);
         self
     }
 
@@ -114,6 +122,14 @@ where
 
         systems::helpers::get_component_mut::<EntityClock>(&mut engine_state.world, entity)
             .set_mode(self.time_mode);
+
+        if let Some(faction) = &self.faction {
+            systems::helpers::set_component(
+                &mut engine_state.world,
+                entity,
+                FactionSet::from([faction.clone()]),
+            );
+        }
 
         let _ = systems::health::heal_full(&mut engine_state.world, entity);
 

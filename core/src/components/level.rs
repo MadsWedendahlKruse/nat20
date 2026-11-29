@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use crate::{
     components::id::{ClassId, SubclassId},
     registry::{
-        registry::{self, ClassesRegistry},
+        registry::{self, ClassesRegistry, rules},
         serialize::schema::impl_string_schema,
     },
 };
@@ -35,6 +35,16 @@ pub enum ChallengeRating {
     Quarter,
     Half,
     Full(u8),
+}
+
+impl ChallengeRating {
+    pub fn experience(&self) -> u32 {
+        rules()
+            .experience_by_challenge_rating
+            .get(self)
+            .cloned()
+            .unwrap_or(0)
+    }
 }
 
 impl FromStr for ChallengeRating {
@@ -98,6 +108,11 @@ impl_string_schema!(
     "description": "The challenge rating of a creature, representing its relative difficulty.",
     "example": ["1/8", "1/4", "1/2", "1", "2", "3"],
 );
+
+/// Marks a creature whose experience has been awarded, so it's never awarded twice,
+/// e.g. if it's revived and defeated again
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+pub struct ExperienceAwarded;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ClassLevelProgression {

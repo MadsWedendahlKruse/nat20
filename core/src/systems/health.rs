@@ -28,6 +28,13 @@ use crate::{
 };
 
 pub fn heal(world: &mut World, target: Entity, amount: u32) -> Option<LifeState> {
+    if world
+        .get::<&LifeState>(target)
+        .is_ok_and(|life_state| *life_state == LifeState::Dead)
+    {
+        return None;
+    }
+
     if let Ok(mut hit_points) = world.get::<&mut HitPoints>(target) {
         let hit_points_before = hit_points.current();
         hit_points.heal(amount);

@@ -47,6 +47,14 @@
                 "minimum": 0
             }
         },
+        "experience_distribution": {
+            "description": "Who receives the experience for defeating a creature, and how it's split",
+            "allOf": [
+                {
+                    "$ref": "#/definitions/ExperienceDistribution"
+                }
+            ]
+        },
         "experience_per_level": {
             "description": "The amount of experience required to reach each character level.",
             "type": "object",
@@ -73,13 +81,57 @@
         "default_character_faction",
         "default_resources",
         "experience_per_level",
-        "experience_by_challenge_rating"
+        "experience_by_challenge_rating",
+        "experience_distribution"
     ],
     "definitions": {
         "ActionId": {
             "description": "Registry id `[namespace::]action.<name>`, e.g. `nat20_core::action.example`. The namespace defaults to `nat20_core`.",
             "type": "string",
             "pattern": "^([A-Za-z0-9_]+::)?action[A-Za-z0-9_.]*$"
+        },
+        "ExperienceDistribution": {
+            "type": "object",
+            "properties": {
+                "recipients": {
+                    "$ref": "#/definitions/ExperienceRecipients"
+                },
+                "split": {
+                    "$ref": "#/definitions/ExperienceSplit"
+                }
+            },
+            "required": [
+                "recipients",
+                "split"
+            ]
+        },
+        "ExperienceRecipients": {
+            "oneOf": [
+                {
+                    "description": "Every character in the party",
+                    "type": "string",
+                    "const": "party"
+                },
+                {
+                    "description": "The characters participating in the defeated creature's encounter, or the\nparty if it wasn't in one",
+                    "type": "string",
+                    "const": "encounter_participants"
+                }
+            ]
+        },
+        "ExperienceSplit": {
+            "oneOf": [
+                {
+                    "description": "The experience is divided evenly between the recipients, rounding down",
+                    "type": "string",
+                    "const": "divided"
+                },
+                {
+                    "description": "Every recipient gets the full amount",
+                    "type": "string",
+                    "const": "full"
+                }
+            ]
         },
         "FactionId": {
             "description": "Registry id `[namespace::]faction.<name>`, e.g. `nat20_core::faction.example`. The namespace defaults to `nat20_core`.",

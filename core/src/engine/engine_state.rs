@@ -10,6 +10,7 @@ use crate::{
         actions::targeting::EntityFilter,
         activity::{Activity, ActivityError, ActivityState},
         d20::D20CheckDC,
+        health::life_state::LifeState,
     },
     engine::{
         action_prompt::{
@@ -570,6 +571,14 @@ impl EngineState {
                         .with_parent(Some(&event.id)),
                     );
                 }
+            }
+
+            EventKind::LifeStateChanged {
+                entity,
+                new_state: LifeState::Dead,
+                ..
+            } => {
+                systems::experience::award_for_defeat(self, entity.id(), &event.id);
             }
 
             EventKind::D20CheckPerformed { actor, result, dc } => {

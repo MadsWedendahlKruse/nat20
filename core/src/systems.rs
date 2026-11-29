@@ -7,6 +7,7 @@ pub mod d20;
 pub mod damage;
 pub mod effects;
 pub mod entities;
+pub mod experience;
 pub mod factions;
 pub mod feats;
 pub mod geometry;

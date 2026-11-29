@@ -45,6 +45,7 @@ pub fn event_log_level(event: &Event) -> LogLevel {
         EventKind::MovingOutOfReach { .. } => LogLevel::Debug,
         EventKind::ActionRequested { .. } => LogLevel::Info,
         EventKind::LifeStateChanged { .. } => LogLevel::Info,
+        EventKind::ExperienceGained { .. } => LogLevel::Info,
         EventKind::D20CheckPerformed { result, .. }
         | EventKind::D20CheckResolved { result, .. } => match result.check.kind() {
             D20CheckKind::SavingThrow(_) | D20CheckKind::Skill(_) => LogLevel::Info,
@@ -281,6 +282,14 @@ impl ImguiRenderableWithContext<&(&EngineState, &LogLevel)> for Event {
                     actor.as_ref().map(|a| a.name().as_str()),
                 );
                 TextSegments::new(segments).render(ui);
+            }
+            EventKind::ExperienceGained { entity, amount } => {
+                TextSegments::new(vec![
+                    (entity.name().to_string(), TextKind::Actor),
+                    ("gained".to_string(), TextKind::Normal),
+                    (format!("{amount} XP"), TextKind::Experience),
+                ])
+                .render(ui);
             }
             EventKind::D20CheckResolved { actor, result, dc }
             | EventKind::D20CheckPerformed { actor, result, dc } => {

@@ -8,7 +8,7 @@ use nat20_core::{
     },
     engine::event::EventKindTag,
     systems::time::RestKind,
-    test_utils::scenario::Scenario,
+    test_utils::scenario::{Operator, Scenario},
 };
 
 #[test]
@@ -95,4 +95,28 @@ fn rest_healing_announces_waking_up_under_the_rest() {
         .life_state_changed("fighter", LifeState::Normal)
         .parent(EventKindTag::RestFinished)
         .assert_event_count(1);
+}
+
+#[test]
+fn resting_does_not_revive_the_dead() {
+    let mut scenario = Scenario::new();
+    scenario
+        .spawn_hero("fighter", "hero.fighter")
+        .level(1)
+        .spawn();
+
+    // The first kill knocks them unconscious, and each hit after that is a failed
+    // death save
+    let mut fighter = scenario.probe("fighter");
+    for _ in 0..4 {
+        fighter.kill();
+    }
+    fighter.component(|life_state: &LifeState| assert_eq!(*life_state, LifeState::Dead));
+    fighter.rest(RestKind::Long).assert_hp(Operator::Equal(0));
+    // drop(fighter);
+
+    scenario
+        .event_filter()
+        .life_state_changed("fighter", LifeState::Normal)
+        .assert_event_count(0);
 }

@@ -72,5 +72,9 @@
         "28": 120000,
         "29": 135000,
         "30": 155000
+    },
+    "experience_distribution": {
+        "recipients": "party",
+        "split": "full"
     }
 }

@@ -31,6 +31,33 @@ pub struct Rules {
     /// The amount of experience awarded for defeating a creature of a given challenge
     /// rating.
     pub experience_by_challenge_rating: HashMap<ChallengeRating, u32>,
+    /// Who receives the experience for defeating a creature, and how it's split
+    pub experience_distribution: ExperienceDistribution,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct ExperienceDistribution {
+    pub recipients: ExperienceRecipients,
+    pub split: ExperienceSplit,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ExperienceRecipients {
+    /// Every character in the party
+    Party,
+    /// The characters participating in the defeated creature's encounter, or the
+    /// party if it wasn't in one
+    EncounterParticipants,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ExperienceSplit {
+    /// The experience is divided evenly between the recipients, rounding down
+    Divided,
+    /// Every recipient gets the full amount
+    Full,
 }
 
 impl Rules {

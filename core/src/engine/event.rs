@@ -89,6 +89,7 @@ impl Event {
                     Some(entity.id())
                 }
             }
+            EventKind::ExperienceGained { entity, .. } => Some(entity.id()),
             EventKind::D20CheckPerformed { actor, .. } => Some(actor.id()),
             EventKind::D20CheckResolved { actor, .. } => Some(actor.id()),
             EventKind::DamageRollPerformed { actor, .. } => Some(actor.id()),
@@ -146,6 +147,14 @@ pub enum EventKind {
         new_state: LifeState,
         /// The entity that caused the change, if any
         actor: Option<EntityIdentifier>,
+    },
+    /// Emitted as a child of whatever granted the experience (for now always the
+    /// `LifeStateChanged` of a defeated creature).
+    // TODO: Experience can come from more than defeating creatures, so this probably
+    // needs a more general `ExperienceSource`.
+    ExperienceGained {
+        entity: EntityIdentifier,
+        amount: u32,
     },
     /// The initial D20 roll which can be reacted to, e.g. with the Lucky feat.
     D20CheckPerformed {

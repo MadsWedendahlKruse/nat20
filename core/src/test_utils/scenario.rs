@@ -20,8 +20,11 @@ use crate::{
             DamageComponent, DamageComponentResult, DamageResistances, DamageRollResult, DamageType,
         },
         health::{hit_points::HitPoints, life_state::LifeState},
-        id::{ActionId, ActionVariantId, EffectId, EntityIdentifier, ItemId, ResourceId},
+        id::{
+            ActionId, ActionVariantId, EffectId, EntityIdentifier, FactionId, ItemId, ResourceId,
+        },
         items::equipment::slots::EquipmentSlot,
+        level::CharacterLevels,
         modifier::{
             FlatModifiable, FlatModifierMap, Modifiable, ModifierKind, ModifierKindResult,
             ModifierMap, ModifierResult, ModifierSource,
@@ -329,6 +332,11 @@ where
 
     pub fn time_mode(mut self, time_mode: TimeMode) -> Self {
         self.builder.time_mode(time_mode);
+        self
+    }
+
+    pub fn faction(mut self, faction: impl Into<FactionId>) -> Self {
+        self.builder.faction(faction.into());
         self
     }
 
@@ -674,6 +682,16 @@ impl ScenarioProbe<'_> {
 
     pub fn kill(&mut self) -> &mut Self {
         self.damage(1_000_000, DamageType::default())
+    }
+
+    /// Stands in for a revive payload, which doesn't exist yet: back to full HP
+    /// and `LifeState::Normal`, whatever state the creature was in
+    pub fn revive(&mut self) -> &mut Self {
+        let entity = self.entity();
+        let world = &mut self.scenario.engine_state.world;
+        systems::helpers::set_component(world, entity, LifeState::Normal);
+        let _ = systems::health::heal_full(world, entity);
+        self
     }
 
     #[track_caller]
@@ -1069,6 +1087,21 @@ impl ScenarioProbe<'_> {
             "Expected creature {:?} to have action {:?} on cooldown, but it was not found",
             self.creature(),
             action_id,
+        );
+        self
+    }
+
+    #[track_caller]
+    pub fn assert_experience(&mut self, operator: Operator<u32>) -> &mut Self {
+        let current =
+            systems::helpers::get_component::<CharacterLevels>(self.world(), self.entity())
+                .experience();
+        assert!(
+            operator.evaluate(&current),
+            "Expected creature {:?} to have experience satisfying condition {:?}, but it was {:?}",
+            self.creature(),
+            operator,
+            current
         );
         self
     }

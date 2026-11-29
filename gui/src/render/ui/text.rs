@@ -48,6 +48,7 @@ pub enum TextKind {
     // General purpose text colors
     Green,
     Red,
+    Experience,
 }
 
 impl TextKind {
@@ -66,6 +67,7 @@ impl TextKind {
             TextKind::Item(item_rarity) => item_rarity_color(item_rarity),
             TextKind::Green => Color::Green.into(),
             TextKind::Red => Color::Red.into(),
+            TextKind::Experience => [0.5, 0.0, 1.0, 1.0],
         }
     }
 }
