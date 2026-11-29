@@ -292,11 +292,14 @@ fn should_skip_turn(engine_state: &mut EngineState, current_entity: Entity) -> b
                             if next_state != *life_state {
                                 *life_state = next_state;
 
-                                CallbackResult::Event(Event::new(EventKind::LifeStateChanged {
-                                    entity: actor.clone(),
-                                    new_state: next_state,
-                                    actor: None,
-                                }))
+                                CallbackResult::Event(
+                                    Event::new(EventKind::LifeStateChanged {
+                                        entity: actor.clone(),
+                                        new_state: next_state,
+                                        actor: None,
+                                    })
+                                    .with_parent(Some(&event.id)),
+                                )
                             } else {
                                 CallbackResult::None
                             }

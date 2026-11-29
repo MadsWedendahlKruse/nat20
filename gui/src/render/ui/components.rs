@@ -1113,15 +1113,6 @@ pub fn new_life_state_text(
     }
 }
 
-impl ImguiRenderableWithContext<(&str, Option<&str>)> for Option<LifeState> {
-    // This is used to render a LifeState which is being transitioned to
-    fn render_with_context(&self, ui: &imgui::Ui, (entity, actor): (&str, Option<&str>)) {
-        if let Some(life_state) = self {
-            TextSegments::new(new_life_state_text(entity, life_state, actor)).render(ui);
-        }
-    }
-}
-
 impl ImguiRenderable for (&Option<DamageRollResult>, &Option<DamageMitigationResult>) {
     fn render(&self, ui: &imgui::Ui) {
         let (damage_roll, damage_taken) = self;

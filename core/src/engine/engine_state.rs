@@ -547,7 +547,7 @@ impl EngineState {
                 systems::actions::perform_action(self, action);
             }
 
-            EventKind::ActionResult { result, .. } => {
+            EventKind::ActionResult { result, actor, .. } => {
                 if let Some(parent) = event.parent.as_ref()
                     && let Some(parent_event) = self.event_log.get(parent)
                     && let EventKind::ActionRequested { action } = &parent_event.kind
@@ -558,6 +558,17 @@ impl EngineState {
                     for hook in hooks {
                         hook(self, &action, result);
                     }
+                }
+
+                for new_state in result.new_life_states() {
+                    self.process_event(
+                        Event::new(EventKind::LifeStateChanged {
+                            entity: result.target.clone(),
+                            new_state,
+                            actor: actor.clone(),
+                        })
+                        .with_parent(Some(&event.id)),
+                    );
                 }
             }
 

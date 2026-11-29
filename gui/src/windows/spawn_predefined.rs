@@ -61,7 +61,7 @@ impl Spawner {
 
         self.spawned_entity = Some(entity);
         // Ensure all resources are fully recharged
-        systems::time::on_rest_end(engine_state, &[entity], &RestKind::Long);
+        systems::time::on_rest_end(engine_state, &[entity], &RestKind::Long, None);
 
         EntityIdentifier::from_world(&engine_state.world, entity)
     }

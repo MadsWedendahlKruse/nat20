@@ -743,6 +743,16 @@ impl ActionResult {
         }
         &ActionConditionResolution::Unconditional
     }
+
+    pub fn new_life_states(&self) -> impl Iterator<Item = LifeState> {
+        self.components
+            .iter()
+            .filter_map(|component| match component {
+                ActionResultComponent::Damage(damage) => damage.new_life_state,
+                ActionResultComponent::Healing(healing) => healing.new_life_state,
+                _ => None,
+            })
+    }
 }
 
 /// Represents a provider of actions, which can be used to retrieve available actions

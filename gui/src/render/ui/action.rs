@@ -414,10 +414,6 @@ impl ImguiRenderableWithContext<(&Option<&EntityIdentifier>, &str)> for ActionRe
                     damage
                         .damage_taken
                         .render_with_context(ui, (target_name, no_damage_text, None));
-                    damage.new_life_state.render_with_context(
-                        ui,
-                        (target_name, actor.as_ref().map(|p| p.name().as_str())),
-                    );
                 });
 
                 if ui.is_item_hovered() {
@@ -452,10 +448,6 @@ impl ImguiRenderableWithContext<(&Option<&EntityIdentifier>, &str)> for ActionRe
                         ),
                     ])
                     .render(ui);
-                    healing.new_life_state.render_with_context(
-                        ui,
-                        (target_name, actor.as_ref().map(|p| p.name().as_str())),
-                    );
                 });
 
                 if ui.is_item_hovered() {

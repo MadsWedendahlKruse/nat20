@@ -13,7 +13,7 @@ use crate::{
     },
     engine::{
         engine_state::EngineState,
-        event::{Event, EventKind},
+        event::{Event, EventId, EventKind},
     },
     systems,
 };
@@ -196,16 +196,17 @@ pub fn finish_rest(
         });
     }
 
-    let event = Event::new(EventKind::RestFinished {
+    let rest_finished = Event::new(EventKind::RestFinished {
         kind: *first_kind,
         participants: participants
             .iter()
             .map(|&entity| EntityIdentifier::from_world(&engine_state.world, entity))
             .collect(),
     });
-    engine_state.process_event(event);
+    let rest_finished_id = rest_finished.id;
+    engine_state.process_event(rest_finished);
 
-    on_rest_end(engine_state, &participants, first_kind);
+    on_rest_end(engine_state, &participants, first_kind, Some(&rest_finished_id));
 
     Ok(())
 }
@@ -219,24 +220,40 @@ fn entities_in_combat(engine_state: &EngineState, participants: &[Entity]) -> Ve
         .collect()
 }
 
-pub fn on_rest_end(engine_state: &mut EngineState, participants: &[Entity], kind: &RestKind) {
+pub fn on_rest_end(
+    engine_state: &mut EngineState,
+    participants: &[Entity],
+    kind: &RestKind,
+    parent: Option<&EventId>,
+) {
     for &entity in participants {
         let world = &mut engine_state.world;
-        match kind {
+        let new_life_state = match kind {
             RestKind::Short => {
                 systems::resources::recharge(world, entity, &RechargeRule::Rest(RestKind::Short));
                 // SRD says we should spend Hit Dice here, but for now it's easier
                 // to just heal half our max HP
                 let half_max_hp =
                     systems::helpers::get_component::<HitPoints>(world, entity).max() / 2;
-                systems::health::heal(world, entity, half_max_hp);
+                systems::health::heal(world, entity, half_max_hp)
             }
 
             RestKind::Long => {
                 systems::resources::recharge(world, entity, &RechargeRule::Rest(RestKind::Long));
-                systems::health::heal_full(world, entity);
                 // TODO: Remove non-permanent effects?
+                systems::health::heal_full(world, entity)
             }
+        };
+
+        if let Some(new_state) = new_life_state {
+            engine_state.process_event(
+                Event::new(EventKind::LifeStateChanged {
+                    entity: EntityIdentifier::from_world(&engine_state.world, entity),
+                    new_state,
+                    actor: None,
+                })
+                .with_parent(parent),
+            );
         }
 
         // Hooks run last so they see the recharged, healed-up creature

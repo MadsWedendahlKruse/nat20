@@ -19,7 +19,7 @@ use crate::{
         damage::{
             DamageComponent, DamageComponentResult, DamageResistances, DamageRollResult, DamageType,
         },
-        health::hit_points::HitPoints,
+        health::{hit_points::HitPoints, life_state::LifeState},
         id::{ActionId, ActionVariantId, EffectId, EntityIdentifier, ItemId, ResourceId},
         items::equipment::slots::EquipmentSlot,
         modifier::{
@@ -35,7 +35,7 @@ use crate::{
         action_prompt::{ActionData, ActionDecision, ActionDecisionKind},
         encounter::EncounterId,
         engine_state::EngineState,
-        event::{Event, EventCallback, EventFilter, EventKind, EventScope},
+        event::{Event, EventCallback, EventFilter, EventKind, EventKindTag, EventScope},
     },
     entities::{
         common::EntityTemplate,
@@ -236,6 +236,7 @@ impl Scenario {
             scenario: self,
             actor: None,
             scope: None,
+            parent: None,
             kind: None,
         }
     }
@@ -1325,6 +1326,7 @@ pub struct ScenarioEventFilterBuilder<'s> {
     actor: Option<Entity>,
     scope: Option<EventScope>,
     kind: Option<EventFilterKind>,
+    parent: Option<EventKindTag>,
 }
 
 impl ScenarioEventFilterBuilder<'_> {
@@ -1348,6 +1350,12 @@ impl ScenarioEventFilterBuilder<'_> {
             .encounter_id
             .expect("Scenario has no encounter");
         self.scope = Some(EventScope::Encounter(encounter_id));
+        self
+    }
+
+    /// Only events that are children of an event of this kind
+    pub fn parent(mut self, parent: EventKindTag) -> Self {
+        self.parent = Some(parent);
         self
     }
 
@@ -1434,6 +1442,12 @@ impl ScenarioEventFilterBuilder<'_> {
         self
     }
 
+    pub fn life_state_changed(mut self, entity: impl Into<String>, new_state: LifeState) -> Self {
+        let entity = self.scenario.entity(&entity.into());
+        self.kind = Some(EventFilterKind::LifeStateChanged { entity, new_state });
+        self
+    }
+
     fn build(&self) -> EventFilter {
         EventFilter::new({
             let actor = self.actor;
@@ -1461,7 +1475,23 @@ impl ScenarioEventFilterBuilder<'_> {
     }
 
     pub fn filter(&self) -> Vec<&Event> {
-        self.scenario.filter_events(self.build())
+        let event_log = &self.scenario.engine_state.event_log;
+        self.scenario
+            .filter_events(self.build())
+            .into_iter()
+            .filter(|event| {
+                let Some(expected_parent) = self.parent else {
+                    return true;
+                };
+                event
+                    .parent
+                    .and_then(|parent| event_log.get(&parent))
+                    .is_some_and(|parent| {
+                        EventKindTag::from(&parent.kind) == expected_parent
+                            && parent.children.contains(&event.id)
+                    })
+            })
+            .collect()
     }
 
     #[track_caller]
@@ -1522,6 +1552,7 @@ impl std::fmt::Debug for ScenarioEventFilterBuilder<'_> {
         f.debug_struct("ScenarioEventFilterBuilder")
             .field("actor", &self.actor)
             .field("scope", &self.scope)
+            .field("parent", &self.parent)
             .field("kind", &self.kind)
             .finish()
     }
@@ -1548,6 +1579,10 @@ pub enum EventFilterKind {
     DamageDealt {
         target: Entity,
         damage: DamageComponent,
+    },
+    LifeStateChanged {
+        entity: Entity,
+        new_state: LifeState,
     },
 }
 
@@ -1668,6 +1703,16 @@ impl EventFilterKind {
 
                 false
             }
+
+            (
+                EventFilterKind::LifeStateChanged {
+                    entity: expected_entity,
+                    new_state: expected_state,
+                },
+                EventKind::LifeStateChanged {
+                    entity, new_state, ..
+                },
+            ) => entity.id() == *expected_entity && new_state == expected_state,
 
             _ => false,
         }
