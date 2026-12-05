@@ -1,5 +1,6 @@
 use std::{
     collections::HashMap,
+    fmt::Display,
     str::FromStr,
     sync::{Arc, LazyLock},
 };
@@ -11,7 +12,7 @@ use tracing::debug;
 use crate::{
     components::{
         actions::reaction::{
-            ReactionBody, ReactionBodyFunction, ReactionResult, ReactionTrigger,
+            ReactionBody, ReactionBodyFunction, ReactionResult, ReactionTargets, ReactionTrigger,
             ReactionTriggerFunction,
         },
         id::ScriptId,
@@ -25,7 +26,7 @@ use crate::{
     registry::{
         registry::rules,
         registry_reference::{self, RegistryReference},
-        serialize::schema::impl_string_schema,
+        serialize::{schema::impl_string_schema, targeting::TargetingDefinition},
     },
     scripts::script::ScriptFunction,
     systems,
@@ -155,6 +156,18 @@ pub struct ReactionTriggerDefinition {
     /// Event kinds that can trigger this reaction, checked before the
     /// trigger script runs.
     pub events: Vec<EventKindTag>,
+    pub targets: ReactionTargets,
+}
+
+impl ReactionTriggerDefinition {
+    pub fn validate_targets(&self, id: &dyn Display, targeting: &TargetingDefinition) {
+        assert_eq!(
+            self.targets == ReactionTargets::Reactor,
+            targeting.is_self_target(),
+            "{}: reaction `targets: reactor` goes with `self` targeting, and only with it",
+            id
+        );
+    }
 }
 
 impl From<ReactionTriggerDefinition> for ReactionTrigger {
@@ -162,6 +175,7 @@ impl From<ReactionTriggerDefinition> for ReactionTrigger {
         ReactionTrigger {
             events: def.events,
             function: def.script.function,
+            targets: def.targets,
         }
     }
 }

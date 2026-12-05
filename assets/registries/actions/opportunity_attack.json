@@ -47,7 +47,8 @@
         "script": "nat20_core::script.action.opportunity_attack",
         "events": [
             "moving_out_of_reach"
-        ]
+        ],
+        "targets": "trigger_actor"
     },
     "timeline": {
         "total_duration": 1.0,

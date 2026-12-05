@@ -1,0 +1,52 @@
+{
+    "id": "nat20_core::action.monster.redirect_attack",
+    "description": "When a creature the goblin can see makes an attack roll against it, the goblin can choose a Small or Medium ally within 5 feet of itself. The goblin and that ally swap places, and the ally becomes the target of the attack instead.",
+    "kind": {
+        "reaction": {
+            "body": "nat20_core::script.action.monster.redirect_attack"
+        }
+    },
+    "targeting": {
+        "kind": "single",
+        "range": "5 feet",
+        "line_of_sight": {
+            "trajectory": "ray"
+        },
+        "allowed_targets": [
+            {
+                "tag": "not_self"
+            },
+            {
+                "life_states": [
+                    "dead"
+                ],
+                "invert": true
+            },
+            {
+                "attitudes": [
+                    "friendly"
+                ]
+            },
+            {
+                "sizes": [
+                    "small",
+                    "medium"
+                ]
+            }
+        ]
+    },
+    "resource_cost": {
+        "nat20_core::resource.reaction": 1
+    },
+    "reaction_trigger": {
+        "script": "nat20_core::script.action.monster.redirect_attack",
+        "events": [
+            "d20_check_performed"
+        ],
+        "targets": "choose"
+    },
+    "timeline": {
+        "total_duration": 0.5,
+        "perform_time": 0.0
+    }
+}

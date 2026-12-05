@@ -10,6 +10,7 @@ use crate::{
                 AreaShapeFunction,
             },
             execution::{ActionExecution, ExecutionStatus, PhaseState, WaitReason},
+            reaction::ReactionTargets,
             targeting::{
                 AreaFilter, AreaShape, LineOfSightTrajectory, TargetInstance, TargetingCheck,
                 TargetingContext, TargetingError, TargetingKind,
@@ -746,42 +747,48 @@ pub fn available_reactions_to_event(
 
             if (trigger.function)(engine_state, &reactor, event) {
                 for (context, resource_cost) in &contexts_and_costs {
-                    let self_target = matches!(
-                        targeting_context(world, reactor, &reaction_id, context).kind,
-                        TargetingKind::SelfTarget
-                    );
-                    let target = if self_target {
-                        TargetInstance::entity(EntityIdentifier::from_world(world, reactor))
-                    } else {
-                        TargetInstance::entity(EntityIdentifier::from_world(
+                    let candidates = match trigger.targets {
+                        ReactionTargets::Reactor => vec![reactor],
+                        ReactionTargets::TriggerActor => vec![event.actor().unwrap()],
+                        // Only a broad phase; `action_usable_on_targets` does the
+                        // exact range, filter and line of sight checks
+                        ReactionTargets::Choose => systems::geometry::entities_in_range_of_entity(
                             world,
-                            event.actor().unwrap(),
-                        ))
+                            reactor,
+                            &targeting_context(world, reactor, &reaction_id, context)
+                                .range
+                                .max(),
+                        ),
                     };
 
-                    let usability_result = action_usable_on_targets(
-                        engine_state,
-                        reactor,
-                        &reaction_id,
-                        // TODO: For now assume that no reaction has variants
-                        None,
-                        context,
-                        resource_cost,
-                        &[target.clone()],
-                        skip_checks,
-                    );
+                    for candidate in candidates {
+                        let target =
+                            TargetInstance::entity(EntityIdentifier::from_world(world, candidate));
 
-                    if usability_result.is_ok() {
-                        reactions.push(
-                            ActionData::new(
-                                EntityIdentifier::from_world(world, reactor),
-                                reaction_id.clone(),
-                                context.clone(),
-                                resource_cost.clone(),
-                                vec![target],
-                            )
-                            .with_trigger_event(event.id),
+                        let usability_result = action_usable_on_targets(
+                            engine_state,
+                            reactor,
+                            &reaction_id,
+                            // TODO: For now assume that no reaction has variants
+                            None,
+                            context,
+                            resource_cost,
+                            &[target.clone()],
+                            skip_checks,
                         );
+
+                        if usability_result.is_ok() {
+                            reactions.push(
+                                ActionData::new(
+                                    EntityIdentifier::from_world(world, reactor),
+                                    reaction_id.clone(),
+                                    context.clone(),
+                                    resource_cost.clone(),
+                                    vec![target],
+                                )
+                                .with_trigger_event(event.id),
+                            );
+                        }
                     }
                 }
             }

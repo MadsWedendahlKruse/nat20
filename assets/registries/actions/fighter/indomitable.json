@@ -26,7 +26,8 @@
         "script": "nat20_core::script.action.fighter.indomitable",
         "events": [
             "d20_check_performed"
-        ]
+        ],
+        "targets": "reactor"
     },
     "timeline": {
         "total_duration": 1.0,

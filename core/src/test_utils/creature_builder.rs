@@ -5,6 +5,7 @@ use parry3d::na::Point3;
 
 use crate::{
     components::{
+        ai::PlayerControlledTag,
         faction::FactionSet,
         id::{EntityIdentifier, FactionId},
         resource::RechargeRule,
@@ -37,6 +38,7 @@ pub struct CreatureBuilder<T> {
     time_mode: TimeMode,
     entity_id: Option<Entity>,
     faction: Option<FactionId>,
+    player_controlled: bool,
 }
 
 impl CreatureBuilder<CharacterTemplate> {
@@ -65,6 +67,11 @@ impl CreatureBuilder<MonsterTemplate> {
             .clone();
         Self::new(MonsterTemplate { monster_id })
     }
+
+    pub fn player_controlled(&mut self) -> &mut Self {
+        self.player_controlled = true;
+        self
+    }
 }
 
 impl<T: EntityTemplate> CreatureBuilder<T>
@@ -78,6 +85,7 @@ where
             position: None,
             entity_id: None,
             faction: None,
+            player_controlled: false,
         }
     }
 
@@ -129,6 +137,10 @@ where
                 entity,
                 FactionSet::from([faction.clone()]),
             );
+        }
+
+        if self.player_controlled {
+            systems::helpers::set_component(&mut engine_state.world, entity, PlayerControlledTag);
         }
 
         let _ = systems::health::heal_full(&mut engine_state.world, entity);

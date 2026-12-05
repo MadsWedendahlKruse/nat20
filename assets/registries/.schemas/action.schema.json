@@ -682,6 +682,17 @@
             "type": "string",
             "pattern": "^([A-Za-z0-9_]+::)?class[A-Za-z0-9_.]*$"
         },
+        "CreatureSize": {
+            "type": "string",
+            "enum": [
+                "tiny",
+                "small",
+                "medium",
+                "large",
+                "huge",
+                "gargantuan"
+            ]
+        },
         "CreatureType": {
             "type": "string",
             "enum": [
@@ -1081,6 +1092,25 @@
                 {
                     "type": "object",
                     "properties": {
+                        "invert": {
+                            "type": "boolean",
+                            "default": false
+                        },
+                        "sizes": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/CreatureSize"
+                            },
+                            "uniqueItems": true
+                        }
+                    },
+                    "required": [
+                        "sizes"
+                    ]
+                },
+                {
+                    "type": "object",
+                    "properties": {
                         "attitudes": {
                             "type": "array",
                             "items": {
@@ -1408,6 +1438,26 @@
                 }
             ]
         },
+        "ReactionTargets": {
+            "description": "Who a reaction is aimed at once it triggers",
+            "oneOf": [
+                {
+                    "description": "e.g. Shield. Requires `self` targeting",
+                    "type": "string",
+                    "const": "reactor"
+                },
+                {
+                    "description": "The actor of the triggering event, e.g. Opportunity Attack",
+                    "type": "string",
+                    "const": "trigger_actor"
+                },
+                {
+                    "description": "One reaction option per entity the action's targeting allows, e.g. the\nally a Goblin Boss redirects an attack to",
+                    "type": "string",
+                    "const": "choose"
+                }
+            ]
+        },
         "ReactionTriggerDefinition": {
             "type": "object",
             "properties": {
@@ -1424,11 +1474,15 @@
                     "examples": [
                         "nat20_core::script.shield"
                     ]
+                },
+                "targets": {
+                    "$ref": "#/definitions/ReactionTargets"
                 }
             },
             "required": [
                 "script",
-                "events"
+                "events",
+                "targets"
             ]
         },
         "ScriptId": {

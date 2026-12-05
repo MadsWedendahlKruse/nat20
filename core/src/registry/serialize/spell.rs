@@ -42,6 +42,10 @@ pub struct SpellDefinition {
 
 impl From<SpellDefinition> for Spell {
     fn from(value: SpellDefinition) -> Self {
+        if let Some(reaction_trigger) = &value.reaction_trigger {
+            reaction_trigger.validate_targets(&value.id, &value.targeting);
+        }
+
         Spell::new(
             value.id,
             value.description,

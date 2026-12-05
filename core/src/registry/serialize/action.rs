@@ -157,6 +157,10 @@ impl From<ActionDefinition> for Action {
             value.contexts
         };
 
+        if let Some(reaction_trigger) = &value.reaction_trigger {
+            reaction_trigger.validate_targets(&value.id, &value.targeting);
+        }
+
         Action {
             id: value.id,
             description: value.description,

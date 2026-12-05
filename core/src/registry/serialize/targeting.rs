@@ -25,7 +25,7 @@ use crate::{
         },
         faction::Attitude,
         health::life_state::LifeState,
-        species::CreatureType,
+        species::{CreatureSize, CreatureType},
     },
     registry::serialize::{
         parser::{Evaluable, EvaluationError, IntExpression, Parser},
@@ -95,6 +95,15 @@ impl TargetingDefinition {
                 }
             }
             TargetingDefinition::Custom(definition) => definition.function(),
+        }
+    }
+
+    pub fn is_self_target(&self) -> bool {
+        match self {
+            TargetingDefinition::Default(name) => name == "self",
+            TargetingDefinition::Custom(definition) => {
+                matches!(definition.kind, TargetingKindDefinition::SelfTarget)
+            }
         }
     }
 }
@@ -305,6 +314,11 @@ pub enum EntityFilterDefinition {
         #[serde(default)]
         invert: bool,
     },
+    Size {
+        sizes: HashSet<CreatureSize>,
+        #[serde(default)]
+        invert: bool,
+    },
     Attitude {
         attitudes: HashSet<Attitude>,
         #[serde(default)]
@@ -350,6 +364,14 @@ impl EntityFilterDefinition {
                     EntityFilter::NotCreatureTypes(creature_types.clone())
                 } else {
                     EntityFilter::CreatureTypes(creature_types.clone())
+                }
+            }
+
+            EntityFilterDefinition::Size { sizes, invert } => {
+                if *invert {
+                    EntityFilter::NotSizes(sizes.clone())
+                } else {
+                    EntityFilter::Sizes(sizes.clone())
                 }
             }
 

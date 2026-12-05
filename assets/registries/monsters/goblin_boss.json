@@ -25,7 +25,8 @@
         "nat20_core::item.shortbow"
     ],
     "actions": [
-        "nat20_core::action.monster.nimble_escape"
+        "nat20_core::action.monster.nimble_escape",
+        "nat20_core::action.monster.redirect_attack"
     ],
     "skills": {
         "stealth": 6

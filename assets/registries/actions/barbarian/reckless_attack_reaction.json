@@ -13,7 +13,8 @@
         "script": "nat20_core::script.action.barbarian.reckless_attack_reaction",
         "events": [
             "d20_check_performed"
-        ]
+        ],
+        "targets": "reactor"
     },
     "timeline": {
         "perform_time": 0.5,

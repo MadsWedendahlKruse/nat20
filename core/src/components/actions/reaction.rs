@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use hecs::Entity;
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use tracing::{debug, warn};
 
@@ -23,6 +24,20 @@ pub struct ReactionTrigger {
     /// trigger function (typically Lua) runs.
     pub events: Vec<EventKindTag>,
     pub function: Arc<ReactionTriggerFunction>,
+    pub targets: ReactionTargets,
+}
+
+/// Who a reaction is aimed at once it triggers
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ReactionTargets {
+    /// e.g. Shield. Requires `self` targeting
+    Reactor,
+    /// The actor of the triggering event, e.g. Opportunity Attack
+    TriggerActor,
+    /// One reaction option per entity the action's targeting allows, e.g. the
+    /// ally a Goblin Boss redirects an attack to
+    Choose,
 }
 
 #[derive(Clone)]

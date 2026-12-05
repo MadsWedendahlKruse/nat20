@@ -2,7 +2,7 @@ use std::{collections::BTreeMap, str::FromStr};
 
 use hecs::{Entity, World};
 use mlua::{
-    FromLua, Function, IntoLua, Lua, MetaMethod, Table, UserData, UserDataFields, UserDataMethods,
+    AnyUserData, FromLua, Function, IntoLua, Lua, MetaMethod, Table, UserData, UserDataFields, UserDataMethods,
     Value::{self},
     prelude::{LuaError, LuaResult},
 };
@@ -558,6 +558,27 @@ impl UserData for D20CheckDC {
             })
         });
     }
+
+    fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
+        methods.add_method_mut(
+            "set_attack_target",
+            |_, this, (engine_state, target): (AnyUserData, ScriptEntity)| {
+                let D20CheckDC::AttackRoll {
+                    target: attack_target,
+                    ..
+                } = this
+                else {
+                    return Err(LuaError::RuntimeError(
+                        "set_attack_target: the check is not an attack roll".to_string(),
+                    ));
+                };
+                *attack_target = engine_state.borrow_scoped(|engine_state: &EngineState| {
+                    EntityIdentifier::from_world(&engine_state.world, target.into())
+                })?;
+                Ok(())
+            },
+        );
+    }
 }
 
 impl UserData for ModifierSource {}
@@ -671,6 +692,16 @@ impl UserData for ActionData {
         fields.add_field_method_get("action_id", |_, this| Ok(this.action_id.to_string()));
         fields.add_field_method_get("actor", |_, this| Ok(ScriptEntity::from(this.actor.id())));
         fields.add_field_method_get("action_context", |_, this| Ok(this.context.clone()));
+        fields.add_field_method_get("targets", |_, this| {
+            Ok(this
+                .targets
+                .iter()
+                .filter_map(|target| match target {
+                    TargetInstance::Entity { entity, .. } => Some(ScriptEntity::from(entity.id())),
+                    TargetInstance::Point(_) => None,
+                })
+                .collect::<Vec<_>>())
+        });
         fields.add_field_method_get("conditions", |_, this| {
             let action = ActionsRegistry::get(&this.action_id).ok_or_else(|| {
                 LuaError::RuntimeError(format!(
@@ -1067,6 +1098,11 @@ impl UserData for EngineState {
                 Ok(systems::effects::has_effect(this, target.into(), &id))
             },
         );
+
+        methods.add_method_mut("swap_positions", |_, this, (a, b): (ScriptEntity, ScriptEntity)| {
+            systems::geometry::swap_positions(&mut this.world, a.into(), b.into());
+            Ok(())
+        });
 
         methods.add_method_mut(
             "remove_effect",

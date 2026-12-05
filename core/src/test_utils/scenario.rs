@@ -306,6 +306,13 @@ impl<'s> ScenarioCreatureBuilder<'s, CharacterTemplate> {
     }
 }
 
+impl<'s> ScenarioCreatureBuilder<'s, MonsterTemplate> {
+    pub fn player_controlled(mut self) -> Self {
+        self.builder.player_controlled();
+        self
+    }
+}
+
 impl<'s, T: EntityTemplate> ScenarioCreatureBuilder<'s, T>
 where
     T::TemplateError: Debug,
@@ -794,6 +801,10 @@ impl ScenarioProbe<'_> {
 
     pub fn hp(&self) -> u32 {
         systems::helpers::get_component::<HitPoints>(self.world(), self.entity()).current()
+    }
+
+    pub fn armor_class(&self) -> i32 {
+        systems::loadout::armor_class(&self.scenario.engine_state, self.entity()).total()
     }
 
     pub fn max_hp(&self) -> u32 {

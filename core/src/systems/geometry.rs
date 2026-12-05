@@ -709,7 +709,7 @@ pub fn line_of_sight_entity_entity(
     to_entity: Entity,
     trajectory: &LineOfSightTrajectory,
 ) -> LineOfSightResult {
-    if from_entity == to_entity {
+    if from_entity == to_entity || matches!(trajectory, LineOfSightTrajectory::Ignore) {
         return LineOfSightResult {
             has_line_of_sight: true,
             raycast_result: None,
@@ -863,6 +863,16 @@ pub fn teleport_to(world: &mut World, entity: Entity, new_position: &Point3<f32>
     if let Ok(mut pose) = world.get::<&mut Pose>(entity) {
         pose.translation = (*new_position).into();
     }
+}
+
+pub fn swap_positions(world: &mut World, a: Entity, b: Entity) {
+    let (Some(position_a), Some(position_b)) =
+        (get_foot_position(world, a), get_foot_position(world, b))
+    else {
+        return;
+    };
+    teleport_to(world, a, &position_b);
+    teleport_to(world, b, &position_a);
 }
 
 pub fn teleport_to_ground(

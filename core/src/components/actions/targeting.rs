@@ -18,8 +18,11 @@ use uom::{
 
 use crate::{
     components::{
-        faction::Attitude, health::life_state::LifeState, id::EntityIdentifier,
-        items::equipment::weapon::MELEE_RANGE_REACH, species::CreatureType,
+        faction::Attitude,
+        health::life_state::LifeState,
+        id::EntityIdentifier,
+        items::equipment::weapon::MELEE_RANGE_REACH,
+        species::{CreatureSize, CreatureType},
     },
     engine::{engine_state::EngineState, geometry::WorldGeometry},
     registry::serialize::schema::impl_string_schema,
@@ -498,6 +501,9 @@ pub enum EntityFilter {
     CreatureTypes(HashSet<CreatureType>),
     NotCreatureTypes(HashSet<CreatureType>),
 
+    Sizes(HashSet<CreatureSize>),
+    NotSizes(HashSet<CreatureSize>),
+
     Attitudes(HashSet<Attitude>),
     NotAttitudes(HashSet<Attitude>),
 }
@@ -517,44 +523,29 @@ impl EntityFilter {
                 .get::<&EntityKind>(entity)
                 .is_ok_and(|kind| *kind == EntityKind::Monster),
 
-            EntityFilter::NotSelf => {
-                if let Some(actor) = actor {
-                    entity != actor
-                } else {
-                    true
-                }
-            }
+            EntityFilter::NotSelf => actor.map_or(true, |actor| entity != actor),
             EntityFilter::Specific(entities) => entities.contains(&entity),
 
-            EntityFilter::LifeStates(states) => {
-                if let Ok(life_state) = world.get::<&LifeState>(entity) {
-                    states.contains(&life_state)
-                } else {
-                    false
-                }
-            }
-            EntityFilter::NotLifeStates(states) => {
-                if let Ok(life_state) = world.get::<&LifeState>(entity) {
-                    !states.contains(&life_state)
-                } else {
-                    true
-                }
-            }
+            EntityFilter::LifeStates(states) => world
+                .get::<&LifeState>(entity)
+                .is_ok_and(|life_state| states.contains(&life_state)),
+            EntityFilter::NotLifeStates(states) => world
+                .get::<&LifeState>(entity)
+                .map_or(true, |life_state| !states.contains(&life_state)),
 
-            EntityFilter::CreatureTypes(types) => {
-                if let Ok(creature_type) = world.get::<&CreatureType>(entity) {
-                    types.contains(&creature_type)
-                } else {
-                    false
-                }
-            }
-            EntityFilter::NotCreatureTypes(types) => {
-                if let Ok(creature_type) = world.get::<&CreatureType>(entity) {
-                    !types.contains(&creature_type)
-                } else {
-                    true
-                }
-            }
+            EntityFilter::CreatureTypes(types) => world
+                .get::<&CreatureType>(entity)
+                .is_ok_and(|creature_type| types.contains(&creature_type)),
+            EntityFilter::NotCreatureTypes(types) => world
+                .get::<&CreatureType>(entity)
+                .map_or(true, |creature_type| !types.contains(&creature_type)),
+
+            EntityFilter::Sizes(sizes) => world
+                .get::<&CreatureSize>(entity)
+                .is_ok_and(|size| sizes.contains(&size)),
+            EntityFilter::NotSizes(sizes) => world
+                .get::<&CreatureSize>(entity)
+                .map_or(true, |size| !sizes.contains(&size)),
 
             EntityFilter::Attitudes(attitudes) => {
                 let Some(actor) = actor else {

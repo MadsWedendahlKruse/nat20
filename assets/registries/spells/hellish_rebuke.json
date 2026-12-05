@@ -49,7 +49,8 @@
         "script": "nat20_core::script.spell.hellish_rebuke",
         "events": [
             "action_result"
-        ]
+        ],
+        "targets": "trigger_actor"
     },
     "timeline": {
         "total_duration": 1.0,

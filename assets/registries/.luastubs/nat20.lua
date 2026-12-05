@@ -99,6 +99,7 @@ function ActionContext:is_ranged_attack() end
 ---@field action_id string
 ---@field actor ScriptEntity
 ---@field action_context ActionContext
+---@field targets ScriptEntity[] entity targets (points are left out)
 ---@field conditions ActionCondition[]
 local ActionData = {}
 ---@param resource_id string
@@ -247,6 +248,11 @@ function D20CheckResult:roll_mode() end
 ---@field kind D20CheckKind
 ---@field target ScriptEntity?
 local D20CheckDC = {}
+
+--- Errors if the check is not an attack roll.
+---@param engine_state EngineState
+---@param target ScriptEntity
+function D20CheckDC:set_attack_target(engine_state, target) end
 
 ------------------------------------------------------------
 -- Events
@@ -413,6 +419,12 @@ function EngineState:has_effect(target, effect_id) end
 ---@param target ScriptEntity
 ---@param effect_id string
 function EngineState:remove_effect(target, effect_id) end
+
+--- Teleports the two creatures to each other's positions.
+--- Not movement, so it provokes no Opportunity Attacks.
+---@param a ScriptEntity
+---@param b ScriptEntity
+function EngineState:swap_positions(a, b) end
 
 ---@param entity ScriptEntity
 ---@param effect_id string
