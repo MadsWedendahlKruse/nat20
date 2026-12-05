@@ -273,7 +273,7 @@ fn rage_requires_no_heavy_armor_and_no_active_rage() {
 
     scenario
         .probe("barbarian")
-        .equip("item.chainmail")
+        .equip("item.chain_mail")
         .assert_action_unavailable("action.barbarian.rage")
         .unequip(&EquipmentSlot::Armor)
         .assert_action_available("action.barbarian.rage");
@@ -316,7 +316,7 @@ fn rage_ends_when_equipping_heavy_armor() {
         .equip("item.studded_leather_armor")
         .assert_effect("effect.barbarian.rage")
         // Heavy armor does
-        .equip("item.chainmail")
+        .equip("item.chain_mail")
         .assert_no_effect("effect.barbarian.rage");
 }
 
@@ -364,9 +364,9 @@ fn unarmored_defense() {
             (ModifierSource::Ability(Ability::Constitution), 3),
         ]))
         // Equipping armor removes the unarmored defense bonus
-        .equip("item.chainmail")
+        .equip("item.chain_mail")
         .assert_armor_class(&FlatModifierMap::from_iter(vec![(
-            ModifierSource::Item(ItemId::new("nat20_core", "item.chainmail")),
+            ModifierSource::Item(ItemId::new("nat20_core", "item.chain_mail")),
             16,
         )]));
 }
@@ -545,7 +545,7 @@ fn fast_movement() {
         // Light armor keeps the bonus, Heavy armor suppresses it
         .equip("item.studded_leather_armor")
         .assert_movement_speed(Operator::Equal(base_speed + Length::new::<foot>(10.0)))
-        .equip("item.chainmail")
+        .equip("item.chain_mail")
         .assert_movement_speed(Operator::Equal(base_speed))
         // ...and taking it off brings it back, without the effect ever being re-applied
         .unequip(&EquipmentSlot::Armor)

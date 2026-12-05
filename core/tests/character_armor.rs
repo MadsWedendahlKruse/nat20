@@ -21,7 +21,7 @@ mod tests {
         let _ = systems::loadout::equip(
             &mut engine_state,
             character,
-            &ItemId::new("nat20_core", "item.chainmail"),
+            &ItemId::new("nat20_core", "item.chain_mail"),
         );
 
         let armor_class = systems::loadout::armor_class(&engine_state, character);

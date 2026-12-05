@@ -72,7 +72,7 @@ mod tests {
                     "choice.starting_equipment.fighter",
                     ChoiceItem::Equipment {
                         items: vec![
-                            (1, ItemId::new("nat20_core", "item.chainmail")),
+                            (1, ItemId::new("nat20_core", "item.chain_mail")),
                             (1, ItemId::new("nat20_core", "item.greatsword")),
                             (1, ItemId::new("nat20_core", "item.flail")),
                             (8, ItemId::new("nat20_core", "item.javelin")),

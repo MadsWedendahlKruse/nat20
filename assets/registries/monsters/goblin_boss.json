@@ -1,0 +1,37 @@
+{
+    "id": "nat20_core::monster.goblin_boss",
+    "name": "Goblin Boss",
+    "brain": "nat20_core::ai_controller.random",
+    "challenge_rating": "1",
+    "size": "small",
+    "creature_type": "fey",
+    "abilities": {
+        "strength": 10,
+        "dexterity": 15,
+        "constitution": 10,
+        "intelligence": 10,
+        "wisdom": 8,
+        "charisma": 8
+    },
+    "hit_points": 21,
+    "speed": "30 ft",
+    "factions": [
+        "nat20_core::faction.goblins"
+    ],
+    "gear": [
+        "nat20_core::item.chain_shirt",
+        "nat20_core::item.scimitar",
+        "nat20_core::item.shield",
+        "nat20_core::item.shortbow"
+    ],
+    "actions": [
+        "nat20_core::action.monster.nimble_escape"
+    ],
+    "skills": {
+        "stealth": 6
+    },
+    "effects": [
+        "nat20_core::effect.monster.advantage_damage_1d4",
+        "nat20_core::effect.extra_attack"
+    ]
+}

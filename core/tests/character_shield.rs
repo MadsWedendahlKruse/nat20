@@ -34,10 +34,10 @@ fn shield_armor_class() {
                 2,
             ),
         ]))
-        .equip("item.chainmail")
+        .equip("item.chain_mail")
         .assert_armor_class(&FlatModifierMap::from_iter(vec![
             (
-                ModifierSource::Item(ItemId::new("nat20_core", "item.chainmail")),
+                ModifierSource::Item(ItemId::new("nat20_core", "item.chain_mail")),
                 16,
             ),
             (
@@ -47,7 +47,7 @@ fn shield_armor_class() {
         ]))
         .unequip(&EquipmentSlot::MeleeOffHand)
         .assert_armor_class(&FlatModifierMap::from_iter(vec![(
-            ModifierSource::Item(ItemId::new("nat20_core", "item.chainmail")),
+            ModifierSource::Item(ItemId::new("nat20_core", "item.chain_mail")),
             16,
         )]));
 }

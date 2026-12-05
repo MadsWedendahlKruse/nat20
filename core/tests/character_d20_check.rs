@@ -114,7 +114,7 @@ mod tests {
         let _ = systems::loadout::equip(
             &mut engine_state,
             character,
-            &ItemId::new("nat20_core", "item.chainmail"),
+            &ItemId::new("nat20_core", "item.chain_mail"),
         );
 
         let result = systems::helpers::get_component::<SkillSet>(&engine_state.world, character)

@@ -1,0 +1,18 @@
+{
+	"item": {
+		"id": "nat20_core::item.chain_shirt",
+		"name": "Chain shirt",
+		"description": "A shirt made of interlocking metal rings, providing good protection while allowing flexibility.",
+		"weight": "20 lb",
+		"value": "50 GP",
+		"rarity": "uncommon"
+	},
+	"armor_type": "medium",
+	"armor_class": 13,
+	"dexterity_bonus": {
+		"limited": 2
+	},
+	"effects": [
+		"nat20_core::effect.item.armor_stealth_disadvantage"
+	]
+}
