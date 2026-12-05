@@ -1,0 +1,32 @@
+{
+    "id": "nat20_core::monster.goblin_minion",
+    "name": "Goblin Minion",
+    "brain": "nat20_core::ai_controller.random",
+    "challenge_rating": "1/8",
+    "size": "small",
+    "creature_type": "fey",
+    "abilities": {
+        "strength": 8,
+        "dexterity": 15,
+        "constitution": 10,
+        "intelligence": 10,
+        "wisdom": 8,
+        "charisma": 8
+    },
+    "hit_points": 7,
+    "speed": "30 ft",
+    "factions": [
+        "nat20_core::faction.goblins"
+    ],
+    "gear": [
+        "nat20_core::item.dagger",
+        "nat20_core::item.dagger",
+        "nat20_core::item.dagger"
+    ],
+    "actions": [
+        "nat20_core::action.monster.nimble_escape"
+    ],
+    "skills": {
+        "stealth": 6
+    }
+}

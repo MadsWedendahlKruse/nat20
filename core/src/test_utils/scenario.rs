@@ -23,7 +23,10 @@ use crate::{
         id::{
             ActionId, ActionVariantId, EffectId, EntityIdentifier, FactionId, ItemId, ResourceId,
         },
-        items::equipment::slots::EquipmentSlot,
+        items::{
+            equipment::{loadout::Loadout, slots::EquipmentSlot},
+            inventory::{Inventory, InventoryItemIdentifier},
+        },
         level::CharacterLevels,
         modifier::{
             FlatModifiable, FlatModifierMap, Modifiable, ModifierKind, ModifierKindResult,
@@ -49,7 +52,7 @@ use crate::{
         engine::{EngineLoadBlocker, EngineSaveBlocker, SaveFileSource, SaveFileTarget},
         registry::LoadPolicy,
     },
-    systems::{self, time::RestKind},
+    systems::{self, inventory::InventoryEquipError, time::RestKind},
     test_utils::{creature_builder::CreatureBuilder, fixtures},
 };
 
@@ -651,6 +654,42 @@ impl ScenarioProbe<'_> {
     pub fn unequip(&mut self, slot: &EquipmentSlot) -> &mut Self {
         let entity = self.entity();
         systems::loadout::unequip(&mut self.scenario.engine_state, entity, slot);
+        self
+    }
+
+    pub fn give_item(&mut self, item: impl Into<ItemId>) -> &mut Self {
+        let entity = self.entity();
+        systems::inventory::add_item(&mut self.scenario.engine_state.world, entity, item.into());
+        self
+    }
+
+    pub fn try_equip_from_inventory(
+        &mut self,
+        item: InventoryItemIdentifier,
+    ) -> Result<(), InventoryEquipError> {
+        let entity = self.entity();
+        systems::inventory::equip(&mut self.scenario.engine_state, entity, &item)
+    }
+
+    #[track_caller]
+    pub fn equip_from_inventory(&mut self, item: InventoryItemIdentifier) -> &mut Self {
+        if let Err(error) = self.try_equip_from_inventory(item.clone()) {
+            panic!(
+                "Failed to equip {item:?} from the inventory of {:?}: {error:?}",
+                self.creature()
+            );
+        }
+        self
+    }
+
+    #[track_caller]
+    pub fn unequip_to_inventory(&mut self, slot: &EquipmentSlot) -> &mut Self {
+        let entity = self.entity();
+        if let Err(error) =
+            systems::inventory::unequip(&mut self.scenario.engine_state, entity, slot)
+        {
+            panic!("Failed to unequip {slot:?} on {:?}: {error:?}", self.creature());
+        }
         self
     }
 
@@ -1310,6 +1349,34 @@ impl ScenarioProbe<'_> {
             modifiers,
             armor_class.modifiers()
         );
+        self
+    }
+
+    #[track_caller]
+    pub fn assert_inventory(&mut self, items: &[&str]) -> &mut Self {
+        let expected = items.iter().map(|&item| ItemId::from(item)).collect::<Vec<_>>();
+        let inventory = systems::helpers::get_component::<Inventory>(self.world(), self.entity());
+        assert_eq!(
+            inventory.items(),
+            expected.as_slice(),
+            "Unexpected inventory for creature {:?}",
+            self.creature()
+        );
+        drop(inventory);
+        self
+    }
+
+    #[track_caller]
+    pub fn assert_equipped(&mut self, slot: &EquipmentSlot, item: Option<&str>) -> &mut Self {
+        let expected = item.map(ItemId::from);
+        let loadout = systems::helpers::get_component::<Loadout>(self.world(), self.entity());
+        assert_eq!(
+            loadout.item_in_slot(slot),
+            expected.as_ref(),
+            "Unexpected item in {slot:?} for creature {:?}",
+            self.creature()
+        );
+        drop(loadout);
         self
     }
 

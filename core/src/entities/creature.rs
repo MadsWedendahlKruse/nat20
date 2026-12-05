@@ -30,7 +30,7 @@ use crate::{
                 loadout::Loadout,
                 weapon::WeaponProficiencyMap,
             },
-            inventory::{Inventory, ItemInstance},
+            inventory::{Inventory, InventoryItemIdentifier, ItemInstance},
         },
         level::{ChallengeRating, CharacterLevels},
         modifier::{KeyedModifiable, ModifierSource},
@@ -238,6 +238,7 @@ from_world!(
         // TODO: alignment?
         // TODO: ArmorClass or just Loadout?
         pub loadout: Loadout,
+        pub inventory: Inventory,
         pub spellbook: Spellbook,
         pub resources: ResourceMap,
         pub effects: EffectManager,
@@ -284,6 +285,7 @@ impl Monster {
             saving_throws: SavingThrowSet::default(),
             resistances: DamageResistances::default(),
             loadout: Loadout::default(),
+            inventory: Inventory::default(),
             spellbook: Spellbook::new(),
             resources: ResourceMap::default(),
             effects: EffectManager::new(),
@@ -347,6 +349,9 @@ impl EntityTemplate for MonsterTemplate {
         );
 
         for item_id in &monster.gear {
+            let index =
+                systems::inventory::add_item(&mut engine_state.world, entity, item_id.clone());
+
             // Monsters are considered proficient with all their equipment
             // so we can add proficiency for what they equip
             match ItemsRegistry::get(item_id).unwrap() {
@@ -374,7 +379,11 @@ impl EntityTemplate for MonsterTemplate {
                 _ => {}
             }
 
-            if let Err(error) = systems::loadout::equip(engine_state, entity, item_id) {
+            if let Err(error) = systems::inventory::equip(
+                engine_state,
+                entity,
+                &InventoryItemIdentifier::Index(index),
+            ) {
                 warn!(
                     "Failed to equip item {:?} on entity {:?}: {:?}",
                     item_id, entity, error

@@ -2,7 +2,7 @@ use hecs::{Entity, World};
 use nat20_core::{
     components::items::{
         equipment::slots::EquipmentSlot,
-        inventory::{Inventory, ItemContainer, ItemInstance},
+        inventory::{Inventory, InventoryItemIdentifier, ItemContainer, ItemInstance},
         item::Item,
     },
     engine::engine_state::EngineState,
@@ -202,9 +202,13 @@ pub fn render_loadout_inventory(ui: &imgui::Ui, engine_state: &mut EngineState, 
 
             InteractMode::DoubleClick => {
                 let result = systems::inventory::unequip(engine_state, entity, &slot);
-                if let Some(item) = result {
-                    debug!("Unequipped item: {:?}", item);
-                    systems::inventory::add_item(&mut engine_state.world, entity, item);
+                match result {
+                    Ok(()) => {
+                        info!("Unequipped item from slot: {:?}", slot);
+                    }
+                    Err(err) => {
+                        error!("Failed to unequip item: {:?}", err);
+                    }
                 }
             }
 
@@ -238,21 +242,14 @@ pub fn render_loadout_inventory(ui: &imgui::Ui, engine_state: &mut EngineState, 
                 InteractMode::DoubleClick => {
                     // Try to equip the item
                     debug!("Double-clicked on inventory item: {:?}", item);
-                    let result = systems::inventory::equip(engine_state, entity, &item);
+                    let result = systems::inventory::equip(
+                        engine_state,
+                        entity,
+                        &InventoryItemIdentifier::Index(index),
+                    );
                     match result {
-                        Ok(unequipped_items) => {
+                        Ok(()) => {
                             info!("Equipped item: {:?}", item);
-                            // Remove the item that was equipped from the inventory
-                            systems::inventory::remove_item(&mut engine_state.world, entity, index);
-                            for unequipped_item in unequipped_items {
-                                info!("Unequipped item: {:?}", unequipped_item);
-                                // Add unequipped items back to inventory
-                                systems::inventory::add_item(
-                                    &mut engine_state.world,
-                                    entity,
-                                    unequipped_item,
-                                );
-                            }
                         }
                         Err(err) => {
                             error!("Failed to equip item: {:?}", err);

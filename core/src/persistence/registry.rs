@@ -20,7 +20,7 @@ use crate::{
                 loadout::Loadout,
                 weapon::{WeaponCategory, WeaponKind, WeaponProficiencyMap},
             },
-            inventory::Inventory,
+            inventory::{Inventory, InventoryItemIdentifier, ItemIdFilter},
         },
         modifier::{KeyedFlatModifiable, Modifiable, ModifierSource},
         resource::ResourceMap,
@@ -252,9 +252,10 @@ fn missing_policy(reference: &RegistryReference) -> MissingPolicy {
             let item_id = item_id.clone();
             move |save_file| {
                 for (_entity, inventory) in save_file.world.query_mut::<&mut Inventory>() {
-                    while let Some(index) = inventory.find_item(&item_id) {
-                        inventory.remove_item(index);
-                    }
+                    inventory.remove_item(InventoryItemIdentifier::Id {
+                        id: item_id.clone(),
+                        filter: ItemIdFilter::All,
+                    });
                 }
             }
         })),

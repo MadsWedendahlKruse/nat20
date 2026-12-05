@@ -139,24 +139,78 @@ impl Inventory {
         }
     }
 
-    pub fn add_item(&mut self, item: ItemId) {
+    pub fn add_item(&mut self, item: ItemId) -> usize {
         self.items.push(item);
+        self.items.len() - 1
     }
 
-    pub fn remove_item(&mut self, index: usize) -> Option<ItemId> {
-        if index < self.items.len() {
-            Some(self.items.remove(index))
-        } else {
-            None
+    pub fn remove_item(&mut self, item: InventoryItemIdentifier) -> Vec<ItemId> {
+        let mut removed_items = Vec::new();
+        match item {
+            InventoryItemIdentifier::Id { id, filter } => {
+                let indices = self.find_item(&id, &filter);
+                for &index in indices.iter().rev() {
+                    removed_items.push(self.items.remove(index));
+                }
+            }
+            InventoryItemIdentifier::Index(index) => {
+                if index < self.items.len() {
+                    removed_items.push(self.items.remove(index));
+                }
+            }
         }
+        removed_items
     }
 
     pub fn items(&self) -> &[ItemId] {
         &self.items
     }
 
-    pub fn find_item(&self, item_id: &ItemId) -> Option<usize> {
-        self.items.iter().position(|id| id == item_id)
+    pub fn find_item(&self, id: &ItemId, filter: &ItemIdFilter) -> Vec<usize> {
+        let mut indices = Vec::new();
+
+        match filter {
+            ItemIdFilter::First => {
+                if let Some(index) = self.items.iter().position(|item_id| item_id == id) {
+                    indices.push(index);
+                }
+            }
+            ItemIdFilter::Last => {
+                if let Some(index) = self.items.iter().rposition(|item_id| item_id == id) {
+                    indices.push(index);
+                }
+            }
+            ItemIdFilter::All => {
+                for (index, item_id) in self.items.iter().enumerate() {
+                    if item_id == id {
+                        indices.push(index);
+                    }
+                }
+            }
+            ItemIdFilter::FirstN(count) => {
+                for (index, item_id) in self.items.iter().enumerate() {
+                    if item_id == id {
+                        indices.push(index);
+                        if indices.len() == *count {
+                            break;
+                        }
+                    }
+                }
+            }
+            ItemIdFilter::LastN(count) => {
+                for (index, item_id) in self.items.iter().enumerate().rev() {
+                    if item_id == id {
+                        indices.push(index);
+                        if indices.len() == *count {
+                            break;
+                        }
+                    }
+                }
+                indices.reverse();
+            }
+        }
+
+        indices
     }
 
     pub fn money(&self) -> &MonetaryValue {
@@ -175,4 +229,30 @@ impl Inventory {
         }
         Ok(())
     }
+}
+
+// TODO: Pretty long name?
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub enum InventoryItemIdentifier {
+    Id { id: ItemId, filter: ItemIdFilter },
+    Index(usize),
+}
+
+impl InventoryItemIdentifier {
+    pub fn id(id: ItemId) -> Self {
+        Self::Id {
+            id,
+            filter: ItemIdFilter::default(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub enum ItemIdFilter {
+    #[default]
+    First,
+    Last,
+    All,
+    FirstN(usize),
+    LastN(usize),
 }

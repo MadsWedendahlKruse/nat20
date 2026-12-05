@@ -6,6 +6,13 @@
         "abilities": {
             "$ref": "#/definitions/AbilityScoreDefinition"
         },
+        "actions": {
+            "type": "array",
+            "default": [],
+            "items": {
+                "$ref": "#/definitions/ActionId"
+            }
+        },
         "brain": {
             "$ref": "#/definitions/AIControllerId"
         },
@@ -24,6 +31,13 @@
         "creature_type": {
             "$ref": "#/definitions/CreatureType"
         },
+        "effects": {
+            "type": "array",
+            "default": [],
+            "items": {
+                "$ref": "#/definitions/EffectId"
+            }
+        },
         "factions": {
             "type": "array",
             "items": {
@@ -33,6 +47,7 @@
         },
         "gear": {
             "type": "array",
+            "default": [],
             "items": {
                 "$ref": "#/definitions/ItemId"
             }
@@ -51,6 +66,89 @@
         "size": {
             "$ref": "#/definitions/CreatureSize"
         },
+        "skills": {
+            "type": "object",
+            "properties": {
+                "acrobatics": {
+                    "type": "integer",
+                    "format": "int32"
+                },
+                "animal_handling": {
+                    "type": "integer",
+                    "format": "int32"
+                },
+                "arcana": {
+                    "type": "integer",
+                    "format": "int32"
+                },
+                "athletics": {
+                    "type": "integer",
+                    "format": "int32"
+                },
+                "deception": {
+                    "type": "integer",
+                    "format": "int32"
+                },
+                "history": {
+                    "type": "integer",
+                    "format": "int32"
+                },
+                "initiative": {
+                    "type": "integer",
+                    "format": "int32"
+                },
+                "insight": {
+                    "type": "integer",
+                    "format": "int32"
+                },
+                "intimidation": {
+                    "type": "integer",
+                    "format": "int32"
+                },
+                "investigation": {
+                    "type": "integer",
+                    "format": "int32"
+                },
+                "medicine": {
+                    "type": "integer",
+                    "format": "int32"
+                },
+                "nature": {
+                    "type": "integer",
+                    "format": "int32"
+                },
+                "perception": {
+                    "type": "integer",
+                    "format": "int32"
+                },
+                "performance": {
+                    "type": "integer",
+                    "format": "int32"
+                },
+                "persuasion": {
+                    "type": "integer",
+                    "format": "int32"
+                },
+                "religion": {
+                    "type": "integer",
+                    "format": "int32"
+                },
+                "sleight_of_hand": {
+                    "type": "integer",
+                    "format": "int32"
+                },
+                "stealth": {
+                    "type": "integer",
+                    "format": "int32"
+                },
+                "survival": {
+                    "type": "integer",
+                    "format": "int32"
+                }
+            },
+            "additionalProperties": false,
+            "default": {}
+        },
         "speed": {
             "description": "`<integer expression> <unit>` (e.g. `10 + spell_level ft` for a length) where the unit is one of `m`/`meter(s)`, `ft`/`foot`/`feet`. Expressions may use the variables `spell_level`, `caster_level`, `character_level` and `<class>.level` (e.g. `class.wizard.level`).",
             "type": "string"
@@ -66,8 +164,7 @@
         "creature_type",
         "speed",
         "abilities",
-        "factions",
-        "gear"
+        "factions"
     ],
     "definitions": {
         "AIControllerId": {
@@ -125,6 +222,11 @@
                 "charisma"
             ]
         },
+        "ActionId": {
+            "description": "Registry id `[namespace::]action.<name>`, e.g. `nat20_core::action.example`. The namespace defaults to `nat20_core`.",
+            "type": "string",
+            "pattern": "^([A-Za-z0-9_]+::)?action[A-Za-z0-9_.]*$"
+        },
         "CreatureSize": {
             "type": "string",
             "enum": [
@@ -154,6 +256,11 @@
                 "plant",
                 "undead"
             ]
+        },
+        "EffectId": {
+            "description": "Registry id `[namespace::]effect.<name>`, e.g. `nat20_core::effect.example`. The namespace defaults to `nat20_core`.",
+            "type": "string",
+            "pattern": "^([A-Za-z0-9_]+::)?effect[A-Za-z0-9_.]*$"
         },
         "FactionId": {
             "description": "Registry id `[namespace::]faction.<name>`, e.g. `nat20_core::faction.example`. The namespace defaults to `nat20_core`.",
