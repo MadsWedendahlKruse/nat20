@@ -10,7 +10,7 @@
     ],
     "on_action": [
         {
-            "script": "nat20_core::script.effect.hex_reapply"
+            "script": "nat20_core::script.effect.spell.hex_reapply"
         }
     ]
 }

@@ -1,0 +1,10 @@
+{
+    "id": "nat20_core::effect.monster.advantage_damage_1d4",
+    "kind": "buff",
+    "description": "The creature deals an extra 1d4 damage if its weapon attacks have advantage.",
+    "post_damage_roll": [
+        {
+            "script": "nat20_core::script.effect.monster.advantage_damage_1d4"
+        }
+    ]
+}

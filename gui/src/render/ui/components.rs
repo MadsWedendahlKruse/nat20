@@ -136,7 +136,7 @@ impl ImguiRenderableWithContext<bool> for CharacterLevels {
 impl ImguiRenderable for ChallengeRating {
     fn render(&self, ui: &imgui::Ui) {
         // TODO: Not sure if we should write level or challenge rating
-        ui.text(format!("Level {}", self.total_level()));
+        ui.text(format!("Challenge Rating {}", self));
     }
 }
 

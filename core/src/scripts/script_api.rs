@@ -365,6 +365,14 @@ where
             .get_advantage(&parse_source(&source)?)
             .map(|advantage| advantage.to_string().to_lowercase()))
     });
+
+    methods.add_method("roll_mode", |_, this, ()| {
+        Ok(match this.roll_mode() {
+            RollMode::Normal => "normal",
+            RollMode::Advantage => "advantage",
+            RollMode::Disadvantage => "disadvantage",
+        })
+    });
 }
 
 impl UserData for D20Check {
@@ -376,13 +384,6 @@ impl UserData for D20Check {
                 .map(|ability| ability.to_string().to_lowercase()))
         });
         fields.add_field_method_get("modifiers", |_, this| Ok(this.modifiers().clone()));
-        fields.add_field_method_get("roll_mode", |_, this| {
-            Ok(match this.roll_mode() {
-                RollMode::Normal => "normal",
-                RollMode::Advantage => "advantage",
-                RollMode::Disadvantage => "disadvantage",
-            })
-        });
         fields.add_field_method_get("action_id", |_, this| {
             Ok(this.action().map(|action| action.to_string()))
         });
@@ -721,6 +722,15 @@ impl UserData for ActionConditionResolution {
         methods.add_method("is_saving_throw", |_, this, ()| Ok(this.is_saving_throw()));
         methods.add_method("is_success", |_, this, ()| Ok(this.is_success()));
         methods.add_method("is_crit", |_, this, ()| Ok(this.is_crit()));
+        methods.add_method("as_attack_roll", |_, this, ()| {
+            if let ActionConditionResolution::Conditional { dc, result } = this
+                && let D20CheckDC::AttackRoll { .. } = dc
+            {
+                Ok(Some(result.clone()))
+            } else {
+                Ok(None)
+            }
+        });
     }
 }
 

@@ -1,6 +1,6 @@
 {
     "id": "nat20_core::monster.goblin_tank",
-    "name": "Goblin Warrior",
+    "name": "Goblin Tank",
     "brain": "nat20_core::ai_controller.random",
     "challenge_rating": "1/4",
     "size": "small",

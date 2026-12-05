@@ -33,7 +33,8 @@ use crate::{
             inventory::{Inventory, ItemInstance},
         },
         level::{ChallengeRating, CharacterLevels},
-        modifier::ModifierSource,
+        modifier::{KeyedModifiable, ModifierSource},
+        proficiency::{Proficiency, ProficiencyLevel},
         resource::ResourceMap,
         saving_throw::SavingThrowSet,
         scratchpad::Scratchpad,
@@ -337,6 +338,14 @@ impl EntityTemplate for MonsterTemplate {
         let entity =
             entities::common::spawn_bundle(engine_state, Monster::from(monster.clone()), id);
 
+        systems::effects::add_permanent_effects(
+            engine_state,
+            entity,
+            &monster.effects,
+            &ModifierSource::Base,
+            None,
+        );
+
         for item_id in &monster.gear {
             // Monsters are considered proficient with all their equipment
             // so we can add proficiency for what they equip
@@ -370,6 +379,28 @@ impl EntityTemplate for MonsterTemplate {
                     "Failed to equip item {:?} on entity {:?}: {:?}",
                     item_id, entity, error
                 );
+            }
+        }
+
+        for action in &monster.actions {
+            systems::actions::add_action(&mut engine_state.world, entity, action);
+        }
+
+        for (skill, bonus) in &monster.skills {
+            systems::helpers::get_component_mut::<SkillSet>(&mut engine_state.world, entity)
+                .set_proficiency(
+                    skill,
+                    Proficiency::new(ProficiencyLevel::Proficient, ModifierSource::Base),
+                );
+
+            // Add whatever modifier is necessary to reach the desired bonus
+            let result = systems::helpers::get_component::<SkillSet>(&engine_state.world, entity)
+                .get(skill)
+                .roll_hooks(engine_state, entity);
+            let total = result.modifier_result.total();
+            if total < *bonus {
+                systems::helpers::get_component_mut::<SkillSet>(&mut engine_state.world, entity)
+                    .add_modifier(skill, ModifierSource::Base, bonus - total);
             }
         }
 

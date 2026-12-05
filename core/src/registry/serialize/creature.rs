@@ -8,8 +8,9 @@ use crate::{
         ability::{Ability, AbilityScoreMap},
         faction::FactionSet,
         health::hit_points::HitPoints,
-        id::{AIControllerId, IdProvider, ItemId, MonsterId, Name},
+        id::{AIControllerId, ActionId, EffectId, IdProvider, ItemId, MonsterId, Name},
         level::ChallengeRating,
+        skill::Skill,
         species::{CreatureSize, CreatureType},
         speed::Speed,
     },
@@ -56,7 +57,14 @@ pub struct MonsterDefinition {
     pub speed: LengthExpressionDefinition,
     pub abilities: AbilityScoreDefinition,
     pub factions: FactionSet,
+    #[serde(default)]
     pub gear: Vec<ItemId>,
+    #[serde(default)]
+    pub actions: Vec<ActionId>,
+    #[serde(default)]
+    pub skills: HashMap<Skill, i32>,
+    #[serde(default)]
+    pub effects: Vec<EffectId>,
 }
 
 impl IdProvider for MonsterDefinition {

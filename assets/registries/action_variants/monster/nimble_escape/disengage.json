@@ -1,0 +1,27 @@
+{
+    "id": "nat20_core::variant.monster.nimble_escape.disengage",
+    "description": "Your movement doesn't provoke opportunity attacks for the rest of the turn.",
+    "phases": [
+        {
+            "payload": {
+                "components": [
+                    {
+                        "effect": {
+                            "effect_id": "nat20_core::effect.disengage",
+                            "lifetime": {
+                                "turn_boundary": {
+                                    "entity": "applier",
+                                    "boundary": "start",
+                                    "duration": {
+                                        "turns": 1
+                                    }
+                                }
+                            }
+                        }
+                    }
+                ],
+                "delivery": "immediate"
+            }
+        }
+    ]
+}

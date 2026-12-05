@@ -23,5 +23,14 @@
         "nat20_core::item.scimitar",
         "nat20_core::item.shield",
         "nat20_core::item.shortbow"
+    ],
+    "actions": [
+        "nat20_core::action.monster.nimble_escape"
+    ],
+    "skills": {
+        "stealth": 6
+    },
+    "effects": [
+        "nat20_core::effect.monster.advantage_damage_1d4"
     ]
 }

@@ -1,0 +1,20 @@
+{
+    "id": "nat20_core::action.monster.nimble_escape",
+    "description": "Take the Disengage or Hide action as a bonus action.",
+    "kind": {
+        "variant": {
+            "variants": [
+                "nat20_core::variant.monster.nimble_escape.disengage",
+                "nat20_core::variant.monster.nimble_escape.hide"
+            ]
+        }
+    },
+    "targeting": "self",
+    "resource_cost": {
+        "nat20_core::resource.bonus_action": 1
+    },
+    "timeline": {
+        "total_duration": 1.0,
+        "perform_time": 0.5
+    }
+}

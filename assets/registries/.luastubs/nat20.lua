@@ -144,6 +144,9 @@ function ActionConditionResolution:is_success() end
 ---@return boolean
 function ActionConditionResolution:is_crit() end
 
+---@return D20CheckResult
+function ActionConditionResolution:as_attack_roll() end
+
 ---@class ActionResult
 ---@field target ScriptEntity
 local ActionResult = {}
@@ -181,7 +184,6 @@ function D20CheckKind:attack_roll() end
 ---@field kind D20CheckKind
 ---@field ability string?
 ---@field modifiers ModifierMap
----@field roll_mode string -- normal/advantage/disadvantage
 ---@field action_id string?
 local D20Check = {}
 ---@param advantage string -- advantage/disadvantage
@@ -194,6 +196,9 @@ function D20Check:remove_advantage(source) end
 ---@param source string
 ---@return string? -- advantage/disadvantage
 function D20Check:get_advantage(source) end
+
+---@return string -- normal/advantage/disadvantage
+function D20Check:roll_mode() end
 
 --- Give up any Advantage on this roll. The entries stay in the breakdown, but stop
 --- counting towards the roll mode
@@ -234,6 +239,9 @@ function D20CheckResult:add_advantage(advantage, source) end
 ---@param source string
 ---@param force_use_new boolean
 function D20CheckResult:reroll_bonus(bonus, source, force_use_new) end
+
+---@return string -- normal/advantage/disadvantage
+function D20CheckResult:roll_mode() end
 
 ---@class D20CheckDC
 ---@field kind D20CheckKind
