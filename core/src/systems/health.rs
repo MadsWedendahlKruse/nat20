@@ -179,20 +179,11 @@ pub fn damage(
 
         let temporary_effects = systems::effects::remove_temporary_effects(engine_state, target);
 
-        for effect in temporary_effects {
-            if let Some(applier) = effect.applier
-                && applier != target
-            {
-                // Check if the applier is concentrating on the target and break concentration if so
-                let spellbook = systems::helpers::get_component_mut::<Spellbook>(
-                    &mut engine_state.world,
-                    applier,
-                );
-                spellbook
-                    .concentration_tracker_mut()
-                    .remove_instances_by_entity(target);
-            }
-        }
+        systems::spells::release_concentration_on(
+            &mut engine_state.world,
+            target,
+            temporary_effects.iter().map(|effect| effect.applier),
+        );
 
         // Unblock pending events waiting for the entity to act (if any)
         // TODO: I can't think of a scenario where this would happen, but I've got

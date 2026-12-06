@@ -10,8 +10,10 @@ use crate::{
         actions::targeting::EntityFilter,
         activity::{Activity, ActivityError, ActivityState},
         d20::D20CheckDC,
+        effects::effect_manager::EffectManager,
         health::life_state::LifeState,
         id::{EntityIdentifier, Name},
+        spells::spellbook::Spellbook,
     },
     engine::{
         action_prompt::{
@@ -679,7 +681,27 @@ impl EngineState {
             None
         };
 
+        // Break any concentration the entity is maintaining
+        if self.world.satisfies::<&Spellbook>(entity).unwrap_or(false) {
+            systems::spells::break_concentration(self, entity);
+        }
+
+        // Release any concentration on this entity by other casters
+        let appliers: Vec<_> = self
+            .world
+            .get::<&EffectManager>(entity)
+            .map(|effects| {
+                effects
+                    .effects
+                    .values()
+                    .map(|effect| effect.applier)
+                    .collect()
+            })
+            .unwrap_or_default();
+        systems::spells::release_concentration_on(&mut self.world, entity, appliers);
+
         systems::effects::unregister_all_end_conditions(self, entity);
+
         self.entity_census.record_departure(&self.world, entity);
         self.world.despawn(entity)?;
 

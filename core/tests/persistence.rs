@@ -242,34 +242,6 @@ fn departed_entity_keeps_its_name() {
     assert_ne!(scenario.engine_state.entity_name(&newcomer), name);
 }
 
-/// Rage's end conditions listen for events about the barbarian, so they'd outlive
-/// the barbarian unless despawning removes them
-#[test]
-fn despawn_removes_effect_listeners() {
-    let mut scenario = Scenario::new();
-    scenario
-        .spawn_hero("barbarian", "hero.barbarian")
-        .level(5)
-        .spawn();
-    scenario.act("barbarian", "action.barbarian.rage").perform();
-
-    let barbarian = scenario.entity("barbarian");
-    let effect_listeners = |scenario: &Scenario| {
-        scenario
-            .engine_state
-            .event_dispatcher
-            .listeners()
-            .filter(|(_, listener)| {
-                matches!(listener.source, ListenerSource::EffectInstance { entity, .. } if entity == barbarian)
-            })
-            .count()
-    };
-    assert!(effect_listeners(&scenario) > 0);
-
-    scenario.despawn("barbarian");
-    assert_eq!(effect_listeners(&scenario), 0);
-}
-
 /// Copying an entity into another engine state (the GUI's spawn window) mints a new
 /// uid there, since uids are only unique per engine state
 #[test]

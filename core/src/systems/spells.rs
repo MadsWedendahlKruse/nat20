@@ -330,6 +330,25 @@ pub fn break_concentration(engine_state: &mut EngineState, target: Entity) {
     }
 }
 
+/// Drops `target` from the concentration of whoever applied effects to it, for when
+/// those effects are gone without the concentration breaking (the target died or
+/// was despawned)
+pub fn release_concentration_on(
+    world: &mut World,
+    target: Entity,
+    appliers: impl IntoIterator<Item = Option<Entity>>,
+) {
+    for applier in appliers.into_iter().flatten() {
+        if applier != target
+            && let Ok(mut spellbook) = world.get::<&mut Spellbook>(applier)
+        {
+            spellbook
+                .concentration_tracker_mut()
+                .remove_instances_by_entity(target);
+        }
+    }
+}
+
 pub fn break_concentration_if_spell(engine_state: &mut EngineState, action: &ActionData) {
     let spell_id = action.action_id.clone().into();
     if let Some(spell) = SpellsRegistry::get(&spell_id)
