@@ -5,6 +5,7 @@ use nat20_core::{
     components::{
         ability::Ability,
         d20::{D20CheckKind, D20CheckOutcome},
+        damage::AttackSource,
         id::{EffectId, EntityIdentifier, ResourceId, SpeciesId},
         modifier::ModifierSource,
         resource::{ResourceBudget, ResourceBudgetKind, ResourceMap, ResourceMergePolicy},
@@ -17,6 +18,7 @@ use nat20_core::{
         registry::LoadPolicy,
         world::{should_save, snapshot},
     },
+    systems,
     test_utils::scenario::Scenario,
 };
 
@@ -240,6 +242,52 @@ fn departed_entity_keeps_its_name() {
     assert_ne!(newcomer, goblin);
     assert_eq!(scenario.engine_state.entity_name(&goblin), name);
     assert_ne!(scenario.engine_state.entity_name(&newcomer), name);
+}
+
+/// An effect outliving its applier mustn't take whoever gets the applier's slot after
+/// a load for its applier
+#[test]
+fn departed_applier_is_not_a_newcomer() {
+    let mut scenario = Scenario::new();
+    scenario
+        .spawn_hero("wizard", "hero.wizard")
+        .level(4)
+        .spawn();
+    scenario
+        .spawn_monster("goblin", "monster.goblin_warrior")
+        .spawn();
+    scenario
+        .probe("wizard")
+        .d20_force_outcome(
+            D20CheckKind::AttackRoll(AttackSource::Spell),
+            D20CheckOutcome::Success,
+        )
+        .act("action.ray_of_frost")
+        .target_entity("goblin")
+        .perform();
+    let wizard = scenario.entity("wizard");
+    scenario.despawn("wizard");
+
+    let save_file = scenario.save_to_target(SaveFileTarget::String).unwrap();
+    scenario
+        .load_from_source(save_file, LoadPolicy::Strict, true)
+        .unwrap();
+    scenario.spawn_hero("newcomer", "hero.fighter").spawn();
+    assert_eq!(
+        scenario.entity("newcomer"),
+        wizard,
+        "The case this guards against: the newcomer took the wizard's slot"
+    );
+
+    // Manually dig out the applier
+    let world = &scenario.engine_state.world;
+    let effects = systems::effects::effects(world, scenario.entity("goblin"));
+    let ray_of_frost = effects
+        .effects
+        .values()
+        .find(|instance| instance.effect_id.to_string().contains("ray_of_frost"))
+        .expect("Ray of Frost should outlive its caster");
+    assert_eq!(ray_of_frost.applier(world), None);
 }
 
 /// Copying an entity into another engine state (the GUI's spawn window) mints a new

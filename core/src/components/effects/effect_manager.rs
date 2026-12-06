@@ -1,6 +1,6 @@
 use std::collections::HashSet;
 
-use hecs::Entity;
+use hecs::{Entity, World};
 use serde::{Deserialize, Serialize};
 
 use crate::{
@@ -18,7 +18,7 @@ use crate::{
         modifier::{Modifiable, ModifierSource},
         resource::ResourceAmountMap,
         speed::Speed,
-        time::TimeStep,
+        time::{TimeStep, TurnBoundary},
     },
     engine::{action_prompt::ActionData, engine_state::EngineState},
     systems,
@@ -66,6 +66,12 @@ impl EffectManager {
             if instance.is_expired() {
                 self.marked_for_removal.insert(instance.instance_id);
             }
+        }
+    }
+
+    pub fn handover_lifetimes(&mut self, from: Entity, boundary: TurnBoundary, to: Entity) {
+        for instance in self.effects.values_mut() {
+            instance.handover_lifetime(from, boundary, to);
         }
     }
 
@@ -132,6 +138,7 @@ impl EffectManager {
 
     pub fn collect_hooks_with_applier<H: Clone>(
         &self,
+        world: &World,
         get_hook: impl Fn(&Effect) -> Option<&H>,
     ) -> Vec<(H, Option<Entity>)> {
         self.effects
@@ -139,7 +146,7 @@ impl EffectManager {
             .filter_map(|inst| {
                 get_hook(inst.effect())
                     .cloned()
-                    .map(|hook| (hook, inst.applier))
+                    .map(|hook| (hook, inst.applier(world)))
             })
             .collect()
     }

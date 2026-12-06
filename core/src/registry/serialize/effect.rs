@@ -901,7 +901,9 @@ impl HookEffect<AttackedHook> for AttackedHookDefinition {
                         if let Some(attacked_by) = attacked_by {
                             // Only apply if the attacker matches the reference
                             let attacker_matches = match attacked_by {
-                                EffectEntiyReference::Applier => effect.applier == Some(attacker),
+                                EffectEntiyReference::Applier => {
+                                    effect.applier(&engine_state.world) == Some(attacker)
+                                }
                                 // Target reference doesn't make sense here?
                                 EffectEntiyReference::Target => false,
                             };

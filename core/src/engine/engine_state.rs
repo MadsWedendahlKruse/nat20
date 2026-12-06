@@ -694,7 +694,7 @@ impl EngineState {
                 effects
                     .effects
                     .values()
-                    .map(|effect| effect.applier)
+                    .map(|effect| effect.applier(&self.world))
                     .collect()
             })
             .unwrap_or_default();

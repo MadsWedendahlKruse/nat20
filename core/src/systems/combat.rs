@@ -338,6 +338,23 @@ pub fn remove_participant(
     // If the current participant is removed make sure their turn actually ends
     // and is advanced to the next participant
     let was_current = encounter.current_entity() == entity;
+    let next_entity = encounter.next_in_initiative(entity);
+
+    // If the current participant is removed, effect lifetimes keyed on their turn
+    // will never fire.
+    // As a little trick, we therefore hand over the lifetimes to the next participant
+    // in the encounter, which allows the effect lifetimes to continue progressing
+    // as before, even though the original participant is no longer active.
+    if let Some(next_entity) = next_entity {
+        handover_lifetimes(
+            engine_state,
+            encounter_id,
+            entity,
+            TurnBoundary::End,
+            next_entity,
+        );
+    }
+
     if was_current {
         advance_turn(engine_state, encounter_id);
     }
@@ -349,7 +366,39 @@ pub fn remove_participant(
 
     if encounter.is_empty() {
         end_encounter(engine_state, &encounter_id);
-    } else if was_current {
+        return;
+    }
+
+    if was_current {
         start_turn(engine_state, encounter_id);
+    }
+
+    if let Some(next_entity) = next_entity {
+        handover_lifetimes(
+            engine_state,
+            encounter_id,
+            entity,
+            TurnBoundary::Start,
+            next_entity,
+        );
+    }
+}
+
+fn handover_lifetimes(
+    engine_state: &mut EngineState,
+    encounter_id: EncounterId,
+    from: Entity,
+    boundary: TurnBoundary,
+    to: Entity,
+) {
+    let Some(encounter) = engine_state.encounter(&encounter_id) else {
+        return;
+    };
+    // `from` may already be gone from the world (despawned) but not yet from the encounter
+    for participant in encounter.participants(&engine_state.world, &[EntityFilter::All]) {
+        if participant != from {
+            systems::effects::effects_mut(&mut engine_state.world, participant)
+                .handover_lifetimes(from, boundary, to);
+        }
     }
 }

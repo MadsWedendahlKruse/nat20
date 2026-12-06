@@ -2,6 +2,7 @@ use nat20_core::{
     components::{
         ability::Ability,
         d20::{D20CheckKind, D20CheckOutcome, RollMode},
+        damage::AttackSource,
         saving_throw::SavingThrowKind,
     },
     test_utils::scenario::Scenario,
@@ -42,6 +43,63 @@ fn despawned_participant_is_removed_from_the_turn_order(
     for handle in turn_order {
         scenario.probe(handle).end_turn();
     }
+}
+
+/// Ray of Frost lasts until the start of the caster's next turn. With the caster gone,
+/// it ends when the caster's turn would have started: right before the fighter's
+#[rstest]
+#[case::during_casters_turn(0)]
+#[case::after_casters_turn(1)]
+fn effect_timed_by_departed_participant_counts_on_follower(#[case] turns_before_despawn: usize) {
+    let mut scenario = Scenario::new();
+    scenario
+        .spawn_hero("wizard", "hero.wizard")
+        .level(4)
+        .spawn();
+    scenario
+        .spawn_hero("fighter", "hero.fighter")
+        .level(1)
+        .position([0.0, 0.0, 3.0], true)
+        .spawn();
+    scenario
+        .spawn_monster("goblin", "monster.goblin_warrior")
+        .position([3.0, 0.0, 0.0], true)
+        .spawn();
+    scenario
+        .encounter()
+        .initiative_order(vec!["wizard", "fighter", "goblin"])
+        .build();
+
+    scenario
+        .probe("wizard")
+        .d20_force_outcome(
+            D20CheckKind::AttackRoll(AttackSource::Spell),
+            D20CheckOutcome::Success,
+        )
+        .act("action.ray_of_frost")
+        .target_entity("goblin")
+        .perform();
+    scenario
+        .probe("goblin")
+        .assert_effect("effect.spell.ray_of_frost");
+
+    let turns = ["wizard", "fighter", "goblin"];
+    for &handle in &turns[..turns_before_despawn] {
+        scenario.probe(handle).end_turn();
+    }
+    scenario.despawn("wizard");
+
+    scenario
+        .probe("goblin")
+        .assert_effect("effect.spell.ray_of_frost");
+    scenario.probe("fighter").end_turn();
+    scenario
+        .probe("goblin")
+        .assert_effect("effect.spell.ray_of_frost");
+    scenario.probe("goblin").end_turn();
+    scenario
+        .probe("goblin")
+        .assert_no_effect("effect.spell.ray_of_frost");
 }
 
 #[test]

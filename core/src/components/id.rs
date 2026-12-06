@@ -273,6 +273,15 @@ impl EntityIdentifier {
         self.uid
     }
 
+    /// The entity, if it's still in the world. A stored identifier can outlive its
+    /// entity, and after a load its slot may belong to someone else.
+    pub fn live_entity(&self, world: &hecs::World) -> Option<Entity> {
+        world
+            .get::<&EntityUid>(self.entity)
+            .is_ok_and(|uid| *uid == self.uid)
+            .then_some(self.entity)
+    }
+
     #[track_caller]
     pub fn from_world(world: &hecs::World, entity: Entity) -> Self {
         let uid = *world.get::<&EntityUid>(entity).unwrap_or_else(|_| {

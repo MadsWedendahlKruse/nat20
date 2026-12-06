@@ -59,6 +59,15 @@ impl Encounter {
             .collect()
     }
 
+    pub fn next_in_initiative(&self, entity: Entity) -> Option<Entity> {
+        let index = self
+            .initiative_order
+            .iter()
+            .position(|(e, _)| *e == entity)?;
+        let (next, _) = self.initiative_order[(index + 1) % self.initiative_order.len()];
+        (next != entity).then_some(next)
+    }
+
     pub fn is_empty(&self) -> bool {
         self.participants.is_empty()
     }

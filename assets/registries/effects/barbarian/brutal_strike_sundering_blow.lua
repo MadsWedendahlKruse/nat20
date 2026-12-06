@@ -4,7 +4,7 @@ local function attacked_hook(engine_state, effect, victim, attacker, check)
         return
     end
 
-    if effect.applier ~= attacker then
+    if effect:applier(engine_state) ~= attacker then
         check:add_modifier("5", "nat20_core::effect.barbarian.brutal_strike.sundering_blow")
     end
 end

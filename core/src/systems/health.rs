@@ -156,7 +156,7 @@ pub fn damage(
 
     if killed_by_damage {
         let pre_death_hooks: Vec<_> = systems::effects::effects(&engine_state.world, target)
-            .collect_hooks_with_applier(|effect| effect.pre_death.as_ref());
+            .collect_hooks_with_applier(&engine_state.world, |effect| effect.pre_death.as_ref());
         for (hook, applier) in pre_death_hooks {
             hook(engine_state, target, killer, applier);
         }
@@ -172,18 +172,18 @@ pub fn damage(
 
         // Trigger death hooks and remove effects that are not permanent
         let death_hooks: Vec<_> = systems::effects::effects(&engine_state.world, target)
-            .collect_hooks_with_applier(|effect| effect.on_death.as_ref());
+            .collect_hooks_with_applier(&engine_state.world, |effect| effect.on_death.as_ref());
         for (hook, applier) in death_hooks {
             hook(engine_state, target, killer, applier);
         }
 
         let temporary_effects = systems::effects::remove_temporary_effects(engine_state, target);
 
-        systems::spells::release_concentration_on(
-            &mut engine_state.world,
-            target,
-            temporary_effects.iter().map(|effect| effect.applier),
-        );
+        let appliers: Vec<_> = temporary_effects
+            .iter()
+            .map(|effect| effect.applier(&engine_state.world))
+            .collect();
+        systems::spells::release_concentration_on(&mut engine_state.world, target, appliers);
 
         // Unblock pending events waiting for the entity to act (if any)
         // TODO: I can't think of a scenario where this would happen, but I've got

@@ -2,7 +2,8 @@ use std::{collections::BTreeMap, str::FromStr};
 
 use hecs::{Entity, World};
 use mlua::{
-    AnyUserData, FromLua, Function, IntoLua, Lua, MetaMethod, Table, UserData, UserDataFields, UserDataMethods,
+    AnyUserData, FromLua, Function, IntoLua, Lua, MetaMethod, Table, UserData, UserDataFields,
+    UserDataMethods,
     Value::{self},
     prelude::{LuaError, LuaResult},
 };
@@ -306,8 +307,13 @@ impl UserData for EffectInstance {
     fn add_fields<F: UserDataFields<Self>>(fields: &mut F) {
         fields.add_field_method_get("effect_id", |_, this| Ok(this.effect_id.to_string()));
         fields.add_field_method_get("source", |_, this| Ok(this.source.to_string()));
-        fields.add_field_method_get("applier", |_, this| {
-            Ok(this.applier.map(ScriptEntity::from))
+    }
+
+    fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
+        methods.add_method("applier", |_, this, engine_state: AnyUserData| {
+            engine_state.borrow_scoped(|engine_state: &EngineState| {
+                this.applier(&engine_state.world).map(ScriptEntity::from)
+            })
         });
     }
 }
@@ -1099,10 +1105,13 @@ impl UserData for EngineState {
             },
         );
 
-        methods.add_method_mut("swap_positions", |_, this, (a, b): (ScriptEntity, ScriptEntity)| {
-            systems::geometry::swap_positions(&mut this.world, a.into(), b.into());
-            Ok(())
-        });
+        methods.add_method_mut(
+            "swap_positions",
+            |_, this, (a, b): (ScriptEntity, ScriptEntity)| {
+                systems::geometry::swap_positions(&mut this.world, a.into(), b.into());
+                Ok(())
+            },
+        );
 
         methods.add_method_mut(
             "remove_effect",

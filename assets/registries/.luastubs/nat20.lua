@@ -69,7 +69,12 @@ function DamageResult:damage_taken_total() end
 ---@class EffectInstance
 ---@field effect_id string
 ---@field source string
----@field applier ScriptEntity?
+local EffectInstance = {}
+
+---Who applied the effect, or nil if they've left the world
+---@param engine_state EngineState
+---@return ScriptEntity?
+function EffectInstance:applier(engine_state) end
 
 ------------------------------------------------------------
 -- Action context / views

@@ -62,8 +62,12 @@ pub fn add_effect_template(
     context: Option<&ActionContext>,
     action_resolution: ActionConditionResolution,
 ) -> EffectApplicationResult {
-    let (parent_id, mut effect_instances) =
-        template.instantiate(applier, target, source, action_resolution);
+    let (parent_id, mut effect_instances) = template.instantiate(
+        EntityIdentifier::from_world(&engine_state.world, applier),
+        target,
+        source,
+        action_resolution,
+    );
 
     {
         let applier_effects = effects(&engine_state.world, applier);
@@ -104,14 +108,20 @@ pub fn add_effect_template(
 }
 
 /// Registers the end conditions of every effect on `entity`, for an entity whose
-/// effects didn't arrive through `add_effect_template` (loaded from a save, copied
-/// from another engine state)
+/// effects didn't arrive through `add_effect_template` (loaded from a save)
 pub fn register_all_end_conditions(engine_state: &mut EngineState, entity: Entity) {
+    // A departed applier still has its effects end on their other conditions, while
+    // conditions about the applier can no longer match anyone
     let parents: Vec<_> = effects(&engine_state.world, entity)
         .effects
         .iter()
         .filter(|(_, instance)| instance.is_parent())
-        .filter_map(|(id, instance)| instance.applier.map(|applier| (*id, applier)))
+        .map(|(id, instance)| {
+            let applier = instance
+                .applier(&engine_state.world)
+                .unwrap_or(Entity::DANGLING);
+            (*id, applier)
+        })
         .collect();
 
     for (instance, applier) in parents {

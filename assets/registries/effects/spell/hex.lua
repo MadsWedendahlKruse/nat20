@@ -1,6 +1,6 @@
 ---@type PreDamageMitigationHookFn
 local function pre_damage_mitigation_hook(engine_state, victim, effect, damage_roll_result, action, resolution)
-    local applier = effect.applier
+    local applier = effect:applier(engine_state)
     if resolution and resolution:is_attack_roll() and action and applier then
         local actor = action.actor
         if actor == applier then
