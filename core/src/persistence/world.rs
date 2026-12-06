@@ -1,7 +1,7 @@
 use std::any::TypeId;
 
 use hecs::{
-    EntityBuilder, EntityRef, World,
+    BuiltEntityClone, Entity, EntityBuilder, EntityBuilderClone, EntityRef, World,
     serialize::row::{self, DeserializeContext, SerializeContext, try_serialize},
 };
 use serde::{
@@ -28,7 +28,8 @@ use crate::{
             life_state::{DeathPolicy, LifeState},
         },
         id::{
-            AIControllerId, BackgroundId, EntityIdentifier, FeatId, Name, SpeciesId, SubspeciesId,
+            AIControllerId, BackgroundId, EntityIdentifier, EntityUid, FeatId, Name, SpeciesId,
+            SubspeciesId,
         },
         items::{
             equipment::{armor::ArmorTrainingMap, loadout::Loadout, weapon::WeaponProficiencyMap},
@@ -104,10 +105,30 @@ macro_rules! saved_components {
 
                 result?;
 
-                rebuild_transient(entity);
+                if let Some(transient) = transient_components(entity.get::<&EntityKind>()) {
+                    entity.add_bundle(transient);
+                }
 
                 Ok(())
             }
+        }
+
+        /// Clone what a save would carry for `entity`, as a bundle that can be spawned
+        /// any number of times (`&snapshot` is the `DynamicBundle`)
+        pub fn snapshot(world: &World, entity: Entity) -> BuiltEntityClone {
+            let entity_ref = world
+                .entity(entity)
+                .unwrap_or_else(|_| panic!("Can't snapshot {entity:?}, it doesn't exist"));
+            let mut builder = EntityBuilderClone::new();
+            $(
+                if let Some(component) = entity_ref.get::<&$ty>() {
+                    builder.add::<$ty>((*component).clone());
+                }
+            )*
+            if let Some(transient) = transient_components(builder.get::<&EntityKind>()) {
+                builder.add_bundle(transient);
+            }
+            builder.build()
         }
 
         /// Keep track of which components are saved by this macro
@@ -118,6 +139,7 @@ macro_rules! saved_components {
 }
 
 saved_components! {
+    "uid" => EntityUid,
     "entity_kind" => EntityKind,
     "player_controlled" => PlayerControlledTag,
     "brain" => AIControllerId,
@@ -159,15 +181,11 @@ saved_components! {
     "projectile_data" => ProjectileData,
 }
 
-/// Some components can't be saved, so we have to rebuild them on load
-fn rebuild_transient(entity: &mut EntityBuilder) {
-    if entity
-        .get::<&EntityKind>()
+/// Components that are always empty at a save point, so they're rebuilt rather than saved
+fn transient_components(entity_kind: Option<&EntityKind>) -> Option<(Option<ActionExecution>,)> {
+    entity_kind
         .is_some_and(|kind| kind.is_creature())
-        && entity.get::<&Option<ActionExecution>>().is_none()
-    {
-        entity.add::<Option<ActionExecution>>(None);
-    }
+        .then_some((None,))
 }
 
 /// Whether a component of the given type is expected to be saved

@@ -1,24 +1,29 @@
-use hecs::{DynamicBundle, Entity, TypeInfo};
+use std::any::TypeId;
+
+use hecs::Entity;
 use nat20_core::{
     components::{
         ability::Ability,
         d20::{D20CheckKind, D20CheckOutcome},
-        id::{EffectId, ResourceId, SpeciesId},
+        id::{EffectId, EntityIdentifier, ResourceId, SpeciesId},
         modifier::ModifierSource,
         resource::{ResourceBudget, ResourceBudgetKind, ResourceMap, ResourceMergePolicy},
         saving_throw::SavingThrowKind,
     },
     engine::event::{EventKindTag, ListenerSource},
-    entities::creature::{Character, Monster},
+    entities,
     persistence::{
         engine::{EngineLoadBlocker, SaveFile, SaveFileSource, SaveFileTarget},
         registry::LoadPolicy,
-        world::should_save,
+        world::{should_save, snapshot},
     },
     test_utils::scenario::Scenario,
 };
 
-/// A little sanity check to make sure we didn't forget to save any creature components
+/// A little sanity check to make sure we didn't forget to save any creature components.
+/// Checks the live entities rather than the bundles, since components can be added
+/// after spawning (uid, experience awarded). hecs only knows names of bundle types, so
+/// on failure, compare the `Character`/`Monster` bundles against the list.
 #[test]
 fn save_all_creature_components() {
     let mut scenario = Scenario::new();
@@ -28,15 +33,16 @@ fn save_all_creature_components() {
         .spawn();
 
     let world = &scenario.engine_state.world;
-    let bundles = [
-        Character::from_world(world, scenario.entity("hero")).type_info(),
-        Monster::from_world(world, scenario.entity("goblin")).type_info(),
-    ];
-
-    let unsaved: Vec<TypeInfo> = bundles
+    let unsaved: Vec<(&str, TypeId)> = ["hero", "goblin"]
         .into_iter()
-        .flatten()
-        .filter(|type_info| !should_save(type_info.id()))
+        .flat_map(|handle| {
+            world
+                .entity(scenario.entity(handle))
+                .unwrap()
+                .component_types()
+                .filter(|type_id| !should_save(*type_id))
+                .map(move |type_id| (handle, type_id))
+        })
         .collect();
     assert!(
         unsaved.is_empty(),
@@ -204,6 +210,93 @@ fn load_droppable() {
     scenario
         .probe("fighter")
         .assert_no_resource("resource.that_does_not_exist");
+}
+
+/// After a load hecs hands out the slots of despawned entities again, so an old
+/// event's `Entity` can name a newcomer. The uid keeps them apart.
+#[test]
+fn departed_entity_keeps_its_name() {
+    let mut scenario = Scenario::new();
+    scenario
+        .spawn_monster("goblin", "monster.goblin_warrior")
+        .spawn();
+    let goblin = scenario.entity_identifier("goblin");
+    let name = scenario.engine_state.entity_name(&goblin);
+    scenario.despawn("goblin");
+
+    let save_file = scenario.save_to_target(SaveFileTarget::String).unwrap();
+    scenario
+        .load_from_source(save_file, LoadPolicy::Strict, true)
+        .unwrap();
+    assert_eq!(scenario.engine_state.entity_name(&goblin), name);
+
+    scenario.spawn_hero("newcomer", "hero.wizard").spawn();
+    let newcomer = scenario.entity_identifier("newcomer");
+    assert_eq!(
+        newcomer.id(),
+        goblin.id(),
+        "The case this guards against: the newcomer took the goblin's slot"
+    );
+    assert_ne!(newcomer, goblin);
+    assert_eq!(scenario.engine_state.entity_name(&goblin), name);
+    assert_ne!(scenario.engine_state.entity_name(&newcomer), name);
+}
+
+/// Rage's end conditions listen for events about the barbarian, so they'd outlive
+/// the barbarian unless despawning removes them
+#[test]
+fn despawn_removes_effect_listeners() {
+    let mut scenario = Scenario::new();
+    scenario
+        .spawn_hero("barbarian", "hero.barbarian")
+        .level(5)
+        .spawn();
+    scenario.act("barbarian", "action.barbarian.rage").perform();
+
+    let barbarian = scenario.entity("barbarian");
+    let effect_listeners = |scenario: &Scenario| {
+        scenario
+            .engine_state
+            .event_dispatcher
+            .listeners()
+            .filter(|(_, listener)| {
+                matches!(listener.source, ListenerSource::EffectInstance { entity, .. } if entity == barbarian)
+            })
+            .count()
+    };
+    assert!(effect_listeners(&scenario) > 0);
+
+    scenario.despawn("barbarian");
+    assert_eq!(effect_listeners(&scenario), 0);
+}
+
+/// Copying an entity into another engine state (the GUI's spawn window) mints a new
+/// uid there, since uids are only unique per engine state
+#[test]
+fn snapshot_into_other_engine_gets_new_uid() {
+    let mut source = Scenario::new();
+    source.spawn_hero("hero", "hero.wizard").spawn();
+    let mut target = Scenario::new();
+    target
+        .spawn_monster("goblin", "monster.goblin_warrior")
+        .spawn();
+    assert_eq!(
+        source.entity_identifier("hero").uid(),
+        target.entity_identifier("goblin").uid(),
+        "The case this guards against: both engines handed out the same uid"
+    );
+
+    let hero = snapshot(&source.engine_state.world, source.entity("hero"));
+    let copy = entities::common::spawn_bundle(&mut target.engine_state, &hero, None);
+    let copy = EntityIdentifier::from_world(&target.engine_state.world, copy);
+
+    assert_ne!(copy, target.entity_identifier("goblin"));
+    assert_eq!(
+        target.engine_state.entity_name(&copy),
+        source
+            .engine_state
+            .entity_name(&source.entity_identifier("hero"))
+    );
 }
 
 fn spawn_entity_and_save(scenario: &mut Scenario) -> (SaveFile, Entity) {

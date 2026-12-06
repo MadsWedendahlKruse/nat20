@@ -3,7 +3,7 @@ use std::{
     vec,
 };
 
-use hecs::{Entity, World};
+use hecs::{BuiltEntityClone, Entity, World};
 use nat20_core::{
     components::{
         ability::{Ability, AbilityScoreDistribution, AbilityScoreMap},
@@ -15,7 +15,8 @@ use nat20_core::{
         skill::{Skill, SkillSet},
     },
     engine::engine_state::EngineState,
-    entities::creature::Character,
+    entities::{self, creature::Character},
+    persistence::world::snapshot,
     registry::registry::ClassesRegistry,
     systems::{
         self,
@@ -309,7 +310,7 @@ pub struct LevelUpWindow {
     /// The initial state of the character when the level-up session was first created.
     /// Whenever the user changes a decision, this is used to reset the character
     /// to the initial state, and then apply the new decisions.
-    initial_character: Option<Character>,
+    initial_character: Option<BuiltEntityClone>,
     level_up_session: Option<LevelUpSession>,
     pending_decisions: Vec<LevelUpPromptWithProgress>,
     level_up_complete: bool,
@@ -317,7 +318,7 @@ pub struct LevelUpWindow {
 
 impl LevelUpWindow {
     pub fn new(world: &World, character: Option<Entity>) -> Self {
-        let initial_character = character.map(|entity| Character::from_world(world, entity));
+        let initial_character = character.map(|entity| snapshot(world, entity));
 
         Self {
             character,
@@ -333,7 +334,7 @@ impl LevelUpWindow {
     }
 
     fn sync_pending_decisions(&mut self, engine_state: &mut EngineState) {
-        // Preserve the name and id of the character
+        // Preserve the name of the character
         let entity_id = self.character.unwrap();
         let name = systems::helpers::get_component_clone::<Name>(&engine_state.world, entity_id);
 
@@ -342,7 +343,7 @@ impl LevelUpWindow {
         engine_state.world.despawn(entity_id).unwrap();
         engine_state
             .world
-            .spawn_at(entity_id, self.initial_character.as_ref().unwrap().clone());
+            .spawn_at(entity_id, self.initial_character.as_ref().unwrap());
         systems::helpers::set_component(&mut engine_state.world, entity_id, name);
 
         self.level_up_session = Some(LevelUpSession::new(&engine_state.world, entity_id));
@@ -408,12 +409,13 @@ impl ImguiRenderableMutWithContext<&mut EngineState> for LevelUpWindow {
 
         render_window_at_cursor(ui, "Level Up", true, || {
             if self.character.is_none() {
-                self.initial_character = Some(Character::new(Name::new("Johnny Hero")));
-                self.character = Some(
-                    engine_state
-                        .world
-                        .spawn(self.initial_character.as_ref().unwrap().clone()),
+                let character = entities::common::spawn_bundle(
+                    engine_state,
+                    Character::new(Name::new("Johnny Hero")),
+                    None,
                 );
+                self.character = Some(character);
+                self.initial_character = Some(snapshot(&engine_state.world, character));
             }
 
             {
@@ -527,10 +529,8 @@ impl ImguiRenderableMutWithContext<&mut EngineState> for LevelUpWindow {
                 buttons_disabled,
                 tooltip,
             ) {
-                self.initial_character = Some(Character::from_world(
-                    &engine_state.world,
-                    self.character.unwrap(),
-                ));
+                self.initial_character =
+                    Some(snapshot(&engine_state.world, self.character.unwrap()));
                 self.pending_decisions.clear();
             }
 

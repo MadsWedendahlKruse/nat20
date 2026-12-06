@@ -17,7 +17,7 @@ mod tests {
             resource::ResourceAmountMap,
         },
         engine::action_prompt::ActionData,
-        entities::creature::Character,
+        entities::{self, creature::Character},
         registry::registry::ItemsRegistry,
         systems::{self, helpers},
         test_utils::fixtures,
@@ -26,7 +26,7 @@ mod tests {
     #[test]
     fn character_weapon_finesse_modifier() {
         let mut engine_state = fixtures::engine::engine_state();
-        let entity = engine_state.world.spawn(Character::default());
+        let entity = entities::common::spawn_bundle(&mut engine_state, Character::default(), None);
 
         // Set Strength 14, Dexterity 16
         {
@@ -90,7 +90,7 @@ mod tests {
     #[test]
     fn character_versatile_weapon() {
         let mut engine_state = fixtures::engine::engine_state();
-        let entity = engine_state.world.spawn(Character::default());
+        let entity = entities::common::spawn_bundle(&mut engine_state, Character::default(), None);
 
         // Equip longsword
         let longsword = &ItemId::new("nat20_core", "item.longsword");
@@ -145,7 +145,7 @@ mod tests {
     #[test]
     fn character_two_handed_weapon() {
         let mut engine_state = fixtures::engine::engine_state();
-        let entity = engine_state.world.spawn(Character::default());
+        let entity = entities::common::spawn_bundle(&mut engine_state, Character::default(), None);
 
         systems::loadout::equip_in_slot(
             &mut engine_state,
@@ -178,7 +178,7 @@ mod tests {
     #[test]
     fn character_attack_roll_basic() {
         let mut engine_state = fixtures::engine::engine_state();
-        let entity = engine_state.world.spawn(Character::default());
+        let entity = entities::common::spawn_bundle(&mut engine_state, Character::default(), None);
 
         {
             let scores =

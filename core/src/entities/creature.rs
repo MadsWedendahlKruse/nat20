@@ -49,7 +49,6 @@ use crate::{
         self,
         common::{EntityTemplate, EntityUpdater},
     },
-    from_world,
     registry::{
         self,
         registry::{ItemsRegistry, MonstersRegistry, rules},
@@ -65,52 +64,50 @@ use crate::{
     },
 };
 
-from_world!(
-    #[derive(Bundle, Clone)]
-    pub struct Character {
-        pub entity_kind: EntityKind,
-        /// By default, characters are player controlled. In case the player gets
-        /// possessed or mind controlled, this component can be removed from the
-        /// entity to make it AI controlled.
-        pub player_controlled: PlayerControlledTag,
-        /// AI controller for this character. Ignored if `player_controlled` is present.
-        pub brain: AIControllerId,
-        pub pose: Pose,
-        pub time: EntityClock,
-        pub activity_state: ActivityState,
-        pub combat_state: CombatState,
-        pub name: Name,
-        pub species: SpeciesId,
-        pub subspecies: Option<SubspeciesId>,
-        pub size: CreatureSize,
-        pub creature_type: CreatureType,
-        pub speed: Speed,
-        pub background: BackgroundId,
-        pub levels: CharacterLevels,
-        pub hit_points: HitPoints,
-        pub life_state: LifeState,
-        pub death_policy: DeathPolicy,
-        pub ability_scores: AbilityScoreMap,
-        pub skills: SkillSet,
-        pub saving_throws: SavingThrowSet,
-        pub resistances: DamageResistances,
-        pub weapon_proficiencies: WeaponProficiencyMap,
-        pub armor_training: ArmorTrainingMap,
-        pub inventory: Inventory,
-        pub loadout: Loadout,
-        pub spellbook: Spellbook,
-        pub resources: ResourceMap,
-        pub effects: EffectManager,
-        pub feats: Vec<FeatId>,
-        pub actions: ActionMap,
-        pub action_execution: Option<ActionExecution>,
-        pub execution_mailbox: ExecutionMailbox,
-        pub cooldowns: ActionCooldownMap,
-        pub factions: FactionSet,
-        pub scratchpad: Scratchpad,
-        pub resting: Option<RestKind>,
-    }
-);
+#[derive(Bundle, Clone)]
+pub struct Character {
+    pub entity_kind: EntityKind,
+    /// By default, characters are player controlled. In case the player gets
+    /// possessed or mind controlled, this component can be removed from the
+    /// entity to make it AI controlled.
+    pub player_controlled: PlayerControlledTag,
+    /// AI controller for this character. Ignored if `player_controlled` is present.
+    pub brain: AIControllerId,
+    pub pose: Pose,
+    pub time: EntityClock,
+    pub activity_state: ActivityState,
+    pub combat_state: CombatState,
+    pub name: Name,
+    pub species: SpeciesId,
+    pub subspecies: Option<SubspeciesId>,
+    pub size: CreatureSize,
+    pub creature_type: CreatureType,
+    pub speed: Speed,
+    pub background: BackgroundId,
+    pub levels: CharacterLevels,
+    pub hit_points: HitPoints,
+    pub life_state: LifeState,
+    pub death_policy: DeathPolicy,
+    pub ability_scores: AbilityScoreMap,
+    pub skills: SkillSet,
+    pub saving_throws: SavingThrowSet,
+    pub resistances: DamageResistances,
+    pub weapon_proficiencies: WeaponProficiencyMap,
+    pub armor_training: ArmorTrainingMap,
+    pub inventory: Inventory,
+    pub loadout: Loadout,
+    pub spellbook: Spellbook,
+    pub resources: ResourceMap,
+    pub effects: EffectManager,
+    pub feats: Vec<FeatId>,
+    pub actions: ActionMap,
+    pub action_execution: Option<ActionExecution>,
+    pub execution_mailbox: ExecutionMailbox,
+    pub cooldowns: ActionCooldownMap,
+    pub factions: FactionSet,
+    pub scratchpad: Scratchpad,
+    pub resting: Option<RestKind>,
+}
 
 impl Character {
     pub fn new(name: Name) -> Self {
@@ -213,45 +210,43 @@ impl EntityTemplate for CharacterTemplate {
     }
 }
 
-from_world!(
-    #[derive(Bundle, Clone)]
-    pub struct Monster {
-        pub entity_kind: EntityKind,
-        pub name: Name,
-        // Monsters can be player controlled e.g. if they're Mind Controlled
-        pub brain: AIControllerId,
-        pub pose: Pose,
-        pub time: EntityClock,
-        pub activity_state: ActivityState,
-        pub combat_state: CombatState,
-        pub challenge_rating: ChallengeRating,
-        pub hit_points: HitPoints,
-        pub life_state: LifeState,
-        pub death_policy: DeathPolicy,
-        pub size: CreatureSize,
-        pub creature_type: CreatureType,
-        pub speed: Speed,
-        pub abilities: AbilityScoreMap,
-        pub skills: SkillSet,
-        pub saving_throws: SavingThrowSet,
-        pub resistances: DamageResistances,
-        // TODO: alignment?
-        // TODO: ArmorClass or just Loadout?
-        pub loadout: Loadout,
-        pub inventory: Inventory,
-        pub spellbook: Spellbook,
-        pub resources: ResourceMap,
-        pub effects: EffectManager,
-        pub actions: ActionMap,
-        pub action_execution: Option<ActionExecution>,
-        pub execution_mailbox: ExecutionMailbox,
-        pub cooldowns: ActionCooldownMap,
-        pub weapon_proficiencies: WeaponProficiencyMap,
-        pub armor_training: ArmorTrainingMap,
-        pub factions: FactionSet,
-        pub scratchpad: Scratchpad,
-    }
-);
+#[derive(Bundle, Clone)]
+pub struct Monster {
+    pub entity_kind: EntityKind,
+    pub name: Name,
+    // Monsters can be player controlled e.g. if they're Mind Controlled
+    pub brain: AIControllerId,
+    pub pose: Pose,
+    pub time: EntityClock,
+    pub activity_state: ActivityState,
+    pub combat_state: CombatState,
+    pub challenge_rating: ChallengeRating,
+    pub hit_points: HitPoints,
+    pub life_state: LifeState,
+    pub death_policy: DeathPolicy,
+    pub size: CreatureSize,
+    pub creature_type: CreatureType,
+    pub speed: Speed,
+    pub abilities: AbilityScoreMap,
+    pub skills: SkillSet,
+    pub saving_throws: SavingThrowSet,
+    pub resistances: DamageResistances,
+    // TODO: alignment?
+    // TODO: ArmorClass or just Loadout?
+    pub loadout: Loadout,
+    pub inventory: Inventory,
+    pub spellbook: Spellbook,
+    pub resources: ResourceMap,
+    pub effects: EffectManager,
+    pub actions: ActionMap,
+    pub action_execution: Option<ActionExecution>,
+    pub execution_mailbox: ExecutionMailbox,
+    pub cooldowns: ActionCooldownMap,
+    pub weapon_proficiencies: WeaponProficiencyMap,
+    pub armor_training: ArmorTrainingMap,
+    pub factions: FactionSet,
+    pub scratchpad: Scratchpad,
+}
 
 impl Monster {
     pub fn new(

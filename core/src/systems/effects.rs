@@ -103,6 +103,38 @@ pub fn add_effect_template(
     result
 }
 
+/// Registers the end conditions of every effect on `entity`, for an entity whose
+/// effects didn't arrive through `add_effect_template` (loaded from a save, copied
+/// from another engine state)
+pub fn register_all_end_conditions(engine_state: &mut EngineState, entity: Entity) {
+    let parents: Vec<_> = effects(&engine_state.world, entity)
+        .effects
+        .iter()
+        .filter(|(_, instance)| instance.is_parent())
+        .filter_map(|(id, instance)| instance.applier.map(|applier| (*id, applier)))
+        .collect();
+
+    for (instance, applier) in parents {
+        register_end_conditions(engine_state, applier, entity, &instance);
+    }
+}
+
+/// Counterpart to `register_all_end_conditions`, for an entity leaving the world with
+/// its effects still on it. Entities without effects (projectiles) are skipped.
+pub fn unregister_all_end_conditions(engine_state: &mut EngineState, entity: Entity) {
+    let Ok(effect_manager) = engine_state.world.get::<&EffectManager>(entity) else {
+        return;
+    };
+    let instances: Vec<_> = effect_manager.effects.keys().copied().collect();
+    drop(effect_manager);
+
+    for id in instances {
+        engine_state
+            .event_dispatcher
+            .remove_listeners_by_source(&ListenerSource::EffectInstance { id, entity });
+    }
+}
+
 pub(crate) fn register_end_conditions(
     engine_state: &mut EngineState,
     applier: Entity,

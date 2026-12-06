@@ -1,4 +1,4 @@
-﻿extern crate nat20_core;
+extern crate nat20_core;
 
 mod tests {
 
@@ -12,7 +12,7 @@ mod tests {
             saving_throw::{SavingThrowKind, SavingThrowSet},
             skill::{Skill, SkillSet},
         },
-        entities::creature::Character,
+        entities::{self, creature::Character},
         systems,
         test_utils::fixtures,
     };
@@ -20,7 +20,7 @@ mod tests {
     #[test]
     fn character_pre_attack_roll_effect() {
         let mut engine_state = fixtures::engine::engine_state();
-        let entity = engine_state.world.spawn(Character::default());
+        let entity = entities::common::spawn_bundle(&mut engine_state, Character::default(), None);
 
         let _ = systems::loadout::equip(
             &mut engine_state,
@@ -71,7 +71,7 @@ mod tests {
     #[test]
     fn character_skill_bonus_effect() {
         let mut engine_state = fixtures::engine::engine_state();
-        let entity = engine_state.world.spawn(Character::default());
+        let entity = entities::common::spawn_bundle(&mut engine_state, Character::default(), None);
 
         let _ = systems::loadout::equip(
             &mut engine_state,
@@ -100,7 +100,7 @@ mod tests {
     #[test]
     fn character_saving_throw_effect() {
         let mut engine_state = fixtures::engine::engine_state();
-        let entity = engine_state.world.spawn(Character::default());
+        let entity = entities::common::spawn_bundle(&mut engine_state, Character::default(), None);
 
         let _ = systems::loadout::equip(
             &mut engine_state,

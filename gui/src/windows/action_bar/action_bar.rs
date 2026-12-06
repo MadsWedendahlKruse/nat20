@@ -104,7 +104,7 @@ impl RenderableMutWithContext<&mut EngineState> for ActionBarWindow {
 
         window_manager_ptr.render_window(
             ui,
-            &self.builder.actor().name().to_string(),
+            &engine_state.entity_name(&self.builder.actor()).to_string(),
             &BOTTOM_CENTER,
             AUTO_RESIZE,
             &mut opened,

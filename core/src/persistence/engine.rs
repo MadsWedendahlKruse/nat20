@@ -12,6 +12,7 @@ use crate::{
     engine::{
         encounter::{Encounter, EncounterId},
         engine_state::EngineState,
+        entity_census::EntityCensus,
         event::{EventDispatcher, EventLog},
         geometry::{GeometrySourceError, WorldGeometry, WorldGeometrySource},
         prompt::PromptManager,
@@ -37,6 +38,7 @@ pub fn save_engine_state<'engine>(
     let save_file = SaveFileRef {
         world: &engine_state.world,
         event_log: &engine_state.event_log,
+        entity_directory: &engine_state.entity_census,
         encounters: &engine_state.encounters,
         prompts: &engine_state.prompts,
         geometry: engine_state.geometry.identifier.clone(),
@@ -87,9 +89,19 @@ pub fn load_engine_state(
         prompts: save_file.prompts,
         event_log: save_file.event_log,
         event_dispatcher: EventDispatcher::default(),
+        entity_census: save_file.entity_directory,
     };
 
-    rebuild_effect_end_conditions(&mut engine_state);
+    // End condition listeners are closures, so the dispatcher can't be saved
+    let entities: Vec<_> = engine_state
+        .world
+        .query::<&EffectManager>()
+        .iter()
+        .map(|(entity, _)| entity)
+        .collect();
+    for entity in entities {
+        systems::effects::register_all_end_conditions(&mut engine_state, entity);
+    }
 
     Ok(engine_state)
 }
@@ -104,6 +116,7 @@ struct SaveFileRef<'engine> {
     prompts: &'engine PromptManager,
     encounters: &'engine HashMap<EncounterId, Encounter>,
     event_log: &'engine EventLog,
+    entity_directory: &'engine EntityCensus,
     geometry: String,
 }
 
@@ -160,6 +173,7 @@ pub struct SaveFile {
     pub prompts: PromptManager,
     pub encounters: HashMap<EncounterId, Encounter>,
     pub event_log: EventLog,
+    pub entity_directory: EntityCensus,
     pub geometry: String,
 
     #[serde(skip)]
@@ -254,28 +268,5 @@ impl From<serde_json::Error> for EngineLoadBlocker {
 impl From<GeometrySourceError> for EngineLoadBlocker {
     fn from(blocker: GeometrySourceError) -> Self {
         EngineLoadBlocker::Geometry(blocker)
-    }
-}
-
-fn rebuild_effect_end_conditions(engine_state: &mut EngineState) {
-    let mut parent_effects = HashMap::new();
-
-    for (entity, effect_manager) in engine_state.world.query::<&EffectManager>().iter() {
-        for (id, instance) in &effect_manager.effects {
-            if instance.is_parent()
-                && let Some(applier) = instance.applier
-            {
-                parent_effects
-                    .entry(entity)
-                    .or_insert_with(Vec::new)
-                    .push((*id, applier));
-            }
-        }
-    }
-
-    for (entity, instances) in parent_effects {
-        for (instance, applier) in instances {
-            systems::effects::register_end_conditions(engine_state, applier, entity, &instance);
-        }
     }
 }

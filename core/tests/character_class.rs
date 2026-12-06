@@ -17,7 +17,7 @@ mod tests {
             saving_throw::{SavingThrowKind, SavingThrowSet},
             skill::{Skill, SkillSet},
         },
-        entities::creature::Character,
+        entities::{self, creature::Character},
         registry::registry::ClassesRegistry,
         systems::{self, level_up::LevelUpDecision},
         test_utils::fixtures,
@@ -26,7 +26,8 @@ mod tests {
     #[test]
     fn character_level_up_fighter() {
         let mut engine_state = fixtures::engine::engine_state();
-        let character = engine_state.world.spawn(Character::default());
+        let character =
+            entities::common::spawn_bundle(&mut engine_state, Character::default(), None);
 
         systems::level_up::apply_level_up_decision(
             &mut engine_state,

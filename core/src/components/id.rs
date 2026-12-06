@@ -1,5 +1,3 @@
-use std::ops::Deref;
-
 use crate::registry::registry_reference;
 use hecs::Entity;
 use serde::{Deserialize, Serialize};
@@ -230,37 +228,56 @@ impl Name {
     }
 }
 
-/// Identifier for an entity in the game world.
-/// This is used to uniquely identify entities, such as characters or creatures.
-/// In most cases the id (`Entity`) is meaningless outside the context of the
-/// world, so for convenience we also store the name of the entity.
-/// When despawning an entity from the world, the `Entity` ID becomes invalid, which
-/// makes it impossible to fetch the name of the entity when rendering events related
-/// to the entity after it has been despawned.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+/// An entity's lasting identity. Unlike a hecs `Entity`, which names a slot in
+/// the current `World` and can be handed out again after a load, a uid is never
+/// reused (see `EntityCensus`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+pub struct EntityUid(pub(crate) u64);
+
+impl fmt::Display for EntityUid {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "#{}", self.0)
+    }
+}
+
+/// A reference to an entity that can outlive it, e.g. in an event. Identity is
+/// the `uid`: the `Entity` is only valid while the entity is alive, and after a
+/// load an old event's `Entity` may name a different entity. Resolve names with
+/// `EngineState::entity_name`.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
 pub struct EntityIdentifier {
-    id: Entity,
-    name: Name,
+    entity: Entity,
+    uid: EntityUid,
+}
+
+impl PartialEq for EntityIdentifier {
+    fn eq(&self, other: &Self) -> bool {
+        self.uid == other.uid
+    }
+}
+
+impl Eq for EntityIdentifier {}
+
+impl Hash for EntityIdentifier {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        self.uid.hash(state);
+    }
 }
 
 impl EntityIdentifier {
-    pub fn new(id: Entity, name: Name) -> Self {
-        Self { id, name }
-    }
-
     pub fn id(&self) -> Entity {
-        self.id
+        self.entity
     }
 
-    pub fn name(&self) -> &Name {
-        &self.name
+    pub fn uid(&self) -> EntityUid {
+        self.uid
     }
 
+    #[track_caller]
     pub fn from_world(world: &hecs::World, entity: Entity) -> Self {
-        let name = world
-            .get::<&Name>(entity)
-            .map(|name| name.deref().clone())
-            .unwrap_or_else(|_| Name::new("Unnamed Entity"));
-        Self::new(entity, name)
+        let uid = *world.get::<&EntityUid>(entity).unwrap_or_else(|_| {
+            panic!("{entity:?} has no EntityUid; spawn it through spawn_bundle")
+        });
+        Self { entity, uid }
     }
 }

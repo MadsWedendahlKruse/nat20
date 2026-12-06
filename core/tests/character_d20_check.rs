@@ -12,7 +12,7 @@ mod tests {
             saving_throw::{SavingThrowKind, SavingThrowSet},
             skill::{Skill, SkillSet},
         },
-        entities::creature::Character,
+        entities::{self, creature::Character},
         systems::{self},
         test_utils::{creature_builder::CreatureBuilder, fixtures},
     };
@@ -21,7 +21,7 @@ mod tests {
     fn character_saving_throw_modifier() {
         let mut engine_state = fixtures::engine::engine_state();
 
-        let entity = engine_state.world.spawn(Character::default());
+        let entity = entities::common::spawn_bundle(&mut engine_state, Character::default(), None);
 
         {
             let ability_scores = systems::helpers::get_component_mut::<AbilityScoreMap>(
@@ -109,7 +109,8 @@ mod tests {
     #[test]
     fn character_skill_disadvantage() {
         let mut engine_state = fixtures::engine::engine_state();
-        let character = engine_state.world.spawn(Character::default());
+        let character =
+            entities::common::spawn_bundle(&mut engine_state, Character::default(), None);
 
         let _ = systems::loadout::equip(
             &mut engine_state,

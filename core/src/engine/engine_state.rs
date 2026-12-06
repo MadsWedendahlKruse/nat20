@@ -11,6 +11,7 @@ use crate::{
         activity::{Activity, ActivityError, ActivityState},
         d20::D20CheckDC,
         health::life_state::LifeState,
+        id::{EntityIdentifier, Name},
     },
     engine::{
         action_prompt::{
@@ -18,6 +19,7 @@ use crate::{
             ActionPromptId, ActionPromptKind,
         },
         encounter::{Encounter, EncounterId},
+        entity_census::EntityCensus,
         event::{
             Event, EventCallback, EventDispatcher, EventFilter, EventKind, EventListener, EventLog,
             EventScope, ListenerSource,
@@ -37,6 +39,7 @@ pub struct EngineState {
     pub prompts: PromptManager,
     pub event_log: EventLog,
     pub event_dispatcher: EventDispatcher,
+    pub entity_census: EntityCensus,
 }
 
 impl EngineState {
@@ -48,7 +51,12 @@ impl EngineState {
             prompts: PromptManager::default(),
             event_log: EventLog::new(),
             event_dispatcher: EventDispatcher::new(),
+            entity_census: EntityCensus::default(),
         }
+    }
+
+    pub fn entity_name(&self, identifier: &EntityIdentifier) -> Name {
+        self.entity_census.name(&self.world, identifier)
     }
 
     pub fn encounter(&self, encounter_id: &EncounterId) -> Option<&Encounter> {
@@ -671,6 +679,8 @@ impl EngineState {
             None
         };
 
+        systems::effects::unregister_all_end_conditions(self, entity);
+        self.entity_census.record_departure(&self.world, entity);
         self.world.despawn(entity)?;
 
         if let Some(encounter_id) = encounter_id {

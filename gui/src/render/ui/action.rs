@@ -16,6 +16,7 @@ use nat20_core::{
         resource::{RechargeRule, ResourceAmountMap},
         spells::concentration::ConcentrationError,
     },
+    engine::engine_state::EngineState,
     registry::registry::{ActionVariantsRegistry, SpellsRegistry},
     systems,
     systems::{actions::ActionUsabilityError, geometry::Displacement, time::RestKind},
@@ -396,11 +397,13 @@ impl ImguiRenderable for ActionUsabilityError {
     }
 }
 
-impl ImguiRenderableWithContext<(&Option<&EntityIdentifier>, &str)> for ActionResultComponent {
+impl ImguiRenderableWithContext<(&EngineState, Option<&EntityIdentifier>, &str)>
+    for ActionResultComponent
+{
     fn render_with_context(
         &self,
         ui: &imgui::Ui,
-        (actor, target_name): (&Option<&EntityIdentifier>, &str),
+        (engine_state, actor, target_name): (&EngineState, Option<&EntityIdentifier>, &str),
     ) {
         match self {
             ActionResultComponent::Damage(damage) => {
@@ -472,14 +475,14 @@ impl ImguiRenderableWithContext<(&Option<&EntityIdentifier>, &str)> for ActionRe
                     ReactionResult::ModifyEvent { before, after: _ } => {
                         TextSegments::new(vec![
                             (
-                                format!("{}'s", actor.name().as_str()).as_str(),
+                                format!("{}'s", engine_state.entity_name(&actor).as_str()).as_str(),
                                 TextKind::Actor,
                             ),
                             ("reaction modified", TextKind::Normal),
                         ])
                         .render(ui);
                         ui.same_line();
-                        render_event_description(ui, before);
+                        render_event_description(ui, engine_state, before);
 
                         if ui.is_item_hovered() {
                             ui.tooltip(|| {
@@ -497,20 +500,20 @@ impl ImguiRenderableWithContext<(&Option<&EntityIdentifier>, &str)> for ActionRe
                     } => {
                         TextSegments::new(vec![
                             (
-                                format!("{}'s", actor.name().as_str()).as_str(),
+                                format!("{}'s", engine_state.entity_name(&actor).as_str()).as_str(),
                                 TextKind::Actor,
                             ),
                             ("reaction canceled", TextKind::Normal),
                         ])
                         .render(ui);
                         ui.same_line();
-                        render_event_description(ui, event);
+                        render_event_description(ui, engine_state, event);
                     }
 
                     ReactionResult::NoEffect => {
                         TextSegments::new(vec![
                             (
-                                format!("{}'s", actor.name().as_str()).as_str(),
+                                format!("{}'s", engine_state.entity_name(&actor).as_str()).as_str(),
                                 TextKind::Actor,
                             ),
                             ("reaction had no effect on", TextKind::Normal),

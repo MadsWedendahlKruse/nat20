@@ -3,6 +3,7 @@ use std::collections::HashSet;
 use imgui::{MouseButton, TreeNodeFlags};
 use nat20_core::{
     components::{
+        actions::targeting::TargetInstance,
         d20::{D20CheckDC, D20CheckKind},
         id::EntityIdentifier,
         spells::concentration::ConcentrationInstance,
@@ -62,12 +63,12 @@ pub fn event_log_level(event: &Event) -> LogLevel {
     }
 }
 
-pub fn render_event_description(ui: &imgui::Ui, event: &Event) {
+pub fn render_event_description(ui: &imgui::Ui, engine_state: &EngineState, event: &Event) {
     match &event.kind {
         EventKind::ActionRequested { action } => {
             TextSegments::new(vec![
                 (
-                    format!("{}'s", action.actor.name().as_str()),
+                    format!("{}'s", engine_state.entity_name(&action.actor).as_str()),
                     TextKind::Actor,
                 ),
                 (format!("{}", action.action_id), TextKind::Action),
@@ -78,9 +79,18 @@ pub fn render_event_description(ui: &imgui::Ui, event: &Event) {
         EventKind::ActionResult { result, actor, .. } => {
             if let Some(actor) = actor {
                 TextSegments::new(vec![
-                    (format!("{}'s", actor.name().as_str()), TextKind::Actor),
+                    (
+                        format!("{}'s", engine_state.entity_name(&actor).as_str()),
+                        TextKind::Actor,
+                    ),
                     ("action targeting".to_string(), TextKind::Normal),
-                    (result.target.name().as_str().to_string(), TextKind::Target),
+                    (
+                        engine_state
+                            .entity_name(&result.target)
+                            .as_str()
+                            .to_string(),
+                        TextKind::Target,
+                    ),
                 ])
                 .render(ui);
             } else {
@@ -91,17 +101,20 @@ pub fn render_event_description(ui: &imgui::Ui, event: &Event) {
 
         EventKind::D20CheckPerformed { actor, dc, .. }
         | EventKind::D20CheckResolved { actor, dc, .. } => {
-            let label = get_dc_description(dc);
-            let mut segments = vec![(format!("{}'s", actor.name().as_str()), TextKind::Actor)];
+            let label = get_dc_description(engine_state, dc);
+            let mut segments = vec![(
+                format!("{}'s", engine_state.entity_name(&actor).as_str()),
+                TextKind::Actor,
+            )];
             segments.extend(label);
             TextSegments::new(segments).render(ui);
         }
 
         EventKind::MovingOutOfReach { mover, entity, .. } => {
             TextSegments::new(vec![
-                (mover.name().as_str(), TextKind::Actor),
+                (engine_state.entity_name(&mover).as_str(), TextKind::Actor),
                 ("moving out of reach of", TextKind::Normal),
-                (entity.name().as_str(), TextKind::Target),
+                (engine_state.entity_name(&entity).as_str(), TextKind::Target),
             ])
             .render(ui);
         }
@@ -235,9 +248,9 @@ impl ImguiRenderableWithContext<&(&EngineState, &LogLevel)> for Event {
             },
             EventKind::MovingOutOfReach { mover, entity } => {
                 TextSegments::new(vec![
-                    (mover.name().as_str(), TextKind::Actor),
+                    (engine_state.entity_name(&mover).as_str(), TextKind::Actor),
                     ("is moving out of reach of", TextKind::Normal),
-                    (entity.name().as_str(), TextKind::Target),
+                    (engine_state.entity_name(&entity).as_str(), TextKind::Target),
                 ])
                 .render(ui);
             }
@@ -247,7 +260,10 @@ impl ImguiRenderableWithContext<&(&EngineState, &LogLevel)> for Event {
                 equipped,
             } => {
                 TextSegments::new(vec![
-                    (entity.name().to_string(), TextKind::Actor),
+                    (
+                        engine_state.entity_name(&entity).to_string(),
+                        TextKind::Actor,
+                    ),
                     (
                         if *equipped {
                             "equipped".to_string()
@@ -268,7 +284,7 @@ impl ImguiRenderableWithContext<&(&EngineState, &LogLevel)> for Event {
                 {
                     TextSegment::new("as a response to".to_string(), TextKind::Normal).render(ui);
                     ui.same_line();
-                    render_event_description(ui, trigger_event);
+                    render_event_description(ui, engine_state, trigger_event);
                 }
             }
             EventKind::LifeStateChanged {
@@ -276,16 +292,20 @@ impl ImguiRenderableWithContext<&(&EngineState, &LogLevel)> for Event {
                 new_state,
                 actor,
             } => {
+                let actor = actor.as_ref().map(|actor| engine_state.entity_name(actor));
                 let segments = new_life_state_text(
-                    entity.name().as_str(),
+                    engine_state.entity_name(entity).as_str(),
                     new_state,
-                    actor.as_ref().map(|a| a.name().as_str()),
+                    actor.as_ref().map(|actor| actor.as_str()),
                 );
                 TextSegments::new(segments).render(ui);
             }
             EventKind::ExperienceGained { entity, amount } => {
                 TextSegments::new(vec![
-                    (entity.name().to_string(), TextKind::Actor),
+                    (
+                        engine_state.entity_name(&entity).to_string(),
+                        TextKind::Actor,
+                    ),
                     ("gained".to_string(), TextKind::Normal),
                     (format!("{amount} XP"), TextKind::Experience),
                 ])
@@ -293,10 +313,13 @@ impl ImguiRenderableWithContext<&(&EngineState, &LogLevel)> for Event {
             }
             EventKind::D20CheckResolved { actor, result, dc }
             | EventKind::D20CheckPerformed { actor, result, dc } => {
-                let dc_text_segments = get_dc_description(dc);
+                let dc_text_segments = get_dc_description(engine_state, dc);
 
                 let mut segments = vec![
-                    (actor.name().to_string(), TextKind::Actor),
+                    (
+                        engine_state.entity_name(&actor).to_string(),
+                        TextKind::Actor,
+                    ),
                     (
                         if result.is_success(dc) {
                             "succeeded a".to_string()
@@ -332,7 +355,7 @@ impl ImguiRenderableWithContext<&(&EngineState, &LogLevel)> for Event {
             EventKind::DamageRollPerformed { actor, result }
             | EventKind::DamageRollResolved { actor, result } => {
                 TextSegments::new(vec![
-                    (actor.name().as_str(), TextKind::Details),
+                    (engine_state.entity_name(&actor).as_str(), TextKind::Details),
                     ("rolled", TextKind::Details),
                     (&format!("{}", result.total), TextKind::Details),
                     ("damage", TextKind::Details),
@@ -352,7 +375,11 @@ impl ImguiRenderableWithContext<&(&EngineState, &LogLevel)> for Event {
                     TurnBoundary::End => "Ending",
                 };
                 TextSegments::new(vec![(
-                    format!("{} the turn for {}", boundary_text, entity.name().as_str()),
+                    format!(
+                        "{} the turn for {}",
+                        boundary_text,
+                        engine_state.entity_name(&entity).as_str()
+                    ),
                     TextKind::Details,
                 )])
                 .render(ui);
@@ -367,7 +394,7 @@ impl ImguiRenderableWithContext<&(&EngineState, &LogLevel)> for Event {
 
                 ui.same_line();
 
-                participants.render(ui);
+                participants.render_with_context(ui, engine_state);
             }
             EventKind::RestFinished { kind, participants } => {
                 TextSegments::new(vec![
@@ -378,7 +405,7 @@ impl ImguiRenderableWithContext<&(&EngineState, &LogLevel)> for Event {
 
                 ui.same_line();
 
-                participants.render(ui);
+                participants.render_with_context(ui, engine_state);
             }
             EventKind::LostConcentration { entity, instances } => {
                 let instance_descriptions = instances
@@ -391,7 +418,7 @@ impl ImguiRenderableWithContext<&(&EngineState, &LogLevel)> for Event {
                     .collect::<Vec<_>>();
 
                 TextSegments::new(vec![
-                    (entity.name().as_str(), TextKind::Actor),
+                    (engine_state.entity_name(&entity).as_str(), TextKind::Actor),
                     ("lost concentration on", TextKind::Normal),
                 ])
                 .render(ui);
@@ -420,8 +447,14 @@ impl ImguiRenderableWithContext<&(&EngineState, &LogLevel)> for Event {
 
             EventKind::ActionResult { result, actor, .. } => {
                 for component in result.components.iter() {
-                    component
-                        .render_with_context(ui, (&actor.as_ref(), result.target.name().as_str()));
+                    component.render_with_context(
+                        ui,
+                        (
+                            engine_state,
+                            actor.as_ref(),
+                            engine_state.entity_name(&result.target).as_str(),
+                        ),
+                    );
                 }
             }
         }
@@ -444,7 +477,7 @@ impl ImguiRenderableWithContext<&(&EngineState, &LogLevel)> for Event {
     }
 }
 
-fn get_dc_description(dc_kind: &D20CheckDC) -> Vec<(String, TextKind)> {
+fn get_dc_description(engine_state: &EngineState, dc_kind: &D20CheckDC) -> Vec<(String, TextKind)> {
     match dc_kind {
         D20CheckDC::SavingThrow { saving_throw, .. } => vec![
             (saving_throw.to_string(), TextKind::Ability),
@@ -457,7 +490,10 @@ fn get_dc_description(dc_kind: &D20CheckDC) -> Vec<(String, TextKind)> {
         D20CheckDC::AttackRoll { target, .. } => {
             vec![
                 ("attack roll against".to_string(), TextKind::Normal),
-                (target.name().to_string(), TextKind::Actor),
+                (
+                    engine_state.entity_name(target).to_string(),
+                    TextKind::Actor,
+                ),
             ]
         }
     }
@@ -466,29 +502,38 @@ fn get_dc_description(dc_kind: &D20CheckDC) -> Vec<(String, TextKind)> {
 impl ImguiRenderableWithContext<&EngineState> for ActionData {
     fn render_with_context(&self, ui: &imgui::Ui, engine_state: &EngineState) {
         TextSegments::new(vec![
-            (self.actor.name().as_str(), TextKind::Actor),
+            (
+                engine_state.entity_name(&self.actor).as_str(),
+                TextKind::Actor,
+            ),
             ("is using", TextKind::Normal),
             (&self.action_id.to_string(), TextKind::Action),
         ])
         .render(ui);
 
         if !self.is_self_target() && !self.targets.is_empty() {
-            let targets = systems::actions::get_targeted_entities(engine_state, self, None)
+            let targets = self
+                .targets
                 .iter()
-                .map(|entity| EntityIdentifier::from_world(&engine_state.world, *entity))
+                .filter_map(|instance| {
+                    let TargetInstance::Entity { entity, .. } = instance else {
+                        return None;
+                    };
+                    Some(entity.clone())
+                })
                 .collect::<Vec<_>>();
 
             if !targets.is_empty() {
                 ui.same_line();
                 TextSegment::new("on", TextKind::Normal).render(ui);
-                targets.render(ui);
+                targets.render_with_context(ui, engine_state);
             }
         }
     }
 }
 
-impl ImguiRenderable for Vec<EntityIdentifier> {
-    fn render(&self, ui: &imgui::Ui) {
+impl ImguiRenderableWithContext<&EngineState> for Vec<EntityIdentifier> {
+    fn render_with_context(&self, ui: &imgui::Ui, engine_state: &EngineState) {
         // Hashset has random order, so we can't just convert the vec to a set
         // since this will cause the order to change on each render
         let mut unique_targets = Vec::new();
@@ -503,7 +548,11 @@ impl ImguiRenderable for Vec<EntityIdentifier> {
 
         if unique_targets.len() == 1 {
             ui.same_line();
-            TextSegment::new(unique_targets[0].name().as_str(), TextKind::Target).render(ui);
+            TextSegment::new(
+                engine_state.entity_name(&unique_targets[0]).as_str(),
+                TextKind::Target,
+            )
+            .render(ui);
         } else if unique_targets.len() > 1 {
             ui.same_line();
             TextSegment::new("multiple targets", TextKind::Target).render(ui);
@@ -511,7 +560,11 @@ impl ImguiRenderable for Vec<EntityIdentifier> {
             if ui.is_item_hovered() {
                 ui.tooltip(|| {
                     for target in unique_targets.iter() {
-                        TextSegment::new(target.name().as_str(), TextKind::Target).render(ui);
+                        TextSegment::new(
+                            engine_state.entity_name(target).as_str(),
+                            TextKind::Target,
+                        )
+                        .render(ui);
                     }
                 });
             }

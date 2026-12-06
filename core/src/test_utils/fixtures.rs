@@ -1,25 +1,11 @@
 pub mod creatures {
 
-    use hecs::{DynamicBundle, Entity, World};
+    use hecs::{Entity, World};
 
     use crate::{
         components::{ability::Ability, modifier::ModifierSource, skill::Skill},
-        engine::engine_state::EngineState,
         systems::{self, level_up::LevelUpDecision},
     };
-
-    fn spawn_entity(
-        engine_state: &mut EngineState,
-        components: impl DynamicBundle,
-        id: Option<Entity>,
-    ) -> Entity {
-        if let Some(id) = id {
-            engine_state.world.spawn_at(id, components);
-            id
-        } else {
-            engine_state.world.spawn(components)
-        }
-    }
 
     pub mod heroes {
         use std::collections::{HashMap, HashSet};
