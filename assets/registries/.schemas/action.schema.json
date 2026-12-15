@@ -8,7 +8,7 @@
             "type": "array",
             "default": [],
             "items": {
-                "$ref": "#/definitions/ActionContext"
+                "$ref": "#/definitions/ActionContextDefinition"
             }
         },
         "cooldown": {
@@ -106,35 +106,6 @@
         "timeline"
     ],
     "definitions": {
-        "ActionAttackContext": {
-            "type": "object",
-            "properties": {
-                "kind": {
-                    "$ref": "#/definitions/ActionAttackKind"
-                },
-                "slot": {
-                    "anyOf": [
-                        {
-                            "$ref": "#/definitions/EquipmentSlot"
-                        },
-                        {
-                            "type": "null"
-                        }
-                    ]
-                }
-            },
-            "required": [
-                "kind"
-            ]
-        },
-        "ActionAttackKind": {
-            "type": "string",
-            "enum": [
-                "melee_weapon",
-                "ranged_weapon",
-                "unarmed"
-            ]
-        },
         "ActionConditionDefinition": {
             "anyOf": [
                 {
@@ -171,33 +142,31 @@
                 }
             ]
         },
-        "ActionContext": {
-            "description": "Represents the context in which an action is performed.",
-            "type": "object",
-            "properties": {
-                "attack": {
-                    "anyOf": [
-                        {
-                            "$ref": "#/definitions/ActionAttackContext"
-                        },
-                        {
-                            "type": "null"
-                        }
-                    ],
-                    "default": null
+        "ActionContextDefinition": {
+            "oneOf": [
+                {
+                    "type": "string",
+                    "enum": [
+                        "melee_main_hand",
+                        "melee_off_hand",
+                        "ranged_main_hand",
+                        "ranged_off_hand",
+                        "unarmed"
+                    ]
                 },
-                "spell": {
-                    "anyOf": [
-                        {
+                {
+                    "type": "object",
+                    "properties": {
+                        "spell": {
                             "$ref": "#/definitions/ActionSpellContext"
-                        },
-                        {
-                            "type": "null"
                         }
-                    ],
-                    "default": null
+                    },
+                    "additionalProperties": false,
+                    "required": [
+                        "spell"
+                    ]
                 }
-            }
+            ]
         },
         "ActionId": {
             "description": "Registry id `[namespace::]action.<name>`, e.g. `nat20_core::action.example`. The namespace defaults to `nat20_core`.",
@@ -1149,23 +1118,6 @@
                 "creatures",
                 "not_self",
                 "world_items"
-            ]
-        },
-        "EquipmentSlot": {
-            "type": "string",
-            "enum": [
-                "headwear",
-                "cloak",
-                "gloves",
-                "boots",
-                "amulet",
-                "ring1",
-                "ring2",
-                "armor",
-                "melee_main_hand",
-                "melee_off_hand",
-                "ranged_main_hand",
-                "ranged_off_hand"
             ]
         },
         "EventKindTag": {

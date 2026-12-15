@@ -141,16 +141,9 @@ pub fn attack_targeting_range(
         .expect("Attack targeting requires an attack context");
 
     match attack.kind {
-        ActionAttackKind::MeleeWeapon | ActionAttackKind::RangedWeapon => loadout
-            .weapon_in_hand(
-                attack
-                    .slot
-                    .as_ref()
-                    .expect("Weapon attacks require an equipment slot"),
-            )
-            .expect("No weapon equipped in the specified slot")
-            .range()
-            .clone(),
+        ActionAttackKind::MeleeWeapon | ActionAttackKind::RangedWeapon => {
+            loadout.context_weapon(context).range().clone()
+        }
         ActionAttackKind::Unarmed => MELEE_RANGE_DEFAULT.clone(),
     }
 }

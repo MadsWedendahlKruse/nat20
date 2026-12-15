@@ -231,9 +231,9 @@ pub fn action_usable(
         return Err(ActionUsabilityError::InvalidContext(action_context.clone()));
     }
 
-    if let Some(attack_context) = &action_context.attack {
+    if action_context.attack.is_some() {
         let loadout = systems::helpers::get_component::<Loadout>(&engine_state.world, actor);
-        if !loadout.is_valid_context(attack_context) {
+        if !loadout.is_valid_context(action_context) {
             return Err(ActionUsabilityError::InvalidContext(action_context.clone()));
         }
     }

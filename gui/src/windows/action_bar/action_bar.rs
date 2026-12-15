@@ -511,8 +511,8 @@ impl ActionBarWindow {
                     style.pop();
                     clicked
                 }
-            } else if let Some(attack) = &context.attack {
-                let label = if let Some(slot) = attack.slot {
+            } else if context.attack.is_some() {
+                let label = if let Some(slot) = context.equipped_slot() {
                     format!("{}", slot)
                 } else {
                     "Unarmed".to_string()

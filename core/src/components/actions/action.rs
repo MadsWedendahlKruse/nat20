@@ -21,7 +21,8 @@ use crate::{
         effects::effect::EffectInstanceTemplate,
         health::life_state::LifeState,
         id::{
-            ActionId, ActionVariantId, EffectId, EntityIdentifier, IdProvider, ScriptId, SpellId,
+            ActionId, ActionVariantId, EffectId, EntityIdentifier, IdProvider, ItemId, ScriptId,
+            SpellId,
         },
         items::equipment::slots::EquipmentSlot,
         modifier::{ModifierMap, ModifierResult},
@@ -312,30 +313,6 @@ pub enum ActionAttackKind {
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
 pub struct ActionAttackContext {
     pub kind: ActionAttackKind,
-    pub slot: Option<EquipmentSlot>,
-}
-
-impl ActionAttackContext {
-    pub fn melee_weapon(slot: EquipmentSlot) -> Self {
-        Self {
-            kind: ActionAttackKind::MeleeWeapon,
-            slot: Some(slot),
-        }
-    }
-
-    pub fn ranged_weapon(slot: EquipmentSlot) -> Self {
-        Self {
-            kind: ActionAttackKind::RangedWeapon,
-            slot: Some(slot),
-        }
-    }
-
-    pub fn unarmed() -> Self {
-        Self {
-            kind: ActionAttackKind::Unarmed,
-            slot: None,
-        }
-    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
@@ -345,13 +322,24 @@ pub struct ActionSpellContext {
     pub level: u8,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ActionItemContext {
+    Equipped(EquipmentSlot),
+    /// Somewhere in the inventory. Items are immutable registry content, so any
+    /// copy of the item will do
+    Carried(ItemId),
+}
+
 /// Represents the context in which an action is performed.
-#[derive(Debug, Clone, PartialEq, Eq, Default, Hash, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, Hash, Serialize, Deserialize)]
 pub struct ActionContext {
     #[serde(default)]
     pub attack: Option<ActionAttackContext>,
     #[serde(default)]
     pub spell: Option<ActionSpellContext>,
+    #[serde(default)]
+    pub item: Option<ActionItemContext>,
 }
 
 impl ActionContext {
@@ -361,29 +349,44 @@ impl ActionContext {
 
     pub fn melee_weapon(slot: EquipmentSlot) -> Self {
         Self {
-            attack: Some(ActionAttackContext::melee_weapon(slot)),
-            spell: None,
+            attack: Some(ActionAttackContext {
+                kind: ActionAttackKind::MeleeWeapon,
+            }),
+            item: Some(ActionItemContext::Equipped(slot)),
+            ..Self::default()
         }
     }
 
     pub fn ranged_weapon(slot: EquipmentSlot) -> Self {
         Self {
-            attack: Some(ActionAttackContext::ranged_weapon(slot)),
-            spell: None,
+            attack: Some(ActionAttackContext {
+                kind: ActionAttackKind::RangedWeapon,
+            }),
+            item: Some(ActionItemContext::Equipped(slot)),
+            ..Self::default()
         }
     }
 
     pub fn unarmed_attack() -> Self {
         Self {
-            attack: Some(ActionAttackContext::unarmed()),
-            spell: None,
+            attack: Some(ActionAttackContext {
+                kind: ActionAttackKind::Unarmed,
+            }),
+            ..Self::default()
         }
     }
 
     pub fn spell(id: SpellId, source: SpellSource, level: u8) -> Self {
         Self {
-            attack: None,
             spell: Some(ActionSpellContext { id, source, level }),
+            ..Self::default()
+        }
+    }
+
+    pub fn equipped_slot(&self) -> Option<&EquipmentSlot> {
+        match &self.item {
+            Some(ActionItemContext::Equipped(slot)) => Some(slot),
+            _ => None,
         }
     }
 

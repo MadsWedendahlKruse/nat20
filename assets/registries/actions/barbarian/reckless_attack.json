@@ -44,23 +44,9 @@
     },
     "targeting": "attack_context",
     "contexts": [
-        {
-            "attack": {
-                "kind": "melee_weapon",
-                "slot": "melee_main_hand"
-            }
-        },
-        {
-            "attack": {
-                "kind": "melee_weapon",
-                "slot": "melee_off_hand"
-            }
-        },
-        {
-            "attack": {
-                "kind": "unarmed"
-            }
-        }
+        "melee_main_hand",
+        "melee_off_hand",
+        "unarmed"
     ],
     "cooldown": "turn",
     "resource_cost": {

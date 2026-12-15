@@ -27,18 +27,8 @@
     },
     "targeting": "attack_context",
     "contexts": [
-        {
-            "attack": {
-                "kind": "ranged_weapon",
-                "slot": "ranged_main_hand"
-            }
-        },
-        {
-            "attack": {
-                "kind": "ranged_weapon",
-                "slot": "ranged_off_hand"
-            }
-        }
+        "ranged_main_hand",
+        "ranged_off_hand"
     ],
     "resource_cost": {
         "nat20_core::resource.action": 1

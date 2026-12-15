@@ -8,12 +8,13 @@ use crate::{
     components::{
         actions::action::{
             Action, ActionCondition, ActionContext, ActionKind, ActionPayload,
-            ActionPayloadComponent, ActionPhaseSpec, ActionTimeline, ActionUsabilityFunction,
-            ActionVariant, DamageOnFailure, PayloadDelivery, PhaseRequirement, PhaseTargets,
-            TargetUsabilityFunction,
+            ActionPayloadComponent, ActionPhaseSpec, ActionSpellContext, ActionTimeline,
+            ActionUsabilityFunction, ActionVariant, DamageOnFailure, PayloadDelivery,
+            PhaseRequirement, PhaseTargets, TargetUsabilityFunction,
         },
         effects::effect::EffectInstanceTemplate,
         id::{ActionId, ActionVariantId, ScriptId},
+        items::equipment::slots::EquipmentSlot,
         resource::{RechargeRule, ResourceAmountMap},
     },
     entities::projectile::ProjectileTrajectory,
@@ -43,7 +44,7 @@ pub struct ActionDefinition {
     /// empty, the default context is used, which is appropriate for actions like
     /// `Dash` or `Action Surge`, which don't require a specific context
     #[serde(default)]
-    pub contexts: Vec<ActionContext>,
+    pub contexts: Vec<ActionContextDefinition>,
     pub targeting: TargetingDefinition,
     /// e.g. Action, Bonus Action, Reaction
     pub resource_cost: ResourceAmountMap,
@@ -149,12 +150,46 @@ fn validate_phase_sequence<'a>(
     }
 }
 
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ActionContextDefinition {
+    MeleeMainHand,
+    MeleeOffHand,
+    RangedMainHand,
+    RangedOffHand,
+    Unarmed,
+    Spell(ActionSpellContext),
+}
+
+impl From<ActionContextDefinition> for ActionContext {
+    fn from(definition: ActionContextDefinition) -> Self {
+        match definition {
+            ActionContextDefinition::MeleeMainHand => {
+                ActionContext::melee_weapon(EquipmentSlot::MeleeMainHand)
+            }
+            ActionContextDefinition::MeleeOffHand => {
+                ActionContext::melee_weapon(EquipmentSlot::MeleeOffHand)
+            }
+            ActionContextDefinition::RangedMainHand => {
+                ActionContext::ranged_weapon(EquipmentSlot::RangedMainHand)
+            }
+            ActionContextDefinition::RangedOffHand => {
+                ActionContext::ranged_weapon(EquipmentSlot::RangedOffHand)
+            }
+            ActionContextDefinition::Unarmed => ActionContext::unarmed_attack(),
+            ActionContextDefinition::Spell(ActionSpellContext { id, source, level }) => {
+                ActionContext::spell(id, source, level)
+            }
+        }
+    }
+}
+
 impl From<ActionDefinition> for Action {
     fn from(value: ActionDefinition) -> Self {
         let contexts = if value.contexts.is_empty() {
             vec![ActionContext::default()]
         } else {
-            value.contexts
+            value.contexts.into_iter().map(Into::into).collect()
         };
 
         if let Some(reaction_trigger) = &value.reaction_trigger {
@@ -526,5 +561,36 @@ impl TargetUsabilityDefinition {
                 }
             }),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn parse(json: &str) -> Result<ActionContext, serde_json::Error> {
+        serde_json::from_str::<ActionContextDefinition>(json).map(Into::into)
+    }
+
+    #[test]
+    fn weapon_context() {
+        assert_eq!(
+            parse(r#""melee_main_hand""#).unwrap(),
+            ActionContext::melee_weapon(EquipmentSlot::MeleeMainHand)
+        );
+        assert_eq!(
+            parse(r#""unarmed""#).unwrap(),
+            ActionContext::unarmed_attack()
+        );
+    }
+
+    #[rstest::rstest]
+    #[case::non_hand_slot(r#""armor""#)]
+    #[case::unarmed_with_slot(r#"{"unarmed": "melee_main_hand"}"#)]
+    #[case::old_shape(r#"{"attack": {"kind": "melee_weapon", "slot": "melee_main_hand"}}"#)]
+    #[case::kind_and_slot(r#"{"weapon": "melee_main_hand"}"#)]
+    #[case::carried_item(r#"{"carried": "nat20_core::item.dagger"}"#)]
+    fn malformed_context_doesnt_parse(#[case] json: &str) {
+        assert!(parse(json).is_err());
     }
 }

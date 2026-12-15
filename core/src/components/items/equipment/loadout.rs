@@ -8,8 +8,8 @@ use crate::{
         ability::{Ability, AbilityScoreMap},
         actions::{
             action::{
-                ActionAttackContext, ActionAttackKind, ActionContext, ActionMap, ActionProvider,
-                AttackRollProvider, SavingThrowProvider,
+                ActionAttackKind, ActionContext, ActionMap, ActionProvider, AttackRollProvider,
+                SavingThrowProvider,
             },
             targeting::TargetingRange,
         },
@@ -346,12 +346,22 @@ impl Loadout {
                 .weapon_damage_roll(
                     world,
                     entity,
-                    &attack
-                        .slot
+                    context
+                        .equipped_slot()
                         .expect("Weapon attacks require an equipment slot"),
                 ),
             ActionAttackKind::Unarmed => self.unarmed_damage_roll(world, entity),
         }
+    }
+
+    /// The weapon a weapon attack context is performed with
+    #[track_caller]
+    pub fn context_weapon(&self, context: &ActionContext) -> &Weapon {
+        let slot = context
+            .equipped_slot()
+            .expect("Weapon attacks require an equipment slot");
+        self.weapon_in_hand(slot)
+            .expect("No weapon equipped in the specified slot")
     }
 
     pub fn melee_range(&self) -> TargetingRange {
@@ -366,15 +376,14 @@ impl Loadout {
         melee_range
     }
 
-    pub fn is_valid_context(&self, context: &ActionAttackContext) -> bool {
-        match context.kind {
-            ActionAttackKind::MeleeWeapon | ActionAttackKind::RangedWeapon => {
-                if let Some(slot) = context.slot.as_ref() {
-                    self.weapon_in_hand(slot).is_some()
-                } else {
-                    false
-                }
-            }
+    pub fn is_valid_context(&self, context: &ActionContext) -> bool {
+        let Some(attack) = &context.attack else {
+            return false;
+        };
+        match attack.kind {
+            ActionAttackKind::MeleeWeapon | ActionAttackKind::RangedWeapon => context
+                .equipped_slot()
+                .is_some_and(|slot| self.weapon_in_hand(slot).is_some()),
             ActionAttackKind::Unarmed => true,
         }
     }
@@ -401,14 +410,7 @@ impl AttackRollProvider for Loadout {
 
         match attack_context.kind {
             ActionAttackKind::MeleeWeapon | ActionAttackKind::RangedWeapon => {
-                let slot = attack_context
-                    .slot
-                    .as_ref()
-                    .expect("Weapon attacks require an equipment slot");
-
-                let weapon = self
-                    .weapon_in_hand(slot)
-                    .expect("No weapon equipped in the specified slot");
+                let weapon = self.context_weapon(context);
                 let mut attack_roll = weapon.attack_roll(
                     &systems::helpers::get_component::<AbilityScoreMap>(world, actor),
                     systems::helpers::get_component::<WeaponProficiencyMap>(world, actor)
@@ -473,13 +475,7 @@ impl SavingThrowProvider for Loadout {
 
         let (weapon_kind, ability) = match attack_context.kind {
             ActionAttackKind::MeleeWeapon | ActionAttackKind::RangedWeapon => {
-                let slot = attack_context
-                    .slot
-                    .as_ref()
-                    .expect("Weapon attacks require an equipment slot");
-                let weapon = self
-                    .weapon_in_hand(slot)
-                    .expect("No weapon equipped in the specified slot");
+                let weapon = self.context_weapon(context);
                 (*weapon.kind(), weapon.determine_ability(&ability_scores))
             }
             ActionAttackKind::Unarmed => (WeaponKind::Unarmed, Ability::Strength),
@@ -520,9 +516,7 @@ impl ActionProvider for Loadout {
             };
 
             for context in &action.contexts {
-                if let Some(attack_context) = &context.attack
-                    && self.is_valid_context(&attack_context)
-                {
+                if self.is_valid_context(context) {
                     systems::actions::add_action_to_map(
                         &mut action_map,
                         action_id,

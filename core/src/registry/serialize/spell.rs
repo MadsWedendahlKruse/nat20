@@ -3,13 +3,16 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     components::{
-        actions::action::{ActionContext, ActionTimeline},
+        actions::action::ActionTimeline,
         id::SpellId,
         resource::ResourceAmountMap,
         spells::spell::{MagicSchool, Spell, SpellFlag},
     },
     registry::serialize::{
-        action::{ActionKindDefinition, ActionUsabilityDefinition, TargetUsabilityDefinition},
+        action::{
+            ActionContextDefinition, ActionKindDefinition, ActionUsabilityDefinition,
+            TargetUsabilityDefinition,
+        },
         reaction::ReactionTriggerDefinition,
         targeting::TargetingDefinition,
     },
@@ -29,7 +32,7 @@ pub struct SpellDefinition {
     /// context might be fixed, e.g the spell can only be cast a specific level,
     /// which can then be specified here
     #[serde(default)]
-    pub contexts: Vec<ActionContext>,
+    pub contexts: Vec<ActionContextDefinition>,
     pub resource_cost: ResourceAmountMap,
     pub targeting: TargetingDefinition,
     #[serde(default)]
@@ -46,6 +49,8 @@ impl From<SpellDefinition> for Spell {
             reaction_trigger.validate_targets(&value.id, &value.targeting);
         }
 
+        let contexts = value.contexts.into_iter().map(Into::into).collect();
+
         Spell::new(
             value.id,
             value.description,
@@ -53,7 +58,7 @@ impl From<SpellDefinition> for Spell {
             value.school,
             value.flags,
             value.kind.into(),
-            value.contexts,
+            contexts,
             value.resource_cost,
             value.targeting.function(),
             value.reaction_trigger.map(Into::into),
