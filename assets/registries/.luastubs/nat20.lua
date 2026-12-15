@@ -287,6 +287,10 @@ function Event:as_moving_out_of_reach() end
 ---@return ScriptEntity?, string?, string?, boolean?
 function Event:as_equipment_changed() end
 
+---Returns the entity that picked the item up, and the item id
+---@return ScriptEntity?, string?
+function Event:as_item_picked_up() end
+
 ------------------------------------------------------------
 -- Modifiers
 ------------------------------------------------------------
@@ -431,6 +435,12 @@ function EngineState:remove_effect(target, effect_id) end
 ---@param b ScriptEntity
 function EngineState:swap_positions(a, b) end
 
+--- Moves a world item into the entity's inventory.
+---@param entity ScriptEntity
+---@param world_item ScriptEntity
+---@return string? item_id nil if `world_item` isn't (or is no longer) an item in the world
+function EngineState:pick_up(entity, world_item) end
+
 ---@param entity ScriptEntity
 ---@param effect_id string
 ---@return TimeDuration?
@@ -468,6 +478,7 @@ function EffectLifetime:set_duration(duration) end
 ------------------------------------------------------------
 
 ---@alias ActionHookFn fun(engine_state: EngineState, action: ActionData)
+---@alias ActionPayloadFn fun(engine_state: EngineState, action: ActionData, target: ScriptEntity, resolution: ActionConditionResolution)
 ---@alias ActionResultHookFn fun(engine_state: EngineState, action: ActionData, result: ActionResult)
 ---@alias ActionUsabilityFn fun(engine_state: EngineState, entity: ScriptEntity, action_id: string, context: ActionContext): string?
 ---@alias ActionUsabilityHookFn fun(engine_state: EngineState, entity: ScriptEntity, action_id: string, context: ActionContext): string?

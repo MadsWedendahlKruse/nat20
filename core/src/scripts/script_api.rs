@@ -888,6 +888,15 @@ impl UserData for Event {
                 Some(ScriptEntity::from(entity.id())),
             ))
         });
+        methods.add_method("as_item_picked_up", |_, this, ()| {
+            let EventKind::ItemPickedUp { entity, item } = &this.kind else {
+                return Ok((None, None));
+            };
+            Ok((
+                Some(ScriptEntity::from(entity.id())),
+                Some(item.to_string()),
+            ))
+        });
         methods.add_method("as_equipment_changed", |_, this, ()| {
             let EventKind::EquipmentChanged {
                 entity,
@@ -1102,6 +1111,18 @@ impl UserData for EngineState {
             |_, this, (target, effect_id): (ScriptEntity, String)| {
                 let id = parse_id::<EffectId>(&effect_id)?;
                 Ok(systems::effects::has_effect(this, target.into(), &id))
+            },
+        );
+
+        // -- Items --
+        methods.add_method_mut(
+            "pick_up",
+            |_, this, (entity, world_item): (ScriptEntity, ScriptEntity)| {
+                Ok(
+                    systems::inventory::pick_up(this, entity.into(), world_item.into())
+                        .ok()
+                        .map(|item| item.to_string()),
+                )
             },
         );
 

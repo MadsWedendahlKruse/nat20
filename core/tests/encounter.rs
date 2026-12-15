@@ -63,6 +63,9 @@ fn effect_timed_by_departed_participant_counts_on_follower(#[case] turns_before_
         .spawn();
     scenario
         .spawn_monster("goblin", "monster.goblin_warrior")
+        // Goblin is player controlled to avoid the AI automatically skipping
+        // its own turn, which will interfere with the test scenario
+        .player_controlled()
         .position([3.0, 0.0, 0.0], true)
         .spawn();
     scenario

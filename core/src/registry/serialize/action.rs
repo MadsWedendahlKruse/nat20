@@ -314,6 +314,10 @@ pub enum ActionPayloadComponentDefinition {
     Displacement {
         displacement: DisplacementTemplateDefinition,
     },
+    Script {
+        #[serde(deserialize_with = "script::action_payload")]
+        script: ScriptId,
+    },
 }
 
 impl From<ActionPayloadComponentDefinition> for ActionPayloadComponent {
@@ -338,6 +342,9 @@ impl From<ActionPayloadComponentDefinition> for ActionPayloadComponent {
             }
             ActionPayloadComponentDefinition::Reaction { reaction } => {
                 ActionPayloadComponent::Reaction(reaction.into())
+            }
+            ActionPayloadComponentDefinition::Script { script } => {
+                ActionPayloadComponent::Script(script)
             }
             ActionPayloadComponentDefinition::Displacement { displacement } => {
                 ActionPayloadComponent::Displacement(Arc::new(

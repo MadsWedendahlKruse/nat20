@@ -45,7 +45,7 @@ use crate::{
         spells::spellbook::Spellbook,
         time::EntityClock,
     },
-    entities::projectile::ProjectileData,
+    entities::{item::WorldItem, projectile::ProjectileData},
     registry::registry_reference,
     systems::{combat::CombatState, entities::EntityKind, geometry::Pose, time::RestKind},
 };
@@ -179,6 +179,7 @@ saved_components! {
     "scratchpad" => Scratchpad,
     "resting" => Option<RestKind>,
     "projectile_data" => ProjectileData,
+    "world_item" => WorldItem,
 }
 
 /// Components that are always empty at a save point, so they're rebuilt rather than saved

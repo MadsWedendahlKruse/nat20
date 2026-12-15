@@ -58,7 +58,7 @@ use crate::{
                 render_button_with_padding, render_capacity_meter, roman_numeral,
             },
         },
-        world::mesh::MeshRenderMode,
+        world::{mesh::MeshRenderMode, shapes::get_mesh_key},
     },
     state::gui_state::GuiState,
     windows::{
@@ -914,20 +914,20 @@ impl ActionBarWindow {
                         self.movement_preview
                             .render_with_context(ui, gui_state, engine_state);
 
-                        if let Some((shape, shape_pose_at_preview)) =
-                            systems::geometry::get_shape_at_point(
-                                &engine_state.world,
-                                &engine_state.geometry,
-                                action.actor.id(),
-                                goal,
-                            )
-                            && let Some(mesh) = gui_state.mesh_cache.get(&format!("{:#?}", shape))
+                        if let Some(shape_at_point) = systems::geometry::get_shape_at_point(
+                            &engine_state.world,
+                            &engine_state.geometry,
+                            action.actor.id(),
+                            goal,
+                        ) && let Some(mesh) = gui_state
+                            .mesh_cache
+                            .get(&get_mesh_key(&shape_at_point.shape))
                         {
                             let color = Color::White.with_alpha(0.75);
                             mesh.draw(
                                 gui_state.ig_renderer.gl_context(),
                                 &gui_state.program,
-                                &shape_pose_at_preview.to_homogeneous(),
+                                &shape_at_point.transform.to_homogeneous(),
                                 color,
                                 &MeshRenderMode::WireFrameOnly { color, width: 2.0 },
                             );
@@ -1004,15 +1004,18 @@ impl ActionBarWindow {
         let max_range = targeting_context.range.max().get::<meter>();
         // Take the size of the actor into account when rendering the range.
         // This is mostly relevant for melee attacks
-        let Some((actor_shape, actor_pose)) =
+        let Some(actor_shape) =
             systems::geometry::get_shape(&engine_state.world, action.actor.id())
         else {
             return;
         };
-        let actor_radius = actor_shape.radius;
-        let mut actor_position: [f32; 3] = actor_pose.translation.into();
+        let Some(actor_capsule) = actor_shape.shape.as_capsule() else {
+            return;
+        };
+        let actor_radius = actor_capsule.radius;
+        let mut actor_position: [f32; 3] = actor_shape.translation().into();
         // Put the circle on the ground, but avoid z-fighting
-        actor_position[1] -= actor_shape.half_height() + 0.1;
+        actor_position[1] -= actor_capsule.half_height() + 0.1;
 
         gui_state.line_renderer.add_circle(
             actor_position,

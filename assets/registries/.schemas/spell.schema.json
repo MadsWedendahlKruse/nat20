@@ -380,6 +380,17 @@
                     "required": [
                         "displacement"
                     ]
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "script": {
+                            "$ref": "#/definitions/ScriptId"
+                        }
+                    },
+                    "required": [
+                        "script"
+                    ]
                 }
             ]
         },
@@ -1129,7 +1140,9 @@
                 "all",
                 "characters",
                 "monsters",
-                "not_self"
+                "creatures",
+                "not_self",
+                "world_items"
             ]
         },
         "EquipmentSlot": {
@@ -1163,7 +1176,8 @@
                         "rest_finished",
                         "lost_concentration",
                         "moving_out_of_reach",
-                        "equipment_changed"
+                        "equipment_changed",
+                        "item_picked_up"
                     ]
                 },
                 {

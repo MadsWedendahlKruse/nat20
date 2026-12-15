@@ -501,15 +501,18 @@ impl EngineState {
         // that are nearby
         if let Some(encounter) = self.encounter_for_entity(actor) {
             return encounter.participants(&self.world, &[EntityFilter::not_dead()]);
-        } else if let Some((_, shape_pose)) = systems::geometry::get_shape(&self.world, actor) {
+        } else if let Some(shape) = systems::geometry::get_shape(&self.world, actor) {
             return systems::geometry::entities_in_shape(
                 &self.world,
                 // TODO: Not entirely sure what the right shape is here
                 &Ball { radius: 100.0 },
-                &shape_pose,
+                &shape.transform,
+                &[EntityFilter::Creatures],
+                Some(actor),
             );
+        } else {
+            Vec::new()
         }
-        Vec::new()
     }
 
     pub fn validate_action(

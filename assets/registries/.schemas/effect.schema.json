@@ -842,7 +842,8 @@
                         "rest_finished",
                         "lost_concentration",
                         "moving_out_of_reach",
-                        "equipment_changed"
+                        "equipment_changed",
+                        "item_picked_up"
                     ]
                 },
                 {

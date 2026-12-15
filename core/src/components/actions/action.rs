@@ -20,7 +20,9 @@ use crate::{
         damage::{AttackSource, DamageMitigationResult, DamageRoll, DamageRollResult},
         effects::effect::EffectInstanceTemplate,
         health::life_state::LifeState,
-        id::{ActionId, ActionVariantId, EffectId, EntityIdentifier, IdProvider, SpellId},
+        id::{
+            ActionId, ActionVariantId, EffectId, EntityIdentifier, IdProvider, ScriptId, SpellId,
+        },
         items::equipment::slots::EquipmentSlot,
         modifier::{ModifierMap, ModifierResult},
         resource::{RechargeRule, ResourceAmountMap},
@@ -494,6 +496,7 @@ pub enum ActionPayloadComponent {
     Healing(Arc<HealingFunction>),
     Reaction(ReactionBody),
     Displacement(Arc<DisplacementFunction>),
+    Script(ScriptId),
 }
 
 #[derive(Clone)]
@@ -709,6 +712,7 @@ pub enum ActionResultComponent {
     Healing(HealingResult),
     Reaction(ReactionResult),
     Displacement(Option<Displacement>),
+    Script(bool),
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

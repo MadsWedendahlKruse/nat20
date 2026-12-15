@@ -2,16 +2,108 @@ use hecs::{Entity, World};
 
 use crate::{
     components::{
-        id::ItemId,
+        id::{EntityIdentifier, ItemId},
         items::{
             equipment::{loadout::TryEquipError, slots::EquipmentSlot},
             inventory::{Inventory, InventoryItemIdentifier},
             money::{MonetaryValue, MonetaryValueError},
         },
     },
-    engine::engine_state::EngineState,
+    engine::{
+        engine_state::EngineState,
+        event::{Event, EventKind},
+    },
+    entities::{
+        common::EntityTemplate,
+        item::{WorldItem, WorldItemTemplate},
+    },
     systems,
 };
+
+/// Where a creature is holding an item.
+#[derive(Debug, Clone)]
+pub enum ItemLocation {
+    Inventory(InventoryItemIdentifier),
+    Equipped(EquipmentSlot),
+}
+
+#[derive(Debug)]
+pub enum TakeItemError {
+    NoItemsFound(InventoryItemIdentifier),
+    SlotEmpty(EquipmentSlot),
+}
+
+/// The one way an item leaves a creature. Whoever calls this owns the items
+/// afterwards, and is responsible for putting them somewhere.
+pub fn take(
+    engine_state: &mut EngineState,
+    entity: Entity,
+    location: &ItemLocation,
+) -> Result<Vec<ItemId>, TakeItemError> {
+    match location {
+        ItemLocation::Inventory(item) => {
+            let items = remove_item(&mut engine_state.world, entity, item.clone());
+            if items.is_empty() {
+                Err(TakeItemError::NoItemsFound(item.clone()))
+            } else {
+                Ok(items)
+            }
+        }
+
+        ItemLocation::Equipped(slot) => systems::loadout::unequip(engine_state, entity, slot)
+            .map(|item| vec![item])
+            .ok_or_else(|| TakeItemError::SlotEmpty(slot.clone())),
+    }
+}
+
+/// Drops the items at the creature's feet, one world item each.
+pub fn drop_item(
+    engine_state: &mut EngineState,
+    entity: Entity,
+    location: &ItemLocation,
+) -> Result<Vec<Entity>, TakeItemError> {
+    let position = systems::geometry::get_foot_position(&engine_state.world, entity)
+        .expect("A creature dropping an item must have a position");
+
+    let items = take(engine_state, entity, location)?;
+    Ok(items
+        .into_iter()
+        .map(|item| {
+            WorldItemTemplate { item, position }
+                .spawn(engine_state, None)
+                .expect("Spawning a world item can't fail")
+        })
+        .collect())
+}
+
+#[derive(Debug)]
+pub enum PickUpError {
+    NotAWorldItem(Entity),
+}
+
+pub fn pick_up(
+    engine_state: &mut EngineState,
+    entity: Entity,
+    world_item: Entity,
+) -> Result<ItemId, PickUpError> {
+    let item = engine_state
+        .world
+        .get::<&WorldItem>(world_item)
+        .map(|world_item| world_item.item.clone())
+        .map_err(|_| PickUpError::NotAWorldItem(world_item))?;
+
+    engine_state
+        .despawn(world_item)
+        .expect("World item was just looked up");
+    add_item(&mut engine_state.world, entity, item.clone());
+
+    engine_state.process_event(Event::new(EventKind::ItemPickedUp {
+        entity: EntityIdentifier::from_world(&engine_state.world, entity),
+        item: item.clone(),
+    }));
+
+    Ok(item)
+}
 
 #[derive(Debug)]
 pub enum InventoryEquipError {

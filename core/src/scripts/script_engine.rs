@@ -204,6 +204,31 @@ impl ScriptEngine {
             .map_err(Self::runtime_error)
     }
 
+    pub fn evaluate_action_payload(
+        &self,
+        script: &Script,
+        engine_state: &mut EngineState,
+        action: &ActionData,
+        target: Entity,
+        resolution: &ActionConditionResolution,
+    ) -> Result<(), ScriptError> {
+        let func = self.get_function(script, ScriptFunction::ActionPayload)?;
+        let target = self
+            .lua
+            .create_userdata(ScriptEntity::from(target))
+            .map_err(Self::runtime_error)?;
+        self.lua
+            .scope(|scope| {
+                func.call::<()>((
+                    scope.create_userdata_ref_mut(engine_state)?,
+                    scope.create_userdata_ref(action)?,
+                    target,
+                    scope.create_userdata_ref(resolution)?,
+                ))
+            })
+            .map_err(Self::runtime_error)
+    }
+
     pub fn evaluate_resource_cost_hook(
         &self,
         script: &Script,

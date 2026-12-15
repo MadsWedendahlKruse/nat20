@@ -21,6 +21,7 @@ macro_rules! script_requirements {
 
 script_requirements! {
     action_hook => [ActionHook],
+    action_payload => [ActionPayload],
     action_result_hook => [ActionResultHook],
     action_usability => [ActionUsability],
     action_usability_hook => [ActionUsabilityHook],

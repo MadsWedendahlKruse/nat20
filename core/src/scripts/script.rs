@@ -122,6 +122,7 @@ impl IdProvider for Script {
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, EnumIter)]
 pub enum ScriptFunction {
     ActionHook,
+    ActionPayload,
     ActionResultHook,
     ActionUsability,
     ActionUsabilityHook,
@@ -151,6 +152,7 @@ impl ScriptFunction {
     pub fn fn_name(&self) -> &str {
         match self {
             ScriptFunction::ActionHook => "action_hook",
+            ScriptFunction::ActionPayload => "action_payload",
             ScriptFunction::ActionResultHook => "action_result_hook",
             ScriptFunction::ActionUsability => "action_usability",
             ScriptFunction::ActionUsabilityHook => "action_usability_hook",

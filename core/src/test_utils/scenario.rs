@@ -46,13 +46,20 @@ use crate::{
     entities::{
         common::EntityTemplate,
         creature::{CharacterTemplate, MonsterTemplate},
+        item::WorldItem,
     },
     persistence::{
         self,
         engine::{EngineLoadBlocker, EngineSaveBlocker, SaveFileSource, SaveFileTarget},
         registry::LoadPolicy,
     },
-    systems::{self, inventory::InventoryEquipError, time::RestKind},
+    systems::{
+        self,
+        actions::ActionUsabilityError,
+        entities::EntityKind,
+        inventory::{InventoryEquipError, ItemLocation, TakeItemError},
+        time::RestKind,
+    },
     test_utils::{creature_builder::CreatureBuilder, fixtures},
 };
 
@@ -60,7 +67,8 @@ pub const SAVE_FILE_PATH: &str = "save_file.json";
 
 pub struct Scenario {
     pub engine_state: EngineState,
-    pub creatures: HashMap<String, EntityIdentifier>,
+    /// Every named entity, whatever its kind (creatures, world items)
+    entities: HashMap<String, Entity>,
     pub encounter_id: Option<EncounterId>,
     _log_guard: DefaultGuard,
 }
@@ -75,7 +83,7 @@ impl Scenario {
     pub fn from_engine_state(engine_state: EngineState) -> Self {
         Self {
             engine_state,
-            creatures: HashMap::default(),
+            entities: HashMap::default(),
             encounter_id: None,
             _log_guard: Self::init_test_logging(),
         }
@@ -106,16 +114,35 @@ impl Scenario {
     }
 
     #[track_caller]
-    pub fn entity_identifier(&self, handle: &str) -> EntityIdentifier {
-        self.creatures
+    pub fn entity(&self, handle: &str) -> Entity {
+        *self
+            .entities
             .get(handle)
-            .cloned()
-            .expect("No creature with handle {handle} in scenario")
+            .unwrap_or_else(|| panic!("No entity with handle {handle} in scenario"))
     }
 
     #[track_caller]
-    pub fn entity(&self, handle: &str) -> Entity {
-        self.entity_identifier(handle).id()
+    pub fn entity_identifier(&self, handle: &str) -> EntityIdentifier {
+        EntityIdentifier::from_world(&self.engine_state.world, self.entity(handle))
+    }
+
+    #[track_caller]
+    pub fn target(&self, handle: &str) -> TargetInstance {
+        TargetInstance::entity(self.entity_identifier(handle))
+    }
+
+    #[track_caller]
+    pub fn position(&self, handle: &str) -> Point3<f32> {
+        systems::geometry::get_foot_position(&self.engine_state.world, self.entity(handle))
+            .unwrap_or_else(|| panic!("{handle} has no position"))
+    }
+
+    #[track_caller]
+    fn add_handle(&mut self, handle: String, entity: Entity) {
+        if self.entities.contains_key(&handle) {
+            panic!("An entity with handle {handle} already exists in scenario");
+        }
+        self.entities.insert(handle, entity);
     }
 
     #[track_caller]
@@ -141,10 +168,46 @@ impl Scenario {
     #[track_caller]
     pub fn despawn(&mut self, handle: &str) {
         let entity = self.entity(handle);
-        self.creatures.remove(handle);
+        self.entities.remove(handle);
         self.engine_state
             .despawn(entity)
             .unwrap_or_else(|err| panic!("Failed to despawn {handle}: {err:?}"));
+    }
+
+    #[track_caller]
+    pub fn assert_world_item(&self, handle: &str, item: Option<&str>) -> &Self {
+        let actual = self
+            .engine_state
+            .world
+            .get::<&WorldItem>(self.entity(handle))
+            .ok()
+            .map(|world_item| world_item.item.clone());
+        assert_eq!(
+            actual,
+            item.map(ItemId::from),
+            "Unexpected world item {handle}"
+        );
+        self
+    }
+
+    /// Every item lying in the world, in any order
+    #[track_caller]
+    pub fn assert_world_items(&self, items: &[&str]) -> &Self {
+        let mut expected = items
+            .iter()
+            .map(|&item| ItemId::from(item))
+            .collect::<Vec<_>>();
+        let mut actual = self
+            .engine_state
+            .world
+            .query::<&WorldItem>()
+            .iter()
+            .map(|(_, world_item)| world_item.item.clone())
+            .collect::<Vec<_>>();
+        expected.sort();
+        actual.sort();
+        assert_eq!(actual, expected, "Unexpected items in the world");
+        self
     }
 
     pub fn encounter<'s>(&'s mut self) -> ScenarioEncounterBuilder<'s> {
@@ -324,8 +387,8 @@ where
         builder: CreatureBuilder<T>,
     ) -> Self {
         let handle = handle.into();
-        if scenario.creatures.contains_key(&handle) {
-            panic!("Creature with handle {handle} already exists in scenario");
+        if scenario.entities.contains_key(&handle) {
+            panic!("An entity with handle {handle} already exists in scenario");
         }
         Self {
             scenario,
@@ -352,9 +415,7 @@ where
 
     pub fn spawn(mut self) {
         let creature = self.builder.spawn(&mut self.scenario.engine_state);
-        self.scenario
-            .creatures
-            .insert(self.handle.clone(), creature);
+        self.scenario.add_handle(self.handle.clone(), creature.id());
         self.spawned = true;
     }
 }
@@ -384,11 +445,17 @@ impl<'s> ScenarioEncounterBuilder<'s> {
 
     #[track_caller]
     pub fn build(self) {
+        let world = &self.scenario.engine_state.world;
         let participants = self
             .scenario
-            .creatures
+            .entities
             .values()
-            .map(|creature| creature.id())
+            .copied()
+            .filter(|&entity| {
+                world
+                    .get::<&EntityKind>(entity)
+                    .is_ok_and(|kind| kind.is_creature())
+            })
             .collect::<HashSet<_>>();
 
         if self.initiative_order.len() > participants.len() {
@@ -400,13 +467,12 @@ impl<'s> ScenarioEncounterBuilder<'s> {
         }
 
         for (i, handle) in self.initiative_order.iter().enumerate() {
-            if !self.scenario.creatures.contains_key(handle) {
-                panic!("Initiative order contains handle {handle} which is not in the scenario");
+            let entity = self.scenario.entity(handle);
+            if !participants.contains(&entity) {
+                panic!("Initiative order contains handle {handle}, which isn't a creature");
             }
 
             let initiative_bonus = (participants.len() - 1 - i) * 20;
-            let creature = self.scenario.creatures.get(handle).unwrap();
-            let entity = creature.id();
             let skills = systems::helpers::get_component_mut::<SkillSet>(
                 &mut self.scenario.engine_state.world,
                 entity,
@@ -473,17 +539,16 @@ impl ScenarioActionBuilder<'_> {
     }
 
     pub fn target_entity(mut self, handle: impl Into<String>) -> Self {
-        self.builder.target_entity(
-            &mut self.scenario.engine_state,
-            self.scenario.creatures.get(&handle.into()).unwrap().id(),
-        );
+        let entity = self.scenario.entity(&handle.into());
+        self.builder
+            .target_entity(&mut self.scenario.engine_state, entity);
         self
     }
 
     pub fn target_entities(mut self, handles: Vec<impl Into<String>>) -> Self {
         let targets = handles
             .into_iter()
-            .map(|handle| self.scenario.creatures.get(&handle.into()).unwrap().id())
+            .map(|handle| self.scenario.entity(&handle.into()))
             .collect::<Vec<_>>();
         for target in targets {
             self.builder
@@ -695,8 +760,42 @@ impl ScenarioProbe<'_> {
         if let Err(error) =
             systems::inventory::unequip(&mut self.scenario.engine_state, entity, slot)
         {
-            panic!("Failed to unequip {slot:?} on {:?}: {error:?}", self.creature());
+            panic!(
+                "Failed to unequip {slot:?} on {:?}: {error:?}",
+                self.creature()
+            );
         }
+        self
+    }
+
+    pub fn teleport(&mut self, position: impl Into<Point3<f32>>) -> &mut Self {
+        let entity = self.entity();
+        systems::geometry::teleport_to(
+            &mut self.scenario.engine_state.world,
+            entity,
+            &position.into(),
+        );
+        self
+    }
+
+    pub fn try_drop_item(&mut self, location: ItemLocation) -> Result<Vec<Entity>, TakeItemError> {
+        let entity = self.entity();
+        systems::inventory::drop_item(&mut self.scenario.engine_state, entity, &location)
+    }
+
+    /// Drops exactly one item, which can then be referred to as `handle`
+    #[track_caller]
+    pub fn drop_item(&mut self, location: ItemLocation, handle: &str) -> &mut Self {
+        let dropped = self
+            .try_drop_item(location.clone())
+            .unwrap_or_else(|error| {
+                panic!(
+                    "Failed to drop {location:?} for {:?}: {error:?}",
+                    self.creature()
+                )
+            });
+        assert_eq!(dropped.len(), 1, "Expected to drop exactly one item");
+        self.scenario.add_handle(handle.to_string(), dropped[0]);
         self
     }
 
@@ -966,6 +1065,32 @@ impl ScenarioProbe<'_> {
             actions
         );
         self
+    }
+
+    /// Whether the action (in its first context) could be performed on `target`
+    /// right now, without the action builder walking the creature into range.
+    #[track_caller]
+    pub fn usable_on(
+        &self,
+        action: impl Into<ActionId>,
+        target: TargetInstance,
+    ) -> Result<(), ActionUsabilityError> {
+        let action: ActionId = action.into();
+        let actions = systems::actions::all_actions(self.engine_state(), self.entity());
+        let (context, resource_cost) = actions
+            .get(&action)
+            .and_then(|contexts| contexts.first())
+            .unwrap_or_else(|| panic!("{:?} doesn't have {action:?}", self.creature()));
+        systems::actions::action_usable_on_targets(
+            self.engine_state(),
+            self.entity(),
+            &action,
+            None,
+            context,
+            resource_cost,
+            &[target],
+            &[],
+        )
     }
 
     #[track_caller]
@@ -1365,7 +1490,10 @@ impl ScenarioProbe<'_> {
 
     #[track_caller]
     pub fn assert_inventory(&mut self, items: &[&str]) -> &mut Self {
-        let expected = items.iter().map(|&item| ItemId::from(item)).collect::<Vec<_>>();
+        let expected = items
+            .iter()
+            .map(|&item| ItemId::from(item))
+            .collect::<Vec<_>>();
         let inventory = systems::helpers::get_component::<Inventory>(self.world(), self.entity());
         assert_eq!(
             inventory.items(),
@@ -1375,6 +1503,12 @@ impl ScenarioProbe<'_> {
         );
         drop(inventory);
         self
+    }
+
+    pub fn equipped_item(&self, slot: &EquipmentSlot) -> Option<ItemId> {
+        systems::helpers::get_component::<Loadout>(self.world(), self.entity())
+            .item_in_slot(slot)
+            .cloned()
     }
 
     #[track_caller]
@@ -1443,13 +1577,7 @@ pub struct ScenarioEventFilterBuilder<'s> {
 impl ScenarioEventFilterBuilder<'_> {
     pub fn actor(mut self, handle: impl Into<String>) -> Self {
         let handle = handle.into();
-        self.actor = Some(
-            self.scenario
-                .creatures
-                .get(&handle)
-                .unwrap_or_else(|| panic!("No creature with handle {handle} in scenario"))
-                .id(),
-        );
+        self.actor = Some(self.scenario.entity(&handle));
         self
     }
 
@@ -1543,12 +1671,7 @@ impl ScenarioEventFilterBuilder<'_> {
 
     pub fn damage_dealt(mut self, target: impl Into<String>, damage: DamageComponent) -> Self {
         let target = target.into();
-        let target = self
-            .scenario
-            .creatures
-            .get(&target)
-            .unwrap_or_else(|| panic!("No creature with handle {target} in scenario"))
-            .id();
+        let target = self.scenario.entity(&target);
         self.kind = Some(EventFilterKind::DamageDealt { target, damage });
         self
     }
@@ -1556,6 +1679,15 @@ impl ScenarioEventFilterBuilder<'_> {
     pub fn life_state_changed(mut self, entity: impl Into<String>, new_state: LifeState) -> Self {
         let entity = self.scenario.entity(&entity.into());
         self.kind = Some(EventFilterKind::LifeStateChanged { entity, new_state });
+        self
+    }
+
+    pub fn item_picked_up(mut self, entity: impl Into<String>, item: impl Into<ItemId>) -> Self {
+        let entity = self.scenario.entity(&entity.into());
+        self.kind = Some(EventFilterKind::ItemPickedUp {
+            entity,
+            item: item.into(),
+        });
         self
     }
 
@@ -1695,6 +1827,10 @@ pub enum EventFilterKind {
         entity: Entity,
         new_state: LifeState,
     },
+    ItemPickedUp {
+        entity: Entity,
+        item: ItemId,
+    },
 }
 
 impl EventFilterKind {
@@ -1824,6 +1960,14 @@ impl EventFilterKind {
                     entity, new_state, ..
                 },
             ) => entity.id() == *expected_entity && new_state == expected_state,
+
+            (
+                EventFilterKind::ItemPickedUp {
+                    entity: expected_entity,
+                    item: expected_item,
+                },
+                EventKind::ItemPickedUp { entity, item },
+            ) => entity.id() == *expected_entity && item == expected_item,
 
             _ => false,
         }

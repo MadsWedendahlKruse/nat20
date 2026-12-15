@@ -7,7 +7,7 @@ use nat20_core::{
     },
     engine::engine_state::EngineState,
     registry::registry::ItemsRegistry,
-    systems,
+    systems::{self, inventory::ItemLocation},
 };
 use strum::IntoEnumIterator;
 use tracing::{debug, error, info};
@@ -31,6 +31,15 @@ pub enum InteractMode {
     RightClick,
     DoubleClick,
     Drag,
+    Menu(ItemMenuChoice),
+}
+
+/// What was picked in an item's right-click menu
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ItemMenuChoice {
+    Equip,
+    Unequip,
+    Drop,
 }
 
 #[derive(Debug, Clone)]
@@ -92,6 +101,38 @@ fn render_item_button(ui: &imgui::Ui, item: &Item, index: usize) -> bool {
     clicked
 }
 
+/// Opens the item's menu on right-click and renders it. Only returns the choice;
+/// acting on it needs the `EngineState` mutably, which rendering doesn't have.
+fn render_item_menu(
+    ui: &imgui::Ui,
+    popup_id: &str,
+    interaction: Option<&InteractEvent>,
+    choices: &[ItemMenuChoice],
+) -> Option<ItemMenuChoice> {
+    if let Some(InteractEvent {
+        mode: InteractMode::RightClick,
+        ..
+    }) = interaction
+    {
+        ui.open_popup(popup_id);
+    }
+
+    let _popup = ui.begin_popup(popup_id)?;
+    // Every choice is rendered, even after one is clicked
+    choices
+        .iter()
+        .copied()
+        .filter(|choice| {
+            let label = match choice {
+                ItemMenuChoice::Equip => "Equip",
+                ItemMenuChoice::Unequip => "Unequip",
+                ItemMenuChoice::Drop => "Drop",
+            };
+            ui.selectable(label)
+        })
+        .last()
+}
+
 static INVENTORY_ITEMS_PER_ROW: usize = 8;
 
 pub fn render_inventory(
@@ -125,13 +166,36 @@ pub fn render_inventory(
                     item.render_with_context(ui, (world, entity));
                 });
             }
+
+            let interaction = InteractEvent::from_ui(ui, entity, slot.clone());
+            let choices = if item.is_equippable() {
+                &[ItemMenuChoice::Equip, ItemMenuChoice::Drop][..]
+            } else {
+                &[ItemMenuChoice::Drop][..]
+            };
+            let choice = render_item_menu(
+                ui,
+                &format!("item_menu##inventory{}", i),
+                interaction.as_ref(),
+                choices,
+            );
+
+            if event.is_none() {
+                event = choice
+                    .map(|choice| InteractEvent {
+                        entity,
+                        slot,
+                        mode: InteractMode::Menu(choice),
+                    })
+                    .or(interaction);
+            }
         } else {
             // Render empty button for unused slots
             ui.button_with_size(format!("##{}", i), [30.0, 30.0]);
-        }
 
-        if event.is_none() {
-            event = InteractEvent::from_ui(ui, entity, slot);
+            if event.is_none() {
+                event = InteractEvent::from_ui(ui, entity, slot);
+            }
         }
 
         if (i + 1) % INVENTORY_ITEMS_PER_ROW != 0 && i + 1 < total_items {
@@ -168,8 +232,23 @@ pub fn render_loadout(ui: &imgui::Ui, world: &World, entity: Entity) -> Option<I
                     });
                 }
 
+                let interaction =
+                    InteractEvent::from_ui(ui, entity, ContainerSlot::Loadout(slot.clone()));
+                let choice = render_item_menu(
+                    ui,
+                    &format!("item_menu##loadout{}", slot),
+                    interaction.as_ref(),
+                    &[ItemMenuChoice::Unequip, ItemMenuChoice::Drop],
+                );
+
                 if event.is_none() {
-                    event = InteractEvent::from_ui(ui, entity, ContainerSlot::Loadout(slot));
+                    event = choice
+                        .map(|choice| InteractEvent {
+                            entity,
+                            slot: ContainerSlot::Loadout(slot),
+                            mode: InteractMode::Menu(choice),
+                        })
+                        .or(interaction);
                 }
             } else {
                 // Render empty button for unused slots
@@ -200,16 +279,16 @@ pub fn render_loadout_inventory(ui: &imgui::Ui, engine_state: &mut EngineState, 
                 debug!("Right-clicked on loadout item: {:?}", event.slot);
             }
 
-            InteractMode::DoubleClick => {
-                let result = systems::inventory::unequip(engine_state, entity, &slot);
-                match result {
-                    Ok(()) => {
-                        info!("Unequipped item from slot: {:?}", slot);
-                    }
-                    Err(err) => {
-                        error!("Failed to unequip item: {:?}", err);
-                    }
-                }
+            InteractMode::DoubleClick | InteractMode::Menu(ItemMenuChoice::Unequip) => {
+                unequip(engine_state, entity, &slot)
+            }
+
+            InteractMode::Menu(ItemMenuChoice::Drop) => {
+                drop_item(engine_state, entity, ItemLocation::Equipped(slot))
+            }
+
+            InteractMode::Menu(ItemMenuChoice::Equip) => {
+                error!("Can't equip an item that's already equipped: {:?}", slot);
             }
 
             InteractMode::Drag => {
@@ -239,9 +318,8 @@ pub fn render_loadout_inventory(ui: &imgui::Ui, engine_state: &mut EngineState, 
                     debug!("Right-clicked on inventory item: {:?}", item);
                 }
 
-                InteractMode::DoubleClick => {
-                    // Try to equip the item
-                    debug!("Double-clicked on inventory item: {:?}", item);
+                InteractMode::DoubleClick | InteractMode::Menu(ItemMenuChoice::Equip) => {
+                    debug!("Equipping inventory item: {:?}", item);
                     let result = systems::inventory::equip(
                         engine_state,
                         entity,
@@ -257,13 +335,23 @@ pub fn render_loadout_inventory(ui: &imgui::Ui, engine_state: &mut EngineState, 
                     }
                 }
 
+                InteractMode::Menu(ItemMenuChoice::Drop) => drop_item(
+                    engine_state,
+                    entity,
+                    ItemLocation::Inventory(InventoryItemIdentifier::Index(index)),
+                ),
+
+                InteractMode::Menu(ItemMenuChoice::Unequip) => {
+                    error!("Can't unequip an item from the inventory: {:?}", item);
+                }
+
                 InteractMode::Drag => {
                     // Handle drag on inventory item
                     debug!("Dragging inventory item: {:?}", item);
                 }
             }
         } else {
-            match InteractMode::RightClick {
+            match event.mode {
                 InteractMode::RightClick => {
                     debug!("Right-clicked on empty inventory slot: {:?}", index);
                     ui.open_popup("spawn_item_popup");
@@ -273,6 +361,9 @@ pub fn render_loadout_inventory(ui: &imgui::Ui, engine_state: &mut EngineState, 
                 }
                 InteractMode::Drag => {
                     debug!("Dragging empty inventory slot: {:?}", index);
+                }
+                InteractMode::Menu(choice) => {
+                    error!("Empty inventory slots have no menu, got {:?}", choice);
                 }
             }
         }
@@ -295,6 +386,20 @@ pub fn render_loadout_inventory(ui: &imgui::Ui, engine_state: &mut EngineState, 
             ui.close_current_popup();
         }
     });
+}
+
+fn unequip(engine_state: &mut EngineState, entity: Entity, slot: &EquipmentSlot) {
+    match systems::inventory::unequip(engine_state, entity, slot) {
+        Ok(()) => info!("Unequipped item from slot: {:?}", slot),
+        Err(err) => error!("Failed to unequip item: {:?}", err),
+    }
+}
+
+fn drop_item(engine_state: &mut EngineState, entity: Entity, location: ItemLocation) {
+    match systems::inventory::drop_item(engine_state, entity, &location) {
+        Ok(dropped) => info!("Dropped {:?} from {:?}", dropped, location),
+        Err(err) => error!("Failed to drop item: {:?}", err),
+    }
 }
 
 impl ImguiRenderableWithContext<(&World, Entity)> for ItemInstance {

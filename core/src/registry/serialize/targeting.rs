@@ -227,14 +227,19 @@ impl Evaluable for AreaShapeDefinition {
                 width: width.evaluate(world, entity, context, variables)?,
             }),
             AreaShapeDefinition::Actor => {
-                let Some((actor_shape, _)) = systems::geometry::get_shape(world, entity) else {
+                let Some(actor_shape) = systems::geometry::get_shape(world, entity) else {
                     return Err(EvaluationError::Other(
                         "Actor does not have a shape, cannot use 'actor' area shape".to_string(),
                     ));
                 };
+                let Some(capsule) = actor_shape.shape.as_capsule() else {
+                    return Err(EvaluationError::Other(
+                        "Actor shape is not a capsule, cannot use 'actor' area shape".to_string(),
+                    ));
+                };
                 Ok(AreaShape::Capsule {
-                    half_height: Length::new::<meter>(actor_shape.half_height()),
-                    radius: Length::new::<meter>(actor_shape.radius),
+                    half_height: Length::new::<meter>(capsule.half_height()),
+                    radius: Length::new::<meter>(capsule.radius),
                 })
             }
         }
@@ -332,7 +337,9 @@ pub enum EntityFilterTag {
     All,
     Characters,
     Monsters,
+    Creatures,
     NotSelf,
+    WorldItems,
 }
 
 impl EntityFilterDefinition {
@@ -342,7 +349,9 @@ impl EntityFilterDefinition {
                 EntityFilterTag::All => EntityFilter::All,
                 EntityFilterTag::Characters => EntityFilter::Characters,
                 EntityFilterTag::Monsters => EntityFilter::Monsters,
+                EntityFilterTag::Creatures => EntityFilter::Creatures,
                 EntityFilterTag::NotSelf => EntityFilter::NotSelf,
+                EntityFilterTag::WorldItems => EntityFilter::WorldItems,
             },
 
             EntityFilterDefinition::LifeState {

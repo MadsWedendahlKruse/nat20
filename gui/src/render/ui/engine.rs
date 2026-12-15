@@ -60,6 +60,7 @@ pub fn event_log_level(event: &Event) -> LogLevel {
         EventKind::LostConcentration { .. } => LogLevel::Info,
         EventKind::ActionResult { .. } => LogLevel::Info,
         EventKind::EquipmentChanged { .. } => LogLevel::Debug,
+        EventKind::ItemPickedUp { .. } => LogLevel::Info,
     }
 }
 
@@ -272,6 +273,17 @@ impl ImguiRenderableWithContext<&(&EngineState, &LogLevel)> for Event {
                         },
                         TextKind::Normal,
                     ),
+                    (item.to_string(), TextKind::Details),
+                ])
+                .render(ui);
+            }
+            EventKind::ItemPickedUp { entity, item } => {
+                TextSegments::new(vec![
+                    (
+                        engine_state.entity_name(&entity).to_string(),
+                        TextKind::Actor,
+                    ),
+                    ("picked up".to_string(), TextKind::Normal),
                     (item.to_string(), TextKind::Details),
                 ])
                 .render(ui);

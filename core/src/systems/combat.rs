@@ -153,7 +153,11 @@ pub fn end_turn(engine_state: &mut EngineState, entity: Entity) {
     let encounter_id = *encounter.id();
 
     if entity != encounter.current_entity() {
-        panic!("Cannot end turn for entity that is not the current entity");
+        panic!(
+            "Cannot end turn for entity {:?} that is not the current entity {:?}",
+            entity,
+            encounter.current_entity()
+        );
     }
 
     advance_time(engine_state, encounter_id, TurnBoundary::End);

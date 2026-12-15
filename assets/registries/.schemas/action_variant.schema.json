@@ -158,6 +158,17 @@
                     "required": [
                         "displacement"
                     ]
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "script": {
+                            "$ref": "#/definitions/ScriptId"
+                        }
+                    },
+                    "required": [
+                        "script"
+                    ]
                 }
             ]
         },
@@ -672,7 +683,8 @@
                         "rest_finished",
                         "lost_concentration",
                         "moving_out_of_reach",
-                        "equipment_changed"
+                        "equipment_changed",
+                        "item_picked_up"
                     ]
                 },
                 {

@@ -1,4 +1,4 @@
-use nat20_core::components::actions::targeting::ShapeTransform;
+use nat20_core::systems::geometry::ShapeTransform;
 use parry3d::{
     na::{self, Point3},
     shape::{Shape, ShapeType, TriMesh},
@@ -41,7 +41,7 @@ impl RenderableWithContext<([f32; 4], &MeshRenderMode)> for ShapeTransform {
     }
 }
 
-fn get_mesh_key(shape: &Box<dyn Shape>) -> String {
+pub fn get_mesh_key(shape: &Box<dyn Shape>) -> String {
     match shape.shape_type() {
         ShapeType::Ball => format!("{:?}", shape.as_ball()),
         ShapeType::Cuboid => format!("{:?}", shape.as_cuboid()),

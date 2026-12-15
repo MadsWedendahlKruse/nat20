@@ -6,19 +6,20 @@ use nat20_core::{
         ability::Ability,
         d20::{D20CheckKind, D20CheckOutcome},
         damage::AttackSource,
-        id::{EffectId, EntityIdentifier, ResourceId, SpeciesId},
+        id::{EffectId, EntityIdentifier, ItemId, ResourceId, SpeciesId},
+        items::inventory::InventoryItemIdentifier,
         modifier::ModifierSource,
         resource::{ResourceBudget, ResourceBudgetKind, ResourceMap, ResourceMergePolicy},
         saving_throw::SavingThrowKind,
     },
     engine::event::{EventKindTag, ListenerSource},
-    entities,
+    entities::{self, item::WorldItem},
     persistence::{
         engine::{EngineLoadBlocker, SaveFile, SaveFileSource, SaveFileTarget},
         registry::LoadPolicy,
         world::{should_save, snapshot},
     },
-    systems,
+    systems::{self, inventory::ItemLocation},
     test_utils::scenario::Scenario,
 };
 
@@ -279,7 +280,7 @@ fn departed_applier_is_not_a_newcomer() {
         "The case this guards against: the newcomer took the wizard's slot"
     );
 
-    // Manually dig out the applier
+    // Manually dig out the applier of the effect
     let world = &scenario.engine_state.world;
     let effects = systems::effects::effects(world, scenario.entity("goblin"));
     let ray_of_frost = effects
@@ -317,6 +318,42 @@ fn snapshot_into_other_engine_gets_new_uid() {
             .engine_state
             .entity_name(&source.entity_identifier("hero"))
     );
+}
+
+#[test]
+fn load_drops_missing_world_item() {
+    let mut scenario = Scenario::new();
+    scenario.spawn_hero("hero", "hero.wizard").spawn();
+    scenario
+        .probe("hero")
+        .give_item("item.dagger")
+        .give_item("item.dagger")
+        .drop_item(
+            ItemLocation::Inventory(InventoryItemIdentifier::Index(0)),
+            "missing",
+        )
+        .drop_item(
+            ItemLocation::Inventory(InventoryItemIdentifier::Index(0)),
+            "kept",
+        );
+
+    let SaveFileSource::Struct(mut save_file) =
+        scenario.save_to_target(SaveFileTarget::Struct).unwrap()
+    else {
+        panic!("Expected save file to be in memory");
+    };
+    save_file
+        .world
+        .query_one_mut::<&mut WorldItem>(scenario.entity("missing"))
+        .unwrap()
+        .item = ItemId::new("nat20_core", "item.that_does_not_exist");
+
+    assert!(serialize_and_load(&mut scenario, &save_file, LoadPolicy::Strict).is_err());
+    assert!(serialize_and_load(&mut scenario, &save_file, LoadPolicy::DropDroppable).is_ok());
+
+    scenario
+        .assert_world_item("missing", None)
+        .assert_world_item("kept", Some("item.dagger"));
 }
 
 fn spawn_entity_and_save(scenario: &mut Scenario) -> (SaveFile, Entity) {

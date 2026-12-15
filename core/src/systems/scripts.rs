@@ -88,6 +88,29 @@ pub fn evaluate_reaction_body(
     }
 }
 
+pub fn evaluate_action_payload(
+    action_payload: &ScriptId,
+    engine_state: &mut EngineState,
+    action: &ActionData,
+    target: Entity,
+    resolution: &ActionConditionResolution,
+) {
+    let script = ScriptsRegistry::get(action_payload).unwrap_or_else(|| {
+        panic!(
+            "Action payload script not found in registry: {:?}",
+            action_payload
+        )
+    });
+    if let Err(err) =
+        SCRIPT_ENGINE.evaluate_action_payload(script, engine_state, action, target, resolution)
+    {
+        error!(
+            "Error evaluating action payload script {:?} for target {:?}: {:?}",
+            action_payload, target, err
+        );
+    }
+}
+
 pub fn evaluate_resource_cost_hook(
     resource_cost_hook: &ScriptId,
     engine_state: &EngineState,

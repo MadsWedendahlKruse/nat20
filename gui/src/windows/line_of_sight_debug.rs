@@ -6,7 +6,7 @@ use nat20_core::{
     engine::engine_state::EngineState,
     systems::{
         self,
-        geometry::{LineOfSightResult, RaycastMode},
+        geometry::{LineOfSightResult, RaycastFilter, RaycastMode},
     },
 };
 use uom::si::{f32::Velocity, velocity::meter_per_second};
@@ -237,7 +237,7 @@ impl RenderableMutWithContext<&mut EngineState> for LineOfSightDebugWindow {
                                 &(*from_point).into(),
                                 &(*to_point).into(),
                                 &self.mode,
-                                &systems::geometry::RaycastFilter::All,
+                                &RaycastFilter::All,
                             ));
                         }
                     }

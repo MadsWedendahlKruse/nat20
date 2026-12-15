@@ -176,12 +176,18 @@ impl PhaseState {
                 action,
                 Some(vec![target.clone()]),
             ),
-            PhaseTargets::Shape(shape) => systems::actions::entities_in_shape_at_target(
-                engine_state,
-                action,
-                &target,
-                shape.as_ref(),
-            ),
+            PhaseTargets::Shape(shape) => {
+                let targeting_context =
+                    systems::actions::targeting_context_data(&engine_state.world, action);
+
+                systems::actions::entities_in_shape_at_target(
+                    engine_state,
+                    action,
+                    &target,
+                    shape.as_ref(),
+                    &targeting_context.allowed_entities,
+                )
+            }
             PhaseTargets::Actor => vec![action.actor.id()],
         };
 
@@ -548,12 +554,15 @@ impl StepState {
         };
         let resolution = resolution.clone();
 
+        // Before applying, since a payload can despawn its target (picking up an item)
+        let target = EntityIdentifier::from_world(&engine_state.world, self.target);
+
         for component in self.components.iter_mut() {
             component.apply(engine_state, action, self.target, &resolution);
         }
 
         let result = ActionResult {
-            target: EntityIdentifier::from_world(&engine_state.world, self.target),
+            target,
             components: self
                 .components
                 .iter()
@@ -591,6 +600,8 @@ enum PayloadResult {
     Reaction,
     /// None: the condition failed, so the target is not displaced
     Displacement(Option<DisplacementTemplate>),
+    /// false: the condition failed, so the script doesn't run
+    Script(bool),
 }
 
 impl StepComponent {
@@ -754,6 +765,12 @@ impl StepComponent {
                 self.payload_result = Awaitable::Ready(PayloadResult::Displacement(displacement));
                 true
             }
+
+            ActionPayloadComponent::Script(_) => {
+                self.payload_result =
+                    Awaitable::Ready(PayloadResult::Script(resolution.is_success()));
+                true
+            }
         }
     }
 
@@ -795,6 +812,21 @@ impl StepComponent {
                 ActionResultComponent::Displacement(displacement.and_then(|displacement| {
                     Self::apply_displacement(engine_state, action, target, displacement)
                 }))
+            }
+            PayloadResult::Script(success) => {
+                let ActionPayloadComponent::Script(script) = &self.payload else {
+                    unreachable!()
+                };
+                if success {
+                    systems::scripts::evaluate_action_payload(
+                        script,
+                        engine_state,
+                        action,
+                        target,
+                        resolution,
+                    );
+                }
+                ActionResultComponent::Script(success)
             }
         });
     }

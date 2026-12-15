@@ -1,0 +1,39 @@
+{
+    "id": "nat20_core::action.pick_up",
+    "description": "Pick up an item within reach.",
+    "kind": {
+        "standard": {
+            "phases": [
+                {
+                    "payload": {
+                        "components": [
+                            {
+                                "script": "nat20_core::script.action.pick_up"
+                            }
+                        ],
+                        "delivery": "immediate"
+                    }
+                }
+            ]
+        }
+    },
+    "targeting": {
+        "kind": "single",
+        "range": "5 feet",
+        "line_of_sight": {
+            "trajectory": "ignore"
+        },
+        "allowed_targets": [
+            {
+                "tag": "world_items"
+            }
+        ]
+    },
+    "resource_cost": {
+        "nat20_core::resource.object_interaction": 1
+    },
+    "timeline": {
+        "total_duration": 0.5,
+        "perform_time": 0.25
+    }
+}

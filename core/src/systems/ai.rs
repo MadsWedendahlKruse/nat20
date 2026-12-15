@@ -63,6 +63,8 @@ pub fn recommeneded_target_attitude(
                         // TODO: Reactions can be hostile or friendly
                     }
                     ActionPayloadComponent::Displacement(_) => todo!(),
+                    // TODO: Scripts can be hostile or friendly
+                    ActionPayloadComponent::Script(_) => {}
                 }
             }
             Attitude::Neutral

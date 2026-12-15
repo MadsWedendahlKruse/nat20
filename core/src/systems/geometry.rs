@@ -1,10 +1,13 @@
-use std::{collections::HashMap, sync::LazyLock};
+use std::{
+    collections::{HashMap, HashSet},
+    sync::LazyLock,
+};
 
 use glam::Vec2;
 use hecs::{Entity, World};
 use parry3d::{
     na::{Isometry3, Point3, Translation3, UnitQuaternion, Vector3},
-    query::{PointQuery, Ray, RayCast},
+    query::{Ray, RayCast},
     shape::{Ball, Capsule, Shape},
 };
 use polyanya::Coords;
@@ -19,7 +22,7 @@ use uom::si::{
 use crate::{
     components::{
         actions::targeting::{
-            LineOfSight, LineOfSightExtent, LineOfSightTrajectory, TargetInstance,
+            EntityFilter, LineOfSight, LineOfSightExtent, LineOfSightTrajectory, TargetInstance,
         },
         id::EntityIdentifier,
         species::CreatureSize,
@@ -29,7 +32,8 @@ use crate::{
         engine_state::EngineState,
         geometry::{WorldGeometry, WorldPath},
     },
-    systems,
+    entities::projectile::ProjectileData,
+    systems::{self, entities::EntityKind},
 };
 
 pub const EPSILON: f32 = 1e-4;
@@ -85,8 +89,8 @@ pub fn get_eye_position_at_point(
 
 pub fn get_entity_at_point(world: &World, point: Point3<f32>) -> Option<Entity> {
     for (entity, _) in world.query::<&Pose>().iter() {
-        if let Some((shape, shape_pose)) = get_shape(world, entity)
-            && shape.contains_point(&shape_pose, &point)
+        if let Some(shape) = get_shape(world, entity)
+            && shape.contains_point(&point)
         {
             return Some(entity);
         }
@@ -94,25 +98,89 @@ pub fn get_entity_at_point(world: &World, point: Point3<f32>) -> Option<Entity> 
     None
 }
 
+// TODO: Could also be a component directly on the entity?
+pub struct ShapeTransform {
+    pub shape: Box<dyn Shape>,
+    pub transform: Isometry3<f32>,
+}
+
+impl ShapeTransform {
+    pub fn new<T>(shape: T, transform: Isometry3<f32>) -> Self
+    where
+        T: Shape + 'static,
+    {
+        Self {
+            shape: Box::new(shape),
+            transform,
+        }
+    }
+
+    pub fn translation(&self) -> Vector3<f32> {
+        self.transform.translation.vector
+    }
+
+    pub fn position(&self) -> Point3<f32> {
+        Point3::from(self.translation())
+    }
+
+    pub fn with_transform(&self, transform: Isometry3<f32>) -> Self {
+        Self {
+            shape: self.shape.clone_dyn(),
+            transform,
+        }
+    }
+
+    pub fn contains_point(&self, point: &Point3<f32>) -> bool {
+        self.shape.contains_point(&self.transform, point)
+    }
+
+    pub fn cast_ray(&self, ray: &Ray, max_time_of_impact: f32) -> Option<f32> {
+        self.shape
+            .cast_ray(&self.transform, ray, max_time_of_impact, true)
+    }
+
+    pub fn distance_to_point(&self, point: &Point3<f32>) -> f32 {
+        self.shape.distance_to_point(&self.transform, point, true)
+    }
+}
+
 // TODO: Should this really return a *new* shape each time? I guess that makes it
 // work nicely if the creature changes size, e.g. Enlarge/Reduce spells.
 
-/// Get the collision shape for a creature entity and the pose of the shape, i.e
-/// the pose is the center of the shape.
-pub fn get_shape(world: &World, entity: Entity) -> Option<(Capsule, Pose)> {
-    if let Some(height) = get_height(world, entity)
-        && let Some(pose) = world.get::<&Pose>(entity).ok()
-    {
-        // Approximate radius as 1/4 of height
-        let radius = height / 4.0;
-        // Height is supposed to be the entire capsule height, so the half cylinder
-        // height is really just a quarter of the total height.
-        let shape = Capsule::new_y(height / 4.0, radius);
-        // Creature pose is at the feet, so move shape up by half height
-        let shape_pose = *pose * Translation3::new(0.0, height / 2.0, 0.0);
-        Some((shape, shape_pose))
-    } else {
-        None
+/// Get the collision shape for an entity and the pose of the shape.
+/// The pose is the center of the shape.
+pub fn get_shape(world: &World, entity: Entity) -> Option<ShapeTransform> {
+    match &*world.get::<&EntityKind>(entity).ok()? {
+        // TODO: Not 100% sure what to do here
+        EntityKind::Projectile => {
+            let projectile = world.get::<&ProjectileData>(entity).ok()?;
+            let shape = Ball::new(0.15);
+            Some(ShapeTransform::new(shape, projectile.pose))
+        }
+
+        EntityKind::WorldItem => {
+            let pose = world.get::<&Pose>(entity).ok()?;
+
+            let shape = Ball::new(0.1);
+            let shape_pose = *pose * Translation3::new(0.0, 0.05, 0.0);
+            Some(ShapeTransform::new(shape, shape_pose))
+        }
+
+        EntityKind::Character | EntityKind::Monster => {
+            let pose = world.get::<&Pose>(entity).ok()?;
+            let height = get_height(world, entity)?;
+            // Approximate radius as 1/4 of height
+            let radius = height / 4.0;
+            // Height is supposed to be the entire capsule height, so the half cylinder
+            // height is really just a quarter of the total height.
+            let shape = Capsule::new_y(height / 4.0, radius);
+            // Creature pose is at the feet, so move shape up by half height
+            let shape_pose = *pose * Translation3::new(0.0, height / 2.0, 0.0);
+            Some(ShapeTransform {
+                shape: Box::new(shape),
+                transform: shape_pose,
+            })
+        }
     }
 }
 
@@ -121,14 +189,14 @@ pub fn get_shape_at_point(
     world_geometry: &WorldGeometry,
     entity: Entity,
     point: &Point3<f32>,
-) -> Option<(Capsule, Pose)> {
-    if let Some((shape, shape_pose)) = get_shape(world, entity)
+) -> Option<ShapeTransform> {
+    if let Some(shape) = get_shape(world, entity)
         && let Some(foot_pos) = get_foot_position(world, entity)
     {
         let ground_pos = ground_position(world_geometry, point)?;
         let offset = ground_pos - foot_pos;
-        let new_shape_pose = shape_pose * Translation3::from(offset);
-        Some((shape, new_shape_pose))
+        let new_shape_pose = shape.transform * Translation3::from(offset);
+        Some(shape.with_transform(new_shape_pose))
     } else {
         None
     }
@@ -257,7 +325,13 @@ impl RaycastMode {
 #[derive(Debug, Clone, PartialEq)]
 pub enum RaycastHitKind {
     World,
-    Creature(Entity),
+    Entity { entity: Entity, kind: EntityKind },
+}
+
+impl RaycastHitKind {
+    pub fn hit_entity(&self, entity: Entity) -> bool {
+        matches!(self, RaycastHitKind::Entity { entity: e, .. } if *e == entity)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -273,7 +347,7 @@ impl RaycastHit {
     pub fn target_instance(&self, world: &World) -> TargetInstance {
         match self.kind {
             RaycastHitKind::World => TargetInstance::Point(self.poi),
-            RaycastHitKind::Creature(entity) => TargetInstance::Entity {
+            RaycastHitKind::Entity { entity, .. } => TargetInstance::Entity {
                 entity: EntityIdentifier::from_world(world, entity),
                 point_on_entity: Some(self.poi),
             },
@@ -284,9 +358,154 @@ impl RaycastHit {
 #[derive(Debug, Clone, PartialEq)]
 pub enum RaycastFilter {
     All,
-    WorldOnly,
-    CreaturesOnly,
-    ExcludeCreatures(Vec<Entity>),
+    World,
+    Entities(EntityFilter),
+    Composite(Vec<RaycastFilter>),
+}
+
+impl RaycastFilter {
+    pub fn hits(
+        &self,
+        world: &World,
+        world_geometry: &WorldGeometry,
+        ray: &Ray,
+        max_time_of_impact: f32,
+    ) -> Vec<RaycastHit> {
+        match self {
+            RaycastFilter::All => {
+                let mut hits = Vec::new();
+
+                hits.extend(RaycastFilter::World.hits(
+                    world,
+                    world_geometry,
+                    ray,
+                    max_time_of_impact,
+                ));
+
+                hits.extend(RaycastFilter::Entities(EntityFilter::All).hits(
+                    world,
+                    world_geometry,
+                    ray,
+                    max_time_of_impact,
+                ));
+
+                return hits;
+            }
+
+            RaycastFilter::World => {
+                if let Some(toi) =
+                    world_geometry
+                        .trimesh
+                        .cast_local_ray(ray, max_time_of_impact, true)
+                {
+                    return vec![RaycastHit {
+                        kind: RaycastHitKind::World,
+                        toi,
+                        poi: ray.origin + ray.dir * toi,
+                    }];
+                }
+            }
+
+            RaycastFilter::Entities(filter) => {
+                return world
+                    .query::<&EntityKind>()
+                    .iter()
+                    .filter_map(|(entity, kind)| {
+                        if filter.matches(world, entity, None)
+                            && let Some(shape) = get_shape(world, entity)
+                        {
+                            let toi = shape.cast_ray(ray, max_time_of_impact);
+                            toi.map(|toi| RaycastHit {
+                                kind: RaycastHitKind::Entity {
+                                    entity,
+                                    kind: *kind,
+                                },
+                                toi,
+                                poi: ray.origin + ray.dir * toi,
+                            })
+                        } else {
+                            None
+                        }
+                    })
+                    .collect::<Vec<_>>();
+            }
+
+            RaycastFilter::Composite(filters) => {
+                let mut all_hits = vec![];
+
+                let sorted_filters = {
+                    let mut filters = filters.clone();
+                    filters.sort_by_key(|f| f.order());
+                    filters
+                };
+
+                for filter in sorted_filters {
+                    all_hits.extend(filter.hits(world, world_geometry, ray, max_time_of_impact));
+
+                    // Entity filter is currently the only filter that is subtractive
+                    if let RaycastFilter::Entities(entity_filter) = &filter {
+                        all_hits.retain(|hit| {
+                            if let RaycastHitKind::Entity { entity, .. } = hit.kind {
+                                entity_filter.matches(world, entity, None)
+                            } else {
+                                true
+                            }
+                        });
+                    }
+                }
+
+                // // Run exclude filters last
+                // let mut exclude_filters = vec![];
+
+                // for filter in filters {
+                //     if let RaycastFilter::Entities(entitiy_filter) = filter
+                //         && matches!(entitiy_filter, EntityFilter::NotSpecific(_))
+                //     {
+                //         exclude_filters.push(filter);
+                //         continue;
+                //     }
+                //     all_hits.extend(filter.hits(world, world_geometry, ray, max_time_of_impact));
+                // }
+
+                // for filter in exclude_filters {
+                //     all_hits = all_hits
+                //         .into_iter()
+                //         .filter(|hit| {
+                //             if let RaycastHitKind::Entity { entity, .. } = hit.kind
+                //                 && let RaycastFilter::Entities(entitiy_filter) = filter
+                //                 && let EntityFilter::NotSpecific(excluded) = entitiy_filter
+                //             {
+                //                 return !excluded.contains(&entity);
+                //             }
+                //             true
+                //         })
+                //         .collect();
+                // }
+
+                return all_hits;
+            }
+        }
+
+        Vec::new()
+    }
+
+    pub fn order(&self) -> u8 {
+        match self {
+            RaycastFilter::All => 0,
+            RaycastFilter::World => 1,
+            RaycastFilter::Entities(_) => 2,
+            RaycastFilter::Composite(_) => 3,
+        }
+    }
+
+    pub fn all_except(entites: &[Entity]) -> Self {
+        RaycastFilter::Composite(vec![
+            RaycastFilter::All,
+            RaycastFilter::Entities(EntityFilter::NotSpecific(HashSet::from_iter(
+                entites.iter().cloned(),
+            ))),
+        ])
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -309,9 +528,12 @@ impl RaycastResult {
     }
 
     pub fn creature_hit(&self) -> Option<&RaycastHit> {
-        self.hits
-            .iter()
-            .find(|o| matches!(o.kind, RaycastHitKind::Creature(_)))
+        self.hits.iter().find(|o| {
+            let RaycastHitKind::Entity { kind, .. } = &o.kind else {
+                return false;
+            };
+            kind.is_creature()
+        })
     }
 }
 
@@ -338,69 +560,7 @@ pub fn raycast_with_toi(
     max_time_of_impact: f32,
     filter: &RaycastFilter,
 ) -> Option<RaycastResult> {
-    let mut outcomes = vec![];
-
-    let add_world_hit = |world_geometry: &WorldGeometry,
-                         ray: &Ray,
-                         max_time_of_impact: f32,
-                         outcomes: &mut Vec<RaycastHit>| {
-        if let Some(toi) = world_geometry
-            .trimesh
-            .cast_local_ray(ray, max_time_of_impact, true)
-        {
-            outcomes.push(RaycastHit {
-                kind: RaycastHitKind::World,
-                toi,
-                poi: ray.origin + ray.dir * toi,
-            });
-        }
-    };
-
-    let add_entity_hits = |world: &World,
-                           ray: &Ray,
-                           max_time_of_impact: f32,
-                           excluded_creatures: &Vec<Entity>,
-                           outcomes: &mut Vec<RaycastHit>| {
-        let entity_result = world
-            .query::<&Pose>()
-            .iter()
-            .filter_map(|(entity, _)| {
-                if let Some((shape, shape_pose)) = get_shape(world, entity)
-                    && !excluded_creatures.contains(&entity)
-                {
-                    let toi = shape.cast_ray(&shape_pose, ray, max_time_of_impact, true);
-                    toi.map(|toi| RaycastHit {
-                        kind: RaycastHitKind::Creature(entity),
-                        toi,
-                        poi: ray.origin + ray.dir * toi,
-                    })
-                } else {
-                    None
-                }
-            })
-            .min_by(|a, b| a.toi.partial_cmp(&b.toi).unwrap());
-
-        if let Some(entity_outcome) = entity_result {
-            outcomes.push(entity_outcome);
-        }
-    };
-
-    match &filter {
-        RaycastFilter::All => {
-            add_world_hit(world_geometry, ray, max_time_of_impact, &mut outcomes);
-            add_entity_hits(world, ray, max_time_of_impact, &vec![], &mut outcomes);
-        }
-        RaycastFilter::WorldOnly => {
-            add_world_hit(world_geometry, ray, max_time_of_impact, &mut outcomes);
-        }
-        RaycastFilter::CreaturesOnly => {
-            add_entity_hits(world, ray, max_time_of_impact, &vec![], &mut outcomes);
-        }
-        RaycastFilter::ExcludeCreatures(excluded) => {
-            add_world_hit(world_geometry, ray, max_time_of_impact, &mut outcomes);
-            add_entity_hits(world, ray, max_time_of_impact, excluded, &mut outcomes);
-        }
-    }
+    let outcomes = filter.hits(world, world_geometry, ray, max_time_of_impact);
 
     if outcomes.is_empty() {
         return None;
@@ -411,6 +571,7 @@ pub fn raycast_with_toi(
         .enumerate()
         .min_by(|(_, a), (_, b)| a.toi.partial_cmp(&b.toi).unwrap())
         .map(|(i, _)| i);
+
     Some(RaycastResult {
         mode: RaycastMode::Ray(*ray),
         hits: outcomes,
@@ -533,7 +694,7 @@ impl LineOfSightResult {
         if !self.has_line_of_sight
             && let Some(raycast) = &self.raycast_result
             && let Some(closest) = raycast.closest()
-            && closest.kind == RaycastHitKind::Creature(entity)
+            && closest.kind.hit_entity(entity)
         {
             self.has_line_of_sight = true;
         }
@@ -680,7 +841,7 @@ pub fn line_of_sight_entity_point(
         entity,
         point,
         trajectory,
-        &RaycastFilter::ExcludeCreatures(vec![entity]),
+        &RaycastFilter::all_except(&[entity]),
     )
 }
 
@@ -717,21 +878,21 @@ pub fn line_of_sight_entity_entity(
     }
 
     if let Some(from_eye_pos) = get_eye_position(world, from_entity)
-        && let Some((to_shape, to_transform)) = get_shape(world, to_entity)
+        && let Some(to_shape) = get_shape(world, to_entity)
         && let Some(result) = line_of_sight_point_shape(
             world,
             world_geometry,
             &from_eye_pos,
-            &to_shape,
-            &to_transform,
+            to_shape.shape.as_ref(),
+            &to_shape.transform,
             trajectory,
-            &RaycastFilter::ExcludeCreatures(vec![from_entity]),
+            &RaycastFilter::all_except(&[from_entity]),
         )
         .raycast_result
         && let Some(closest) = result.closest()
     {
         let mut result = LineOfSightResult {
-            has_line_of_sight: closest.kind == RaycastHitKind::Creature(to_entity),
+            has_line_of_sight: closest.kind.hit_entity(to_entity),
             raycast_result: Some(result),
         };
         result.check_entity_hit(to_entity);
@@ -797,7 +958,7 @@ pub fn line_of_sight_entity_target(
             shape_transform.shape.as_ref(),
             &shape_transform.transform,
             &line_of_sight.trajectory,
-            &RaycastFilter::ExcludeCreatures(vec![entity]),
+            &RaycastFilter::all_except(&[entity]),
         ),
     }
 }
@@ -847,9 +1008,15 @@ pub fn distance_between_entities(
     entity_a: Entity,
     entity_b: Entity,
 ) -> Option<Length> {
-    let (shape_a, pose_a) = get_shape(world, entity_a)?;
-    let (shape_b, pose_b) = get_shape(world, entity_b)?;
-    let distance = parry3d::query::distance(&pose_a, &shape_a, &pose_b, &shape_b).ok()?;
+    let shape_a = get_shape(world, entity_a)?;
+    let shape_b = get_shape(world, entity_b)?;
+    let distance = parry3d::query::distance(
+        &shape_a.transform,
+        shape_a.shape.as_ref(),
+        &shape_b.transform,
+        shape_b.shape.as_ref(),
+    )
+    .ok()?;
     Some(Length::new::<meter>(distance))
 }
 
@@ -942,20 +1109,26 @@ pub fn entities_in_shape(
     world: &World,
     shape: &dyn Shape,
     shape_pose: &Isometry3<f32>,
+    filters: &[EntityFilter],
+    actor: Option<Entity>,
 ) -> Vec<Entity> {
     let mut entities = vec![];
 
     for (entity, _) in world.query::<&Pose>().iter() {
-        if let Some((creature_shape, creature_shape_pose)) = get_shape(world, entity) {
+        if let Some(entity_shape) = get_shape(world, entity) {
             let intersects = parry3d::query::intersection_test(
                 shape_pose,
                 shape,
-                &creature_shape_pose,
-                &creature_shape,
+                &entity_shape.transform,
+                entity_shape.shape.as_ref(),
             )
             .is_ok_and(|result| result);
 
-            if intersects {
+            if intersects
+                && filters
+                    .iter()
+                    .all(|filter| filter.matches(world, entity, actor))
+            {
                 entities.push(entity);
             }
         }
@@ -964,14 +1137,21 @@ pub fn entities_in_shape(
     entities
 }
 
-pub fn entities_in_range_of_entity(world: &World, entity: Entity, range: &Length) -> Vec<Entity> {
-    if let Some((_, shape_pose)) = get_shape(world, entity) {
+pub fn entities_in_range_of_entity(
+    world: &World,
+    entity: Entity,
+    range: &Length,
+    filters: &[EntityFilter],
+) -> Vec<Entity> {
+    if let Some(shape) = get_shape(world, entity) {
         entities_in_shape(
             world,
             &Ball {
                 radius: range.get::<meter>(),
             },
-            &shape_pose,
+            &shape.transform,
+            filters,
+            Some(entity),
         )
     } else {
         Vec::new()
@@ -1111,7 +1291,7 @@ impl DisplacementTemplate {
             &engine_state.world,
             &engine_state.geometry,
             &trajectory,
-            &RaycastFilter::WorldOnly,
+            &RaycastFilter::World,
         ) && let Some(closest) = raycast_result.closest()
         {
             trajectory.max_time = closest.toi;

@@ -11,3 +11,4 @@ pub mod navigation_debug;
 pub mod reactions;
 pub mod save_load;
 pub mod spawn_predefined;
+pub mod world_item_right_click;

@@ -1,0 +1,5 @@
+{
+    "id": "nat20_core::resource.object_interaction",
+    "kind": "flat",
+    "recharge": "turn"
+}

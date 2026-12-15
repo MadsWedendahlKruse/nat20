@@ -197,6 +197,9 @@ impl ImguiRenderableWithContext<(&World, Entity, &ActionContext, Option<&ActionV
                     ActionPayloadComponent::Displacement(displacement) => {
                         displacement(world, entity, action_context).render(ui);
                     }
+                    ActionPayloadComponent::Script(_) => {
+                        /* The script doesn't have an obvious description to render */
+                    }
                 }
             }
         }
@@ -534,6 +537,11 @@ impl ImguiRenderableWithContext<(&EngineState, Option<&EntityIdentifier>, &str)>
                 TextSegment::new(verb, TextKind::Normal).render(ui);
                 ui.same_line();
                 TextSegment::new(target_name, TextKind::Target).render(ui);
+            }
+            ActionResultComponent::Script(_) => {
+                // The script should be responsible for affecting the game state
+                // or entities involved in such a way that the outcome is reflected
+                // in the other events that are triggered as a result.
             }
         }
     }

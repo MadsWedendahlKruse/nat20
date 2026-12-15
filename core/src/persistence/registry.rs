@@ -29,6 +29,7 @@ use crate::{
         speed::Speed,
         spells::spellbook::{GrantedSpellSource, SpellSource, Spellbook},
     },
+    entities::item::WorldItem,
     persistence::engine::{SaveFile, SaveFileSource},
     registry::{
         registry::{REGISTRIES, RegistryError},
@@ -256,6 +257,20 @@ fn missing_policy(reference: &RegistryReference) -> MissingPolicy {
                         id: item_id.clone(),
                         filter: ItemIdFilter::All,
                     });
+                }
+
+                let world_items = save_file
+                    .world
+                    .query::<&WorldItem>()
+                    .iter()
+                    .filter(|(_, world_item)| world_item.item == item_id)
+                    .map(|(entity, _)| entity)
+                    .collect::<Vec<_>>();
+                for entity in world_items {
+                    save_file
+                        .world
+                        .despawn(entity)
+                        .expect("World item was just queried");
                 }
             }
         })),

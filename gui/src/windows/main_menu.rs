@@ -4,6 +4,7 @@ use nat20_core::{
         activity::ActivityState,
         health::{hit_points::HitPoints, life_state::LifeState},
         id::Name,
+        items::inventory::ItemContainer,
     },
     engine::{
         action_prompt::ActionPromptKind,
@@ -11,9 +12,11 @@ use nat20_core::{
         event::EventScope,
         geometry::{WorldGeometry, WorldGeometrySource},
     },
-    entities::projectile::ProjectileData,
+    entities::item::WorldItem,
+    registry::registry::ItemsRegistry,
     systems::{
         self,
+        entities::EntityKind,
         geometry::{Pose, RaycastFilter, RaycastHitKind, RaycastMode},
     },
 };
@@ -24,11 +27,12 @@ use crate::{
     render::{
         common::{
             colors::Color,
-            utils::{Renderable, RenderableMutWithContext},
+            utils::{Renderable, RenderableMutWithContext, RenderableWithContext},
         },
         ui::{
             engine::LogLevel,
             entities::render_if_present,
+            text::item_rarity_color,
             utils::{
                 ImguiRenderable, ImguiRenderableMutWithContext, ImguiRenderableWithContext,
                 render_button_disabled_conditionally, render_uniform_buttons_with_padding,
@@ -37,7 +41,6 @@ use crate::{
         world::{
             camera::OrbitCamera,
             mesh::{Mesh, MeshRenderMode},
-            shapes::{self},
         },
     },
     state::{self, gui_state::GuiState},
@@ -54,6 +57,7 @@ use crate::{
         reactions::ReactionsWindow,
         save_load::SaveLoadWindow,
         spawn_predefined::SpawnPredefinedWindow,
+        world_item_right_click::WorldItemRightClickWindow,
     },
 };
 
@@ -68,6 +72,7 @@ pub enum MainMenuState {
         spawn_predefined: Option<SpawnPredefinedWindow>,
         creature_debug: Option<CreatureDebugWindow>,
         creature_right_click: Option<CreatureRightClickWindow>,
+        world_item_right_click: Option<WorldItemRightClickWindow>,
         action_bar: Option<ActionBarWindow>,
         reactions: ReactionsWindow,
         navigation_debug: NavigationDebugWindow,
@@ -106,6 +111,7 @@ impl MainMenuWindow {
                 spawn_predefined: None,
                 creature_debug: None,
                 creature_right_click: None,
+                world_item_right_click: None,
                 action_bar: None,
                 reactions: ReactionsWindow::new(),
                 navigation_debug: NavigationDebugWindow::new(&initial_config),
@@ -128,6 +134,7 @@ impl MainMenuWindow {
                 spawn_predefined,
                 creature_debug,
                 creature_right_click,
+                world_item_right_click,
                 action_bar,
                 reactions,
                 navigation_debug,
@@ -263,7 +270,7 @@ impl MainMenuWindow {
                     && let Some(closest) = raycast.closest()
                 {
                     match &closest.kind {
-                        RaycastHitKind::Creature(entity) => {
+                        RaycastHitKind::Entity { entity, kind } => {
                             take_ray_result = true;
                             // Highlight the entity under the cursor
                             gui_state.creature_render_mode.insert(
@@ -274,21 +281,47 @@ impl MainMenuWindow {
                                 },
                             );
 
-                            if ui.is_mouse_clicked(MouseButton::Right) {
-                                ui.open_popup("CreatureRightClick");
-                                creature_right_click
-                                    .replace(CreatureRightClickWindow::new(*entity));
-                            }
+                            match kind {
+                                EntityKind::Projectile => {}
 
-                            if ui.is_mouse_clicked(MouseButton::Left)
-                                && systems::ai::is_player_controlled(&engine_state.world, *entity)
-                            {
-                                if gui_state.selected_entity.is_some()
-                                    && gui_state.selected_entity.unwrap() == *entity
-                                {
-                                    gui_state.selected_entity.take();
-                                } else {
-                                    gui_state.selected_entity.replace(*entity);
+                                EntityKind::WorldItem => {
+                                    let world_item = systems::helpers::get_component::<WorldItem>(
+                                        &engine_state.world,
+                                        *entity,
+                                    );
+
+                                    ui.tooltip_text(world_item.item.to_string());
+
+                                    if ui.is_mouse_clicked(MouseButton::Right) {
+                                        ui.open_popup("WorldItemRightClick");
+                                        world_item_right_click
+                                            .replace(WorldItemRightClickWindow::new(*entity));
+                                    }
+                                }
+
+                                EntityKind::Character | EntityKind::Monster => {
+                                    if ui.is_mouse_clicked(MouseButton::Right) {
+                                        ui.open_popup("CreatureRightClick");
+                                        creature_right_click
+                                            .replace(CreatureRightClickWindow::new(*entity));
+                                    }
+
+                                    if ui.is_mouse_clicked(MouseButton::Left)
+                                        && systems::ai::is_player_controlled(
+                                            &engine_state.world,
+                                            *entity,
+                                        )
+                                    {
+                                        if gui_state
+                                            .selected_entity
+                                            .map(|selected| selected == *entity)
+                                            .unwrap_or(false)
+                                        {
+                                            gui_state.selected_entity.take();
+                                        } else {
+                                            gui_state.selected_entity.replace(*entity);
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -306,6 +339,14 @@ impl MainMenuWindow {
                 if let Some(creature_right_click) = creature_right_click {
                     ui.popup("CreatureRightClick", || {
                         creature_right_click.render_mut_with_context(ui, engine_state);
+                    });
+                }
+
+                if let Some(world_item_right_click) = world_item_right_click {
+                    let actor = gui_state.selected_entity;
+                    ui.popup("WorldItemRightClick", || {
+                        world_item_right_click
+                            .render_mut_with_context(ui, (&mut *engine_state, actor));
                     });
                 }
 
@@ -580,62 +621,51 @@ impl MainMenuWindow {
         }
 
         // TODO: I feel like this should be somewhere else
-        for (entity, pose) in engine_state.world.query::<&Pose>().iter() {
-            systems::geometry::get_shape(&engine_state.world, entity).map(|(shape, shape_pose)| {
-                let key = format!("{:#?}", shape);
-                if let Some(mesh) = gui_state.mesh_cache.get(&key) {
-                    if let Some(current_entity) = gui_state.selected_entity
-                        && current_entity == entity
-                    {
-                        // Render a ring around the feet of the currently selected entity
-                        gui_state.line_renderer.add_circle(
-                            [
-                                pose.translation.vector.x,
-                                pose.translation.vector.y + 0.1,
-                                pose.translation.vector.z,
-                            ],
-                            shape.radius + 0.1,
-                            Color::White,
-                        );
-                    }
+        for (entity, kind) in engine_state.world.query::<&EntityKind>().iter() {
+            let Some(shape) = systems::geometry::get_shape(&engine_state.world, entity) else {
+                continue;
+            };
 
-                    mesh.draw(
-                        gui_state.ig_renderer.gl_context(),
-                        &gui_state.program,
-                        &shape_pose.to_homogeneous(),
-                        Color::LightGray.into(),
-                        gui_state
-                            .creature_render_mode
-                            .get(&entity)
-                            .unwrap_or(&MeshRenderMode::MeshOnly),
-                    );
+            let color = match kind {
+                EntityKind::Projectile => Color::Cyan.into(),
 
-                    systems::helpers::get_component::<ActivityState>(&engine_state.world, entity)
-                        .render(ui, gui_state);
-                } else {
-                    let mesh = shapes::build_capsule_mesh(
-                        gui_state.ig_renderer.gl_context(),
-                        8,
-                        16,
-                        shape.radius,
-                        shape.half_height(),
-                    );
-                    gui_state.mesh_cache.insert(key, mesh);
+                EntityKind::WorldItem => {
+                    let world_item =
+                        systems::helpers::get_component::<WorldItem>(&engine_state.world, entity);
+                    ItemsRegistry::get(&world_item.item)
+                        .map(|item| item_rarity_color(&item.item().rarity))
+                        .unwrap_or(Color::Red.into())
                 }
-            });
-        }
 
-        // TODO: Can it just live here?
-        for (_, projectile) in engine_state.world.query::<&ProjectileData>().iter() {
-            let mesh = shapes::build_sphere_mesh(gui_state.ig_renderer.gl_context(), 8, 8, 0.15);
+                EntityKind::Character | EntityKind::Monster => Color::LightGray.into(),
+            };
 
-            mesh.draw(
-                gui_state.ig_renderer.gl_context(),
-                &gui_state.program,
-                &projectile.pose.to_homogeneous(),
-                Color::Cyan.into(),
-                &MeshRenderMode::MeshOnly,
-            );
+            let render_mode = gui_state
+                .creature_render_mode
+                .get(&entity)
+                .cloned()
+                .unwrap_or(MeshRenderMode::MeshOnly);
+
+            shape.render_with_context(ui, gui_state, (color, &render_mode));
+
+            if kind.is_creature() {
+                systems::helpers::get_component::<ActivityState>(&engine_state.world, entity)
+                    .render(ui, gui_state);
+
+                if let Some(current_entity) = gui_state.selected_entity
+                    && current_entity == entity
+                    && let Some(capsule) = shape.shape.as_capsule()
+                    && let Some(foot_position) =
+                        systems::geometry::get_foot_position(&engine_state.world, entity)
+                {
+                    // Render a ring around the feet of the currently selected entity
+                    gui_state.line_renderer.add_circle(
+                        [foot_position.x, foot_position.y + 0.1, foot_position.z],
+                        capsule.radius + 0.1,
+                        Color::White,
+                    );
+                }
+            }
         }
 
         Self::render_creature_labels(ui, engine_state, &gui_state.camera);

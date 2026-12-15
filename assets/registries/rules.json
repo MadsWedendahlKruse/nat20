@@ -1,7 +1,8 @@
 {
     "default_actions": [
         "nat20_core::action.dash",
-        "nat20_core::action.disengage"
+        "nat20_core::action.disengage",
+        "nat20_core::action.pick_up"
     ],
     "loadout_attack_actions": [
         "nat20_core::action.melee_attack",
@@ -13,7 +14,8 @@
     "default_resources": {
         "nat20_core::resource.action": 1,
         "nat20_core::resource.bonus_action": 1,
-        "nat20_core::resource.reaction": 1
+        "nat20_core::resource.reaction": 1,
+        "nat20_core::resource.object_interaction": 1
     },
     "experience_per_level": {
         "1": 0,

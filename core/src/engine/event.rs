@@ -102,6 +102,7 @@ impl Event {
             EventKind::LostConcentration { entity, .. } => Some(entity.id()),
             EventKind::MovingOutOfReach { mover, .. } => Some(mover.id()),
             EventKind::EquipmentChanged { entity, .. } => Some(entity.id()),
+            EventKind::ItemPickedUp { entity, .. } => Some(entity.id()),
         }
     }
 
@@ -205,6 +206,11 @@ pub enum EventKind {
         entity: EntityIdentifier,
         item: ItemId,
         equipped: bool,
+    },
+
+    ItemPickedUp {
+        entity: EntityIdentifier,
+        item: ItemId,
     },
 }
 
