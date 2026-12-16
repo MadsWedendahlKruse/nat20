@@ -161,12 +161,14 @@ impl EngineState {
         // Check if the action or reaction is even valid before proceeding
         match &decision.kind {
             ActionDecisionKind::Action { action } => {
-                self.validate_action(action, false)?;
+                self.validate_action(action)?;
+                self.initiate_action(action)?;
             }
 
             ActionDecisionKind::Reaction { choice, .. } => {
                 if let Some(choice) = choice {
-                    self.validate_action(choice, false)?;
+                    self.validate_action(choice)?;
+                    self.initiate_action(choice)?;
                     systems::actions::reaction_usable(
                         &self,
                         decision.actor(),
@@ -515,40 +517,29 @@ impl EngineState {
         }
     }
 
-    pub fn validate_action(
-        &mut self,
-        action: &ActionData,
-        simulate: bool,
-    ) -> Result<(), ActionError> {
-        let ActionData {
-            instance_id: _,
-            actor,
-            action_id,
-            variant,
-            context: action_context,
-            resource_cost,
-            targets,
-            trigger_event: _,
-        } = action;
-
+    // TODO: This is really just a wrapper, not sure if it's necessary?
+    pub fn validate_action(&self, action: &ActionData) -> Result<(), ActionError> {
         systems::actions::action_usable_on_targets(
             self,
-            actor.id(),
-            action_id,
-            variant.as_ref(),
-            action_context,
-            resource_cost,
-            targets,
+            action.actor.id(),
+            &action.action_id,
+            action.variant.as_ref(),
+            &action.context,
+            &action.resource_cost,
+            &action.targets,
             &[],
         )
         .map_err(ActionError::Usability)?;
 
-        if !simulate {
-            systems::resources::spend(&mut self.world, actor.id(), resource_cost)
-                .map_err(ActionError::Resource)?;
+        Ok(())
+    }
 
-            systems::spells::break_concentration_if_spell(self, action);
-        }
+    // TODO: This had to be moved out of validate_action to make it take a non-mut ref
+    pub fn initiate_action(&mut self, action: &ActionData) -> Result<(), ActionError> {
+        systems::resources::spend(&mut self.world, action.actor.id(), &action.resource_cost)
+            .map_err(ActionError::Resource)?;
+
+        systems::spells::break_concentration_if_spell(self, action);
 
         Ok(())
     }

@@ -38,7 +38,7 @@ impl MovementPreview {
         &mut self,
         ui: &imgui::Ui,
         gui_state: &mut GuiState,
-        engine_state: &mut EngineState,
+        engine_state: &EngineState,
         goal: Option<Point3<f32>>,
     ) {
         if ui.io().want_capture_mouse {
@@ -133,12 +133,12 @@ fn potential_opportunity_attacks(
     opportunity_attacks
 }
 
-impl RenderableWithContext<&mut EngineState> for MovementPreview {
+impl RenderableWithContext<&EngineState> for MovementPreview {
     fn render_with_context(
         &self,
         _ui: &imgui::Ui,
         gui_state: &mut GuiState,
-        engine_state: &mut EngineState,
+        engine_state: &EngineState,
     ) {
         for (entity, point) in &self.opportunity_attacks {
             if let Some(position) =

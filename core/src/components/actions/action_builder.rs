@@ -212,7 +212,7 @@ impl ActionBuilder {
         })
     }
 
-    pub fn target(&mut self, engine_state: &mut EngineState, target: TargetInstance) -> &mut Self {
+    pub fn target(&mut self, engine_state: &EngineState, target: TargetInstance) -> &mut Self {
         self.state = match &mut self.state {
             Ok(ActionBuilderState::Targets { action, .. }) => {
                 action.targets.push(target.clone());
@@ -299,7 +299,7 @@ impl ActionBuilder {
         self
     }
 
-    pub fn build(&self, engine_state: &mut EngineState) -> Result<Activity, ActionBuilderError> {
+    pub fn build(&self, engine_state: &EngineState) -> Result<Activity, ActionBuilderError> {
         match &self.state {
             Ok(ActionBuilderState::Targets {
                 action,
@@ -862,7 +862,7 @@ mod tests {
         // Calling target() before action() should poison the builder with
         // an InvalidStateTransition error that surfaces at perform().
         let result = ActionBuilder::available(&engine_state, fighter.id())
-            .target(&mut engine_state, TargetInstance::entity(fighter.clone()))
+            .target(&engine_state, TargetInstance::entity(fighter.clone()))
             .perform(&mut engine_state);
 
         assert!(
@@ -896,7 +896,7 @@ mod tests {
         let result = ActionBuilder::available(&engine_state, wizard.id())
             .action(&engine_state, &action_id)
             .context_index(&engine_state.world, 0)
-            .target(&mut engine_state, TargetInstance::entity(wizard.clone()))
+            .target(&engine_state, TargetInstance::entity(wizard.clone()))
             .perform(&mut engine_state);
 
         assert!(result.is_ok(), "expected Ok(()), got {:?}", result.err());
@@ -912,7 +912,7 @@ mod tests {
         let result = ActionBuilder::available(&engine_state, wizard.id())
             .action(&engine_state, &action_id)
             .context_index(&engine_state.world, 999) // Invalid index
-            .target(&mut engine_state, TargetInstance::entity(wizard.clone()))
+            .target(&engine_state, TargetInstance::entity(wizard.clone()))
             .perform(&mut engine_state);
 
         assert!(
@@ -942,7 +942,7 @@ mod tests {
                     .map(|spell| spell.level == 3)
                     .unwrap_or(false)
             })
-            .target(&mut engine_state, TargetInstance::entity(wizard.clone()))
+            .target(&engine_state, TargetInstance::entity(wizard.clone()))
             .perform(&mut engine_state);
 
         assert!(result.is_ok(), "expected Ok(()), got {:?}", result.err());
@@ -965,7 +965,7 @@ mod tests {
                     .map(|spell| spell.level == 9)
                     .unwrap_or(false)
             })
-            .target(&mut engine_state, TargetInstance::entity(wizard.clone()))
+            .target(&engine_state, TargetInstance::entity(wizard.clone()))
             .perform(&mut engine_state);
 
         assert!(
@@ -988,7 +988,7 @@ mod tests {
         let action_id = ActionId::new("nat20_core", "action.melee_attack");
         let result = ActionBuilder::available(&engine_state, fighter.id())
             .action(&engine_state, &action_id)
-            .target(&mut engine_state, TargetInstance::entity(goblin.clone()))
+            .target(&engine_state, TargetInstance::entity(goblin.clone()))
             .perform(&mut engine_state);
 
         assert!(
@@ -1011,7 +1011,7 @@ mod tests {
         let action_id = ActionId::new("nat20_core", "action.melee_attack");
         let result = ActionBuilder::available(&engine_state, fighter.id())
             .action(&engine_state, &action_id)
-            .target(&mut engine_state, TargetInstance::entity(goblin.clone()))
+            .target(&engine_state, TargetInstance::entity(goblin.clone()))
             .perform(&mut engine_state);
 
         assert!(
@@ -1034,7 +1034,7 @@ mod tests {
         let action_id = ActionId::new("nat20_core", "action.melee_attack");
         let result = ActionBuilder::available(&engine_state, fighter.id())
             .action(&engine_state, &action_id)
-            .target(&mut engine_state, TargetInstance::entity(goblin.clone()))
+            .target(&engine_state, TargetInstance::entity(goblin.clone()))
             .perform(&mut engine_state);
 
         assert!(
@@ -1105,7 +1105,7 @@ mod tests {
                 &engine_state,
                 &ActionId::new("nat20_core", "action.melee_attack"),
             )
-            .target(&mut engine_state, TargetInstance::entity(wizard.clone()))
+            .target(&engine_state, TargetInstance::entity(wizard.clone()))
             .perform(&mut engine_state)
             .expect("Failed to perform action");
         engine_state.update(10.0);

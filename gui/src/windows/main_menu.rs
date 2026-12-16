@@ -22,6 +22,7 @@ use nat20_core::{
 };
 use parry3d::na::{Matrix4, Point3};
 use strum::IntoEnumIterator;
+use tracing::error;
 
 use crate::{
     render::{
@@ -142,6 +143,8 @@ impl MainMenuWindow {
                 engine_state_debug,
                 save_load,
             } => {
+                let mut commands = Vec::new();
+
                 engine_state_debug.render_mut_with_context(ui, gui_state, engine_state);
 
                 if *gui_state
@@ -261,9 +264,13 @@ impl MainMenuWindow {
                 }
 
                 if let Some(action_bar) = action_bar {
-                    action_bar.render_mut_with_context(ui, gui_state, engine_state);
+                    action_bar.render_mut_with_context(
+                        ui,
+                        gui_state,
+                        (engine_state, &mut commands),
+                    );
                 }
-                reactions.render_mut_with_context(ui, gui_state, engine_state);
+                reactions.render_mut_with_context(ui, gui_state, (engine_state, &mut commands));
 
                 let mut take_ray_result = false;
                 if let Some(raycast) = &gui_state.cursor_ray_result
@@ -351,6 +358,15 @@ impl MainMenuWindow {
                 }
 
                 Self::render_world(ui, gui_state, engine_state);
+
+                for command in commands {
+                    match command.apply(engine_state) {
+                        Ok(()) => {}
+                        Err(error) => {
+                            error!("Failed to apply command: {:?}", error);
+                        }
+                    }
+                }
             }
         }
     }

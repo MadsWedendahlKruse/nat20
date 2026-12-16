@@ -1,7 +1,4 @@
-use std::sync::{
-    Arc,
-    atomic::{AtomicBool, Ordering},
-};
+use std::sync::Arc;
 
 use hecs::Entity;
 use imgui::{ChildFlags, HoveredFlags, MouseButton};
@@ -26,11 +23,9 @@ use nat20_core::{
     },
     engine::{
         action_prompt::{ActionData, ActionPromptKind},
+        command::Command,
         engine_state::EngineState,
-        event::{
-            CallbackResult, EventCallback, EventFilter, EventKind, EventKindTag, EventListener,
-            EventListenerId, ListenerSource,
-        },
+        event::{Event, EventKind},
     },
     registry::registry::EffectsRegistry,
     systems::{
@@ -41,7 +36,7 @@ use nat20_core::{
     },
 };
 use parry3d::shape::ShapeType;
-use tracing::{debug, error, info};
+use tracing::{debug, error};
 use uom::si::length::meter;
 
 use crate::{
@@ -78,16 +73,15 @@ const ACTION_LIST_HEIGHT: f32 = MAX_ACTIONS as f32 * ACTION_HEIGHT;
 pub struct ActionBarWindow {
     pub builder: ActionBuilder,
     pub movement_preview: MovementPreview,
-    invalidated: Arc<AtomicBool>,
-    listener_id: EventListenerId,
+    seen_events: usize,
 }
 
-impl RenderableMutWithContext<&mut EngineState> for ActionBarWindow {
+impl RenderableMutWithContext<(&EngineState, &mut Vec<Command>)> for ActionBarWindow {
     fn render_mut_with_context(
         &mut self,
         ui: &imgui::Ui,
         gui_state: &mut GuiState,
-        engine_state: &mut EngineState,
+        (engine_state, commands): (&EngineState, &mut Vec<Command>),
     ) {
         let disabled_token = ui.begin_disabled(self.is_disabled(engine_state));
 
@@ -97,7 +91,7 @@ impl RenderableMutWithContext<&mut EngineState> for ActionBarWindow {
         let mut opened = true;
 
         if matches!(self.builder.state(), Ok(ActionBuilderState::Action { .. }))
-            && self.invalidated.swap(false, Ordering::Relaxed)
+            && self.invalidated(engine_state)
         {
             self.builder = ActionBuilder::all(engine_state, self.actor());
         }
@@ -118,7 +112,7 @@ impl RenderableMutWithContext<&mut EngineState> for ActionBarWindow {
                             ui.same_line();
                             self.render_resources(ui, engine_state);
                             ui.separator();
-                            self.render_end_turn(ui, engine_state);
+                            self.render_end_turn(ui, engine_state, commands);
                             self.movement_preview
                                 .update(ui, gui_state, engine_state, None);
                             self.movement_preview
@@ -145,7 +139,7 @@ impl RenderableMutWithContext<&mut EngineState> for ActionBarWindow {
 
                         ActionBuilderState::Targets { .. } => {
                             move_on_click = false;
-                            self.render_target_selection(ui, gui_state, engine_state);
+                            self.render_target_selection(ui, gui_state, engine_state, commands);
                         }
                     },
 
@@ -162,23 +156,11 @@ impl RenderableMutWithContext<&mut EngineState> for ActionBarWindow {
                     && let Some(closest) = cursor_ray_result.closest()
                     && closest.kind == RaycastHitKind::World
                 {
-                    let movement_result = engine_state.submit_activity(Activity::Move {
+                    debug!("Moving entity {:?} to {:?}", self.actor(), closest.poi);
+                    commands.push(Command::Activity(Activity::Move {
                         entity: self.actor(),
                         goal: closest.poi,
-                    });
-
-                    match movement_result {
-                        Ok(()) => {
-                            debug!(
-                                "Submitted movement for entity {:?} to point {:?}",
-                                self.actor(),
-                                closest.poi
-                            );
-                        }
-                        Err(err) => {
-                            error!("Failed to submit movement: {:?}", err);
-                        }
-                    }
+                    }));
 
                     gui_state.cursor_ray_result.take();
                 }
@@ -187,92 +169,77 @@ impl RenderableMutWithContext<&mut EngineState> for ActionBarWindow {
 
         disabled_token.end();
 
-        // TODO: Only works if you close the Action Bar, not if you just switch to another entity
         if !opened {
             gui_state.selected_entity.take();
-            engine_state
-                .event_dispatcher
-                .remove_listener_by_id(&self.listener_id);
         }
     }
 }
 
 impl ActionBarWindow {
     pub fn new(engine_state: &mut EngineState, entity: Entity) -> Self {
-        let invalidated = Arc::new(AtomicBool::new(false));
-        let flag = Arc::clone(&invalidated);
-
-        // Register a listerner to check if any effects applied to the entity give
-        // new actions/spells, and if so invalidate the action bar so it can be rebuilt
-        let listener = EventListener::new(
-            EventFilter::new(|_event| {
-                // I think we can just do all the filtering in the callback?
-                true
-            }),
-            EventCallback::new(move |_engine_state, event, _source| match &event.kind {
-                EventKind::ActionResult { result, actor, .. } => {
-                    if let Some(actor) = actor
-                        && actor.id() == entity
-                    {
-                        flag.store(true, Ordering::Relaxed);
-                        return CallbackResult::None;
-                    }
-
-                    if result.target.id() == entity {
-                        let components = result.components_kind(ActionResultComponentKind::Effect);
-                        for component in components {
-                            let ActionResultComponent::Effect(effect_result) = component else {
-                                continue;
-                            };
-                            if let Some(effect) = EffectsRegistry::get(effect_result.root())
-                                && !effect.actions.is_empty()
-                                && effect_result.result != EffectResultKind::None
-                            {
-                                flag.store(true, Ordering::Relaxed);
-                                return CallbackResult::None;
-                            }
-                        }
-                    }
-
-                    CallbackResult::None
-                }
-
-                EventKind::EquipmentChanged {
-                    entity: event_entity,
-                    item,
-                    equipped,
-                } if event_entity.id() == entity => {
-                    flag.store(true, Ordering::Relaxed);
-                    CallbackResult::None
-                }
-
-                EventKind::TurnBoundary {
-                    entity: event_entity,
-                    boundary,
-                } if event_entity.id() == entity && *boundary == TurnBoundary::Start => {
-                    flag.store(true, Ordering::Relaxed);
-                    CallbackResult::None
-                }
-
-                _ => CallbackResult::None,
-            }),
-            ListenerSource::Other,
-            false,
-        )
-        .with_kinds(vec![
-            EventKindTag::ActionResult,
-            EventKindTag::EquipmentChanged,
-        ]);
-        let listener_id = listener.id;
-
-        engine_state.event_dispatcher.register_listener(listener);
-
         Self {
             builder: ActionBuilder::all(engine_state, entity),
             movement_preview: MovementPreview::new(entity),
-            invalidated,
-            listener_id,
+            seen_events: engine_state.event_log.events.len(),
         }
+    }
+
+    fn invalidated(&mut self, engine_state: &EngineState) -> bool {
+        let events = &engine_state.event_log.events;
+        if events.len() < self.seen_events {
+            // the log was replaced (load / full sync)
+            self.seen_events = 0;
+            return true;
+        }
+        let new = &events[self.seen_events..];
+        self.seen_events = events.len();
+        new.iter().any(|event| self.event_affects_actions(event))
+    }
+
+    fn event_affects_actions(&self, event: &Event) -> bool {
+        match &event.kind {
+            EventKind::ActionResult { result, actor, .. } => {
+                if let Some(actor) = actor
+                    && actor.id() == self.actor()
+                {
+                    return true;
+                }
+
+                if result.target.id() == self.actor() {
+                    let components = result.components_kind(ActionResultComponentKind::Effect);
+                    for component in components {
+                        let ActionResultComponent::Effect(effect_result) = component else {
+                            continue;
+                        };
+                        if let Some(effect) = EffectsRegistry::get(effect_result.root())
+                            && !effect.actions.is_empty()
+                            && effect_result.result != EffectResultKind::None
+                        {
+                            return true;
+                        }
+                    }
+                }
+            }
+
+            EventKind::EquipmentChanged {
+                entity: event_entity,
+                item,
+                equipped,
+            } if event_entity.id() == self.actor() => {
+                return true;
+            }
+
+            EventKind::TurnBoundary {
+                entity: event_entity,
+                boundary,
+            } if event_entity.id() == self.actor() && *boundary == TurnBoundary::Start => {
+                return true;
+            }
+
+            _ => {}
+        }
+
+        false
     }
 
     pub fn actor(&self) -> Entity {
@@ -300,7 +267,7 @@ impl ActionBarWindow {
         false
     }
 
-    fn render_actions(&mut self, ui: &imgui::Ui, engine_state: &mut EngineState) {
+    fn render_actions(&mut self, ui: &imgui::Ui, engine_state: &EngineState) {
         ui.child_window("Actions")
             .child_flags(
                 ChildFlags::ALWAYS_AUTO_RESIZE
@@ -323,7 +290,7 @@ impl ActionBarWindow {
             });
     }
 
-    fn render_actions_list(&mut self, ui: &imgui::Ui, engine_state: &mut EngineState) {
+    fn render_actions_list(&mut self, ui: &imgui::Ui, engine_state: &EngineState) {
         let actor = self.builder.actor().id();
 
         let actions = match self.builder.state().ok().unwrap() {
@@ -364,7 +331,7 @@ impl ActionBarWindow {
         }
     }
 
-    fn render_variants(&mut self, ui: &imgui::Ui, engine_state: &mut EngineState) {
+    fn render_variants(&mut self, ui: &imgui::Ui, engine_state: &EngineState) {
         ui.child_window("Variants")
             .child_flags(
                 ChildFlags::ALWAYS_AUTO_RESIZE
@@ -387,7 +354,7 @@ impl ActionBarWindow {
             });
     }
 
-    fn render_variants_list(&mut self, ui: &imgui::Ui, engine_state: &mut EngineState) {
+    fn render_variants_list(&mut self, ui: &imgui::Ui, engine_state: &EngineState) {
         let ActionBuilderState::Variant {
             action,
             variants,
@@ -434,14 +401,20 @@ impl ActionBarWindow {
         }
     }
 
-    fn render_end_turn(&self, ui: &imgui::Ui, engine_state: &mut EngineState) {
+    fn render_end_turn(
+        &self,
+        ui: &imgui::Ui,
+        engine_state: &EngineState,
+        commands: &mut Vec<Command>,
+    ) {
         let entity = self.builder.actor().id();
         if systems::combat::is_in_combat(&engine_state, entity) && ui.button("End Turn") {
-            systems::combat::end_turn(engine_state, entity);
+            debug!("Ending turn for entity {:?}", entity);
+            commands.push(Command::EndTurn { entity });
         }
     }
 
-    fn render_resources(&self, ui: &imgui::Ui, engine_state: &mut EngineState) {
+    fn render_resources(&self, ui: &imgui::Ui, engine_state: &EngineState) {
         ui.child_window("Resources")
             .child_flags(
                 ChildFlags::ALWAYS_AUTO_RESIZE
@@ -464,7 +437,7 @@ impl ActionBarWindow {
         &mut self,
         ui: &imgui::Ui,
         gui_state: &mut GuiState,
-        engine_state: &mut EngineState,
+        engine_state: &EngineState,
     ) {
         let actor = self.builder.actor().id();
 
@@ -552,7 +525,7 @@ impl ActionBarWindow {
         &mut self,
         ui: &imgui::Ui,
         gui_state: &mut GuiState,
-        engine_state: &mut EngineState,
+        engine_state: &EngineState,
     ) {
         let right_click_cancel =
             if gui_state.cursor_ray_result.is_some() && ui.is_mouse_clicked(MouseButton::Right) {
@@ -571,7 +544,8 @@ impl ActionBarWindow {
         &mut self,
         ui: &imgui::Ui,
         gui_state: &mut GuiState,
-        engine_state: &mut EngineState,
+        engine_state: &EngineState,
+        commands: &mut Vec<Command>,
     ) {
         let action = match self.builder.state().ok().unwrap() {
             ActionBuilderState::Targets { action, .. } => action,
@@ -599,20 +573,17 @@ impl ActionBarWindow {
 
         if submit {
             gui_state.cursor_ray_result.take();
-            // TODO: Could be cleaner
-            let action = match self.builder.state() {
-                Ok(ActionBuilderState::Targets { action, .. }) => action.clone(),
-                other => panic!("Invalid state for submitting action: {:#?}", other),
-            };
-            let result = self.builder.perform(engine_state);
-            match result {
-                Ok(()) => {
-                    info!("Successfully submitted action: {:?}", action);
+
+            match self.builder.build(engine_state) {
+                Ok(activity) => {
+                    debug!("Submitting activity: {:?}", activity);
+                    commands.push(Command::Activity(activity));
                 }
                 Err(err) => {
-                    error!("Failed to submit action: {:?}", err);
+                    error!("Failed to build activity: {:?}. Resetting builder.", err);
                 }
             }
+
             self.builder = ActionBuilder::all(engine_state, self.builder.actor().id());
         }
 
@@ -623,7 +594,7 @@ impl ActionBarWindow {
         &mut self,
         ui: &imgui::Ui,
         gui_state: &mut GuiState,
-        engine_state: &mut EngineState,
+        engine_state: &EngineState,
         num_targets: usize,
         targeting_context: TargetingContext,
         submit: &mut bool,
@@ -830,7 +801,7 @@ impl ActionBarWindow {
         &mut self,
         ui: &imgui::Ui,
         gui_state: &mut GuiState,
-        engine_state: &mut EngineState,
+        engine_state: &EngineState,
         submit: &mut bool,
         cursor_ray_result: &systems::geometry::RaycastResult,
     ) {
@@ -996,7 +967,7 @@ impl ActionBarWindow {
 
     fn render_range_preview(
         gui_state: &mut GuiState,
-        engine_state: &mut EngineState,
+        engine_state: &EngineState,
         action: &ActionData,
         targeting_context: &TargetingContext,
     ) {
@@ -1124,7 +1095,7 @@ impl ImguiRenderable for TargetingError {
 /// Only runs when the hovered potential target is an Entity.
 fn render_target_chance_tooltips(
     ui: &imgui::Ui,
-    engine_state: &mut EngineState,
+    engine_state: &EngineState,
     action: &ActionData,
     target: &TargetInstance,
 ) {
@@ -1163,7 +1134,7 @@ fn render_target_chance_tooltips(
 
 fn render_attack_hit_chance_tooltip(
     ui: &imgui::Ui,
-    engine_state: &mut EngineState,
+    engine_state: &EngineState,
     action: &ActionData,
     target: Entity,
     attack_roll_fn: &Arc<AttackRollFunction>,
@@ -1230,7 +1201,7 @@ fn render_attack_hit_chance_tooltip(
 
 fn render_save_success_chance_tooltip(
     ui: &imgui::Ui,
-    engine_state: &mut EngineState,
+    engine_state: &EngineState,
     action: &ActionData,
     target: Entity,
     saving_throw_fn: &Arc<SavingThrowFunction>,

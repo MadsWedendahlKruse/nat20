@@ -5,6 +5,7 @@ use nat20_core::{
     components::{activity::Activity, id::Name},
     engine::{
         action_prompt::{ActionData, ActionDecision, ActionDecisionKind, ActionPromptId},
+        command::Command,
         engine_state::EngineState,
         event::Event,
     },
@@ -63,12 +64,12 @@ impl ReactionsWindow {
     }
 }
 
-impl RenderableMutWithContext<&mut EngineState> for ReactionsWindow {
+impl RenderableMutWithContext<(&EngineState, &mut Vec<Command>)> for ReactionsWindow {
     fn render_mut_with_context(
         &mut self,
         ui: &imgui::Ui,
         gui_state: &mut GuiState,
-        engine_state: &mut EngineState,
+        (engine_state, commands): (&EngineState, &mut Vec<Command>),
     ) {
         let mut new_state = None;
 
@@ -86,16 +87,29 @@ impl RenderableMutWithContext<&mut EngineState> for ReactionsWindow {
                 &mut true,
                 || {
                     if options.is_empty() {
-                        ui.text("No reactions available.");
+                        error!(
+                            "No reactions available for the current prompt: {:?}",
+                            prompt_id
+                        );
+                        new_state = Some(ReactionWindowState::Pending);
+                        return;
                     }
+
+                    let Some(scope) =
+                        engine_state.scope_for_entity(*options.keys().next().unwrap())
+                    else {
+                        new_state = Some(ReactionWindowState::Pending);
+                        return;
+                    };
+
+                    let Some(decisions) = scope.decisions_for_prompt(prompt_id) else {
+                        new_state = Some(ReactionWindowState::Pending);
+                        return;
+                    };
 
                     event.render_with_context(ui, &(engine_state, &LogLevel::Debug));
 
                     ui.text("Choose how to react:");
-
-                    let decisions = engine_state
-                        .scope_for_entity(*options.keys().next().unwrap())
-                        .and_then(|scope| scope.decisions_for_prompt(prompt_id));
 
                     let (mut button_clicked, mut entity, mut choice) = (false, None, None);
 
@@ -113,9 +127,7 @@ impl RenderableMutWithContext<&mut EngineState> for ReactionsWindow {
                         );
 
                         for option in options {
-                            let option_selected = if let Some(decisions) = decisions
-                                && let Some(decision) = decisions.get(reactor)
-                            {
+                            let option_selected = if let Some(decision) = decisions.get(reactor) {
                                 match &decision.kind {
                                     ActionDecisionKind::Reaction { choice, .. } => {
                                         choice.as_ref() == Some(option)
@@ -165,13 +177,10 @@ impl RenderableMutWithContext<&mut EngineState> for ReactionsWindow {
 
                     ui.separator();
 
-                    let mut decision_keys = decisions
-                        .map(|decisions| decisions.keys().cloned().collect::<Vec<Entity>>());
-
                     if button_clicked && let Some(reactor) = entity {
                         info!("Submitting reaction decision for reactor {:?}...", reactor);
 
-                        let result = engine_state.submit_activity(Activity::Act {
+                        commands.push(Command::Activity(Activity::Act {
                             action: ActionDecision {
                                 response_to: *prompt_id,
                                 kind: ActionDecisionKind::Reaction {
@@ -180,28 +189,7 @@ impl RenderableMutWithContext<&mut EngineState> for ReactionsWindow {
                                     choice,
                                 },
                             },
-                        });
-                        match result {
-                            Ok(()) => {
-                                if let Some(keys) = &mut decision_keys {
-                                    info!("Submitted reaction decision for reactor {:?}", reactor);
-                                    keys.push(*reactor);
-                                }
-                            }
-                            Err(action_error) => {
-                                error!("Failed to submit reaction decision: {:#?}", action_error);
-                            }
-                        }
-                    }
-
-                    if let Some(decisions) = decision_keys
-                        && options.keys().all(|entity| {
-                            !systems::ai::is_player_controlled(&engine_state.world, *entity)
-                                || decisions.contains(entity)
-                        })
-                    {
-                        info!("All reactions submitted, closing window.");
-                        new_state = Some(ReactionWindowState::Pending);
+                        }));
                     }
                 },
             ),
