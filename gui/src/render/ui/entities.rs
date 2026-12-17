@@ -13,7 +13,7 @@ use nat20_core::{
         spells::spellbook::Spellbook,
         time::EntityClock,
     },
-    engine::engine_state::EngineState,
+    engine::{command::Command, engine_state::EngineState},
     systems,
 };
 use strum::{Display, EnumIter};
@@ -22,7 +22,7 @@ use crate::{
     render::ui::{
         components::render_effect,
         inventory::{render_loadout, render_loadout_inventory},
-        utils::{ImguiRenderable, ImguiRenderableMutWithContext, ImguiRenderableWithContext},
+        utils::{ImguiRenderable, ImguiRenderableWithContext},
     },
     table_with_columns,
 };
@@ -221,8 +221,12 @@ fn render_effects_compact(ui: &imgui::Ui, world: &World, entity: Entity) {
     }
 }
 
-impl ImguiRenderableMutWithContext<&mut EngineState> for Entity {
-    fn render_mut_with_context(&mut self, ui: &imgui::Ui, engine_state: &mut EngineState) {
+impl ImguiRenderableWithContext<(&EngineState, &mut Vec<Command>)> for Entity {
+    fn render_with_context(
+        &self,
+        ui: &imgui::Ui,
+        (engine_state, commands): (&EngineState, &mut Vec<Command>),
+    ) {
         let entity = *self;
         ui.text(format!(
             "ID: {:?}",
@@ -248,17 +252,18 @@ impl ImguiRenderableMutWithContext<&mut EngineState> for Entity {
             }
 
             if let Some(tab) = ui.tab_item("Inventory") {
-                render_loadout_inventory(ui, engine_state, entity);
+                render_loadout_inventory(ui, engine_state, entity, commands);
                 tab.end();
             }
 
             if let Some(tab) = ui.tab_item("Spellbook") {
-                if let Ok((spellbook, resources)) = engine_state
-                    .world
-                    .query_one_mut::<(&mut Spellbook, &mut ResourceMap)>(entity)
-                {
-                    spellbook.render_mut_with_context(ui, resources);
-                }
+                let spellbook =
+                    systems::helpers::get_component::<Spellbook>(&engine_state.world, entity);
+                let resources =
+                    systems::helpers::get_component::<ResourceMap>(&engine_state.world, entity);
+
+                spellbook.render_with_context(ui, &*resources);
+
                 tab.end();
             }
 

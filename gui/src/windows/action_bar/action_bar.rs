@@ -23,7 +23,7 @@ use nat20_core::{
     },
     engine::{
         action_prompt::{ActionData, ActionPromptKind},
-        command::Command,
+        command::{ActionCommand, Command},
         engine_state::EngineState,
         event::{Event, EventKind},
     },
@@ -157,10 +157,10 @@ impl RenderableMutWithContext<(&EngineState, &mut Vec<Command>)> for ActionBarWi
                     && closest.kind == RaycastHitKind::World
                 {
                     debug!("Moving entity {:?} to {:?}", self.actor(), closest.poi);
-                    commands.push(Command::Activity(Activity::Move {
+                    commands.push(Command::Action(ActionCommand::Activity(Activity::Move {
                         entity: self.actor(),
                         goal: closest.poi,
-                    }));
+                    })));
 
                     gui_state.cursor_ray_result.take();
                 }
@@ -410,7 +410,7 @@ impl ActionBarWindow {
         let entity = self.builder.actor().id();
         if systems::combat::is_in_combat(&engine_state, entity) && ui.button("End Turn") {
             debug!("Ending turn for entity {:?}", entity);
-            commands.push(Command::EndTurn { entity });
+            commands.push(Command::Action(ActionCommand::EndTurn { entity }));
         }
     }
 
@@ -577,7 +577,7 @@ impl ActionBarWindow {
             match self.builder.build(engine_state) {
                 Ok(activity) => {
                     debug!("Submitting activity: {:?}", activity);
-                    commands.push(Command::Activity(activity));
+                    commands.push(Command::Action(ActionCommand::Activity(activity)));
                 }
                 Err(err) => {
                     error!("Failed to build activity: {:?}. Resetting builder.", err);

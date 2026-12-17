@@ -8,6 +8,7 @@ use nat20_core::{
     },
     engine::{
         action_prompt::ActionPromptKind,
+        command::Command,
         engine_state::EngineState,
         event::EventScope,
         geometry::{WorldGeometry, WorldGeometrySource},
@@ -212,6 +213,7 @@ impl MainMenuWindow {
                             creature_debug,
                             save_load,
                             log_source,
+                            &mut commands,
                         );
                     },
                 );
@@ -381,6 +383,7 @@ impl MainMenuWindow {
         debug_window: &mut Option<CreatureDebugWindow>,
         save_load: &mut Option<SaveLoadWindow>,
         log_source: &mut usize,
+        commands: &mut Vec<Command>,
     ) {
         ui.child_window("Creatures")
             .child_flags(
@@ -391,7 +394,7 @@ impl MainMenuWindow {
             .build(|| {
                 ui.separator_with_text("Creatures");
 
-                let mut entities = engine_state
+                let entities = engine_state
                     .world
                     .query::<&Name>()
                     .into_iter()
@@ -400,12 +403,12 @@ impl MainMenuWindow {
 
                 let entitiy_count = entities.len();
 
-                entities.iter_mut().for_each(|(entity, name)| {
+                entities.iter().for_each(|(entity, name)| {
                     if ui.collapsing_header(
                         format!("{}##{:?}", name.as_str(), entity),
                         imgui::TreeNodeFlags::FRAMED,
                     ) {
-                        entity.render_mut_with_context(ui, engine_state);
+                        entity.render_with_context(ui, (&*engine_state, &mut *commands));
                         ui.separator();
 
                         if ui.button(format!("Debug##{:?}", entity)) {

@@ -68,7 +68,7 @@ impl ImguiRenderableMutWithContext<&mut EngineState> for CreatureRightClickWindo
                 ui.separator();
 
                 self.entity
-                    .render_with_context(ui, (engine_state, render_mode));
+                    .render_with_context(ui, (&*engine_state, &*render_mode));
             }
             CreatureRightClickState::DebugCreature(debug_gui) => {
                 debug_gui.render_mut_with_context(ui, engine_state);

@@ -24,7 +24,7 @@ use nat20_core::{
             item::{Item, ItemRarity},
             money::MonetaryValue,
         },
-        level::{ChallengeRating, CharacterLevels, Level},
+        level::{ChallengeRating, CharacterLevels},
         modifier::{FlatModifiable, Modifiable, ModifierSource},
         proficiency::{Proficiency, ProficiencyLevel},
         resource::{ResourceAmount, ResourceAmountMap, ResourceBudgetKind, ResourceMap},

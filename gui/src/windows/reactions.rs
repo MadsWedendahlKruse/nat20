@@ -5,7 +5,7 @@ use nat20_core::{
     components::{activity::Activity, id::Name},
     engine::{
         action_prompt::{ActionData, ActionDecision, ActionDecisionKind, ActionPromptId},
-        command::Command,
+        command::{ActionCommand, Command},
         engine_state::EngineState,
         event::Event,
     },
@@ -180,7 +180,7 @@ impl RenderableMutWithContext<(&EngineState, &mut Vec<Command>)> for ReactionsWi
                     if button_clicked && let Some(reactor) = entity {
                         info!("Submitting reaction decision for reactor {:?}...", reactor);
 
-                        commands.push(Command::Activity(Activity::Act {
+                        commands.push(Command::Action(ActionCommand::Activity(Activity::Act {
                             action: ActionDecision {
                                 response_to: *prompt_id,
                                 kind: ActionDecisionKind::Reaction {
@@ -189,7 +189,7 @@ impl RenderableMutWithContext<(&EngineState, &mut Vec<Command>)> for ReactionsWi
                                     choice,
                                 },
                             },
-                        }));
+                        })));
                     }
                 },
             ),
