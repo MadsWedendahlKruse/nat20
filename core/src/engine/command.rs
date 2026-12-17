@@ -88,31 +88,49 @@ pub enum InventoryCommand {
     Equip {
         entity: Entity,
         item: InventoryItemIdentifier,
+        expected: ItemId,
     },
     Unequip {
         entity: Entity,
         slot: EquipmentSlot,
+        expected: ItemId,
     },
     Drop {
         entity: Entity,
         item: ItemLocation,
+        expected: ItemId,
     },
 }
 
 impl InventoryCommand {
     pub fn apply(self, engine_state: &mut EngineState) -> Result<(), InventoryCommandError> {
         match self {
-            InventoryCommand::Equip { entity, item } => {
+            InventoryCommand::Equip {
+                entity,
+                item,
+                expected,
+            } => {
+                check_item_existence(engine_state, entity, &item.clone().into(), &expected)?;
                 systems::inventory::equip(engine_state, entity, &item)
                     .map_err(InventoryCommandError::EquipError)
             }
 
-            InventoryCommand::Unequip { entity, slot } => {
+            InventoryCommand::Unequip {
+                entity,
+                slot,
+                expected,
+            } => {
+                check_item_existence(engine_state, entity, &slot.clone().into(), &expected)?;
                 systems::inventory::unequip(engine_state, entity, &slot)
                     .map_err(InventoryCommandError::UnequipError)
             }
 
-            InventoryCommand::Drop { entity, item } => {
+            InventoryCommand::Drop {
+                entity,
+                item,
+                expected,
+            } => {
+                check_item_existence(engine_state, entity, &item, &expected)?;
                 match systems::inventory::drop_item(engine_state, entity, &item) {
                     Ok(dropped) => Ok(()),
                     Err(error) => Err(InventoryCommandError::DropError(error)),
@@ -122,8 +140,35 @@ impl InventoryCommand {
     }
 }
 
+fn check_item_existence(
+    engine_state: &mut EngineState,
+    entity: Entity,
+    item: &ItemLocation,
+    expected: &ItemId,
+) -> Result<(), InventoryCommandError> {
+    let Some(found) = systems::inventory::get_item(&mut engine_state.world, entity, item) else {
+        return Err(InventoryCommandError::ExpectedItemMismatch {
+            expected: expected.clone(),
+            found: None,
+        });
+    };
+
+    if &found != expected {
+        return Err(InventoryCommandError::ExpectedItemMismatch {
+            expected: expected.clone(),
+            found: Some(found.clone()),
+        });
+    }
+
+    Ok(())
+}
+
 #[derive(Debug)]
 pub enum InventoryCommandError {
+    ExpectedItemMismatch {
+        expected: ItemId,
+        found: Option<ItemId>,
+    },
     EquipError(InventoryEquipError),
     UnequipError(InventoryUnequipError),
     DropError(TakeItemError),

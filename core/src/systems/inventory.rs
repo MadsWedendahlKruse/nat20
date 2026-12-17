@@ -5,7 +5,7 @@ use crate::{
         id::{EntityIdentifier, ItemId},
         items::{
             equipment::{loadout::TryEquipError, slots::EquipmentSlot},
-            inventory::{Inventory, InventoryItemIdentifier},
+            inventory::{Inventory, InventoryItemIdentifier, ItemIdFilter},
             money::{MonetaryValue, MonetaryValueError},
         },
     },
@@ -25,6 +25,18 @@ use crate::{
 pub enum ItemLocation {
     Inventory(InventoryItemIdentifier),
     Equipped(EquipmentSlot),
+}
+
+impl From<InventoryItemIdentifier> for ItemLocation {
+    fn from(item: InventoryItemIdentifier) -> Self {
+        ItemLocation::Inventory(item)
+    }
+}
+
+impl From<EquipmentSlot> for ItemLocation {
+    fn from(slot: EquipmentSlot) -> Self {
+        ItemLocation::Equipped(slot)
+    }
 }
 
 #[derive(Debug)]
@@ -220,4 +232,47 @@ pub fn remove_money(
     amount: MonetaryValue,
 ) -> Result<(), MonetaryValueError> {
     systems::helpers::get_component_mut::<Inventory>(world, entity).remove_money(amount)
+}
+
+pub fn get_item(world: &World, entity: Entity, item: &ItemLocation) -> Option<ItemId> {
+    match item {
+        ItemLocation::Inventory(inventory_item_identifier) => {
+            let inventory = systems::helpers::get_component::<Inventory>(world, entity);
+            let items = inventory.items();
+
+            match inventory_item_identifier {
+                InventoryItemIdentifier::Id { id, filter } => {
+                    let indices = items
+                        .iter()
+                        .enumerate()
+                        .filter_map(
+                            |(index, item_id)| {
+                                if item_id == id { Some(index) } else { None }
+                            },
+                        )
+                        .collect::<Vec<_>>();
+
+                    if indices.is_empty() {
+                        return None;
+                    }
+
+                    // TODO: Not all the filters make sense here
+                    match filter {
+                        ItemIdFilter::All | ItemIdFilter::First | ItemIdFilter::FirstN(_) => {
+                            return Some(items[indices[0]].clone());
+                        }
+                        ItemIdFilter::Last | ItemIdFilter::LastN(_) => {
+                            return Some(items[indices[indices.len() - 1]].clone());
+                        }
+                    }
+                }
+
+                InventoryItemIdentifier::Index(index) => items.get(*index).cloned(),
+            }
+        }
+
+        ItemLocation::Equipped(equipment_slot) => systems::loadout::loadout(world, entity)
+            .item_in_slot(&equipment_slot)
+            .cloned(),
+    }
 }
