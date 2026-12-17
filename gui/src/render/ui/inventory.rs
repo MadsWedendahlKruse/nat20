@@ -1,7 +1,7 @@
 use hecs::{Entity, World};
 use nat20_core::{
     components::items::{
-        equipment::slots::EquipmentSlot,
+        equipment::{loadout, slots::EquipmentSlot},
         inventory::{Inventory, InventoryItemIdentifier, ItemContainer, ItemInstance},
         item::Item,
     },
@@ -277,36 +277,44 @@ pub fn render_loadout_inventory(
             return;
         };
 
-        match event.mode {
-            InteractMode::RightClick => {
-                // Handle right-click on loadout item
-                debug!("Right-clicked on loadout item: {:?}", event.slot);
-            }
+        let loadout = systems::loadout::loadout(&engine_state.world, entity);
 
-            InteractMode::DoubleClick | InteractMode::Menu(ItemMenuChoice::Unequip) => {
-                debug!("Unequipping loadout item: {:?}", event.slot);
-                commands.push(Command::Inventory(InventoryCommand::Unequip {
-                    entity,
-                    slot: slot.clone(),
-                }));
-            }
+        if let Some(expected) = loadout.item_in_slot(&slot) {
+            match event.mode {
+                InteractMode::RightClick => {
+                    // Handle right-click on loadout item
+                    debug!("Right-clicked on loadout item: {:?}", event.slot);
+                }
 
-            InteractMode::Menu(ItemMenuChoice::Drop) => {
-                debug!("Dropping loadout item: {:?}", event.slot);
-                commands.push(Command::Inventory(InventoryCommand::Drop {
-                    entity,
-                    item: ItemLocation::Equipped(slot),
-                }));
-            }
+                InteractMode::DoubleClick | InteractMode::Menu(ItemMenuChoice::Unequip) => {
+                    debug!("Unequipping loadout item: {:?}", event.slot);
+                    commands.push(Command::Inventory(InventoryCommand::Unequip {
+                        entity,
+                        slot: slot.clone(),
+                        expected: expected.clone(),
+                    }));
+                }
 
-            InteractMode::Menu(ItemMenuChoice::Equip) => {
-                error!("Can't equip an item that's already equipped: {:?}", slot);
-            }
+                InteractMode::Menu(ItemMenuChoice::Drop) => {
+                    debug!("Dropping loadout item: {:?}", event.slot);
+                    commands.push(Command::Inventory(InventoryCommand::Drop {
+                        entity,
+                        item: ItemLocation::Equipped(slot),
+                        expected: expected.clone(),
+                    }));
+                }
 
-            InteractMode::Drag => {
-                // Handle drag on loadout item
-                debug!("Dragging loadout item: {:?}", event.slot);
+                InteractMode::Menu(ItemMenuChoice::Equip) => {
+                    error!("Can't equip an item that's already equipped: {:?}", slot);
+                }
+
+                InteractMode::Drag => {
+                    // Handle drag on loadout item
+                    debug!("Dragging loadout item: {:?}", event.slot);
+                }
             }
+        } else {
+            debug!("No item found in loadout slot: {:?}", slot);
         }
     }
 
@@ -335,6 +343,7 @@ pub fn render_loadout_inventory(
                     commands.push(Command::Inventory(InventoryCommand::Equip {
                         entity,
                         item: InventoryItemIdentifier::Index(index),
+                        expected: item.clone(),
                     }));
                 }
 
@@ -343,6 +352,7 @@ pub fn render_loadout_inventory(
                     commands.push(Command::Inventory(InventoryCommand::Drop {
                         entity,
                         item: ItemLocation::Inventory(InventoryItemIdentifier::Index(index)),
+                        expected: item.clone(),
                     }));
                 }
 
