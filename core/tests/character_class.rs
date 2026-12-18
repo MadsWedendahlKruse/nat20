@@ -103,7 +103,8 @@ mod tests {
                     "subclass.fighter.champion",
                 ))),
             ],
-        );
+        )
+        .unwrap();
 
         {
             let levels =

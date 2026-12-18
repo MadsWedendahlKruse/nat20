@@ -1,7 +1,7 @@
 //! Characters and Monsters share a lot of functionality, so might as well put them
 //! together in the same file :^)
 
-use std::{collections::HashMap, convert::Infallible};
+use std::collections::HashMap;
 
 use hecs::{Bundle, Entity};
 use tracing::{debug, error, info, warn};
@@ -58,7 +58,7 @@ use crate::{
         combat::CombatState,
         entities::EntityKind,
         geometry::Pose,
-        level_up::LevelUpDecision,
+        level_up::{ApplyLevelUpError, LevelUpDecision},
         movement::{MOVEMENT_SPEED, MoveMode},
         time::RestKind,
     },
@@ -181,7 +181,7 @@ pub struct CharacterTemplate {
 }
 
 impl EntityTemplate for CharacterTemplate {
-    type TemplateError = Infallible;
+    type TemplateError = ApplyLevelUpError;
 
     fn spawn(
         &self,
@@ -190,12 +190,16 @@ impl EntityTemplate for CharacterTemplate {
     ) -> Result<Entity, Self::TemplateError> {
         let character = Character::new(self.name.clone());
         let entity = entities::common::spawn_bundle(engine_state, character, id);
-        systems::level_up::apply_level_up_decision(
+        if let Err(error) = systems::level_up::apply_level_up_decision(
             engine_state,
             entity,
             self.levels,
             &self.level_up_decisions,
-        );
+        ) {
+            // Don't leave a half-built character behind
+            engine_state.despawn(entity).unwrap();
+            return Err(error);
+        }
 
         systems::helpers::get_component_mut::<CharacterLevels>(&mut engine_state.world, entity)
             .add_experience(

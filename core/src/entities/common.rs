@@ -7,7 +7,7 @@ use crate::{
         creature::{CharacterTemplate, MonsterTemplate, MonsterTemplateError},
         item::WorldItemTemplate,
     },
-    systems::{self, geometry::Pose, time::RestKind},
+    systems::{self, geometry::Pose, level_up::ApplyLevelUpError, time::RestKind},
 };
 
 pub trait EntityUpdater {
@@ -45,6 +45,7 @@ pub enum SpawnTemplate {
 
 #[derive(Debug)]
 pub enum SpawnError {
+    Character(ApplyLevelUpError),
     Monster(MonsterTemplateError),
 }
 
@@ -60,7 +61,7 @@ impl EntityTemplate for SpawnTemplate {
             SpawnTemplate::Character { template, pose } => {
                 let entity = template
                     .spawn(engine_state, id)
-                    .map_err(|never| match never {})?;
+                    .map_err(SpawnError::Character)?;
                 place_creature(engine_state, entity, pose);
                 Ok(entity)
             }

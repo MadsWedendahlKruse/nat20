@@ -28,6 +28,7 @@ use crate::{
         combat::EndTurnError,
         geometry::Pose,
         inventory::{InventoryEquipError, InventoryUnequipError, ItemLocation, TakeItemError},
+        level_up::ApplyLevelUpError,
         time::RestKind,
     },
 };
@@ -64,10 +65,9 @@ impl Command {
             Command::Inventory(inventory_command) => inventory_command
                 .apply(engine_state)
                 .map_err(CommandError::Inventory),
-            Command::Character(character_command) => {
-                character_command.apply(engine_state);
-                Ok(())
-            }
+            Command::Character(character_command) => character_command
+                .apply(engine_state)
+                .map_err(CommandError::Character),
             Command::Host(host_command) => {
                 host_command.apply(engine_state).map_err(CommandError::Host)
             }
@@ -82,6 +82,7 @@ impl Command {
 pub enum CommandError {
     Action(ActionCommandError),
     Inventory(InventoryCommandError),
+    Character(CharacterCommandError),
     Host(HostCommandError),
     Debug(DebugCommandError),
 }
@@ -209,19 +210,23 @@ pub enum InventoryCommandError {
 #[derive(Debug)]
 pub enum CharacterCommand {
     /// The decisions are drafted on the client and replayed here, level by level
-    // TODO: `apply_level_up_decision` panics on a decision it can't apply, which a
-    // command from a remote client must not be able to cause
     Create { template: CharacterTemplate },
 }
 
 impl CharacterCommand {
-    pub fn apply(self, engine_state: &mut EngineState) {
+    pub fn apply(self, engine_state: &mut EngineState) -> Result<(), CharacterCommandError> {
         match self {
-            CharacterCommand::Create { template } => {
-                let Ok(_) = template.spawn(engine_state, None);
-            }
+            CharacterCommand::Create { template } => template
+                .spawn(engine_state, None)
+                .map(|_| ())
+                .map_err(CharacterCommandError::CreateFailed),
         }
     }
+}
+
+#[derive(Debug)]
+pub enum CharacterCommandError {
+    CreateFailed(ApplyLevelUpError),
 }
 
 /// Commands restricted to the host of the game
