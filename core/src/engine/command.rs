@@ -12,6 +12,7 @@ use crate::{
     },
 };
 use hecs::Entity;
+use rerecast::Config;
 
 /// Represents the possible commands that can be applied to the engine state.
 ///
@@ -178,7 +179,22 @@ pub enum InventoryCommandError {
 /// used in normal gameplay scenarios.
 #[derive(Debug)]
 pub enum DebugCommand {
-    GiveItem { entity: Entity, item: ItemId },
+    GiveItem {
+        entity: Entity,
+        item: ItemId,
+    },
+
+    // Low-level engine debugging
+    Update {
+        delta_time: f32,
+    },
+    RebuildNavmesh {
+        config: Config,
+    },
+    UpdateSearchParameters {
+        search_delta: f32,
+        search_steps: u32,
+    },
 }
 
 impl DebugCommand {
@@ -186,6 +202,26 @@ impl DebugCommand {
         match self {
             DebugCommand::GiveItem { entity, item } => {
                 systems::inventory::add_item(&mut engine_state.world, entity, item);
+                Ok(())
+            }
+
+            DebugCommand::Update { delta_time } => {
+                engine_state.update(delta_time);
+                Ok(())
+            }
+
+            DebugCommand::RebuildNavmesh { config } => {
+                engine_state.geometry.rebuild_navmesh(&config);
+                Ok(())
+            }
+
+            DebugCommand::UpdateSearchParameters {
+                search_delta,
+                search_steps,
+            } => {
+                let polyanya_mesh = &mut engine_state.geometry.polyanya_mesh;
+                polyanya_mesh.search_delta = search_delta;
+                polyanya_mesh.search_steps = search_steps;
                 Ok(())
             }
         }

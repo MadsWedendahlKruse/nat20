@@ -119,12 +119,12 @@ impl LineOfSightDebugWindow {
     }
 }
 
-impl RenderableMutWithContext<&mut EngineState> for LineOfSightDebugWindow {
+impl RenderableMutWithContext<&EngineState> for LineOfSightDebugWindow {
     fn render_mut_with_context(
         &mut self,
         ui: &imgui::Ui,
         gui_state: &mut GuiState,
-        engine_state: &mut EngineState,
+        engine_state: &EngineState,
     ) {
         let mut los_debug_open = *gui_state
             .settings

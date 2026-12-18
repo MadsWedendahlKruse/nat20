@@ -2,7 +2,11 @@ use std::{collections::BTreeMap, sync::LazyLock};
 
 use imgui::TreeNodeFlags;
 use nat20_core::{
-    engine::{engine_state::EngineState, geometry::WorldPath},
+    engine::{
+        command::{Command, DebugCommand},
+        engine_state::EngineState,
+        geometry::WorldPath,
+    },
     systems,
 };
 use rerecast::ConfigBuilder;
@@ -43,12 +47,12 @@ impl NavigationDebugWindow {
     }
 }
 
-impl RenderableMutWithContext<&mut EngineState> for NavigationDebugWindow {
+impl RenderableMutWithContext<(&EngineState, &mut Vec<Command>)> for NavigationDebugWindow {
     fn render_mut_with_context(
         &mut self,
         ui: &imgui::Ui,
         gui_state: &mut GuiState,
-        engine_state: &mut EngineState,
+        (engine_state, commands): (&EngineState, &mut Vec<Command>),
     ) {
         let mut nav_debug_open = *gui_state
             .settings
@@ -80,8 +84,9 @@ impl RenderableMutWithContext<&mut EngineState> for NavigationDebugWindow {
                     }
 
                     if ui.button("Rebuild Navmesh") {
-                        let config = self.navmesh_config.clone().build();
-                        engine_state.geometry.rebuild_navmesh(&config);
+                        commands.push(Command::Debug(DebugCommand::RebuildNavmesh {
+                            config: self.navmesh_config.clone().build(),
+                        }));
                         gui_state.mesh_cache.remove("navmesh");
                     }
 
@@ -134,11 +139,18 @@ impl RenderableMutWithContext<&mut EngineState> for NavigationDebugWindow {
                 }
 
                 if ui.collapsing_header("Polyanya", TreeNodeFlags::empty()) {
-                    let polyanya_mesh = &mut engine_state.geometry.polyanya_mesh;
-                    ui.input_scalar("Search Delta", &mut polyanya_mesh.search_delta)
-                        .build();
-                    ui.input_scalar("Search Steps", &mut polyanya_mesh.search_steps)
-                        .build();
+                    let mut search_delta = engine_state.geometry.polyanya_mesh.search_delta;
+                    let mut search_steps = engine_state.geometry.polyanya_mesh.search_steps;
+
+                    if ui.input_scalar("Search Delta", &mut search_delta).build()
+                        || ui.input_scalar("Search Steps", &mut search_steps).build()
+                    {
+                        commands.push(Command::Debug(DebugCommand::UpdateSearchParameters {
+                            search_delta,
+                            search_steps,
+                        }));
+                    }
+
                     for (i, _layer) in engine_state
                         .geometry
                         .polyanya_mesh

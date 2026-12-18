@@ -4,7 +4,10 @@ use nat20_core::{
         actions::execution::{ActionExecution, ExecutionMailbox},
         activity::ActivityState,
     },
-    engine::engine_state::EngineState,
+    engine::{
+        command::{Command, DebugCommand},
+        engine_state::EngineState,
+    },
     systems::{self, entities::EntityKind},
 };
 
@@ -24,12 +27,12 @@ impl EngineStateDebugWindow {
     }
 }
 
-impl RenderableMutWithContext<&mut EngineState> for EngineStateDebugWindow {
+impl RenderableMutWithContext<(&EngineState, &mut Vec<Command>)> for EngineStateDebugWindow {
     fn render_mut_with_context(
         &mut self,
         ui: &imgui::Ui,
         gui_state: &mut GuiState,
-        engine_state: &mut EngineState,
+        (engine_state, commands): (&EngineState, &mut Vec<Command>),
     ) {
         let mut engine_state_debug_open = *gui_state
             .settings
@@ -57,7 +60,9 @@ impl RenderableMutWithContext<&mut EngineState> for EngineStateDebugWindow {
                 ui.input_float("Step size [s]", &mut self.step_size).build();
                 ui.same_line();
                 if ui.button("Step") {
-                    engine_state.update(self.step_size);
+                    commands.push(Command::Debug(DebugCommand::Update {
+                        delta_time: self.step_size,
+                    }));
                 }
 
                 ui.separator();
@@ -108,7 +113,7 @@ impl RenderableMutWithContext<&mut EngineState> for EngineStateDebugWindow {
     }
 }
 
-fn render_entities(ui: &imgui::Ui, engine_state: &mut EngineState) {
+fn render_entities(ui: &imgui::Ui, engine_state: &EngineState) {
     if ui.collapsing_header("Entities", TreeNodeFlags::empty()) {
         let entities = engine_state
             .world
@@ -126,10 +131,8 @@ fn render_entities(ui: &imgui::Ui, engine_state: &mut EngineState) {
         for entity in entities {
             ui.text(format!("Entity {:?}", entity));
 
-            let activity_state = systems::helpers::get_component_mut::<ActivityState>(
-                &mut engine_state.world,
-                entity,
-            );
+            let activity_state =
+                systems::helpers::get_component::<ActivityState>(&engine_state.world, entity);
 
             ui.text(format!("Activity State: {:#?}", activity_state));
 
@@ -138,7 +141,7 @@ fn render_entities(ui: &imgui::Ui, engine_state: &mut EngineState) {
     }
 }
 
-fn render_encounters(ui: &imgui::Ui, engine_state: &mut EngineState) {
+fn render_encounters(ui: &imgui::Ui, engine_state: &EngineState) {
     if ui.collapsing_header("Encounters", TreeNodeFlags::empty()) {
         ui.indent();
         for (id, encounter) in engine_state.encounters.iter() {
@@ -150,7 +153,7 @@ fn render_encounters(ui: &imgui::Ui, engine_state: &mut EngineState) {
     }
 }
 
-fn render_prompt_manager(ui: &imgui::Ui, engine_state: &mut EngineState) {
+fn render_prompt_manager(ui: &imgui::Ui, engine_state: &EngineState) {
     if ui.collapsing_header("Prompt Manager", TreeNodeFlags::empty()) {
         ui.indent();
         for (id, scope) in engine_state.prompts.scopes() {
@@ -197,7 +200,7 @@ fn render_prompt_manager(ui: &imgui::Ui, engine_state: &mut EngineState) {
     }
 }
 
-fn render_event_log(ui: &imgui::Ui, engine_state: &mut EngineState) {
+fn render_event_log(ui: &imgui::Ui, engine_state: &EngineState) {
     if ui.collapsing_header("Event Log", TreeNodeFlags::empty()) {
         ui.indent();
         if ui.collapsing_header("Events", TreeNodeFlags::empty()) {
@@ -240,7 +243,7 @@ fn render_event_log(ui: &imgui::Ui, engine_state: &mut EngineState) {
     }
 }
 
-fn render_event_dispatcher(ui: &imgui::Ui, engine_state: &mut EngineState) {
+fn render_event_dispatcher(ui: &imgui::Ui, engine_state: &EngineState) {
     if ui.collapsing_header("Event Dispatcher", TreeNodeFlags::empty()) {
         ui.indent();
 

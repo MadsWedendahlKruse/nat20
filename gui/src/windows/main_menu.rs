@@ -8,7 +8,7 @@ use nat20_core::{
     },
     engine::{
         action_prompt::ActionPromptKind,
-        command::Command,
+        command::{Command, DebugCommand},
         engine_state::EngineState,
         event::EventScope,
         geometry::{WorldGeometry, WorldGeometrySource},
@@ -146,13 +146,21 @@ impl MainMenuWindow {
             } => {
                 let mut commands = Vec::new();
 
-                engine_state_debug.render_mut_with_context(ui, gui_state, engine_state);
+                engine_state_debug.render_mut_with_context(
+                    ui,
+                    gui_state,
+                    (engine_state, &mut commands),
+                );
 
                 if *gui_state
                     .settings
                     .get::<bool>(state::parameters::UPDATE_ENGINE_STATE)
                 {
-                    engine_state.update(ui.io().delta_time);
+                    // TODO: This probably shouldn't be the "real" way to update
+                    // the engine
+                    commands.push(Command::Debug(DebugCommand::Update {
+                        delta_time: ui.io().delta_time,
+                    }));
                 }
 
                 // In case the selected entity got despawned, deselect it before
@@ -163,7 +171,11 @@ impl MainMenuWindow {
                     gui_state.selected_entity.take();
                 }
 
-                navigation_debug.render_mut_with_context(ui, gui_state, engine_state);
+                navigation_debug.render_mut_with_context(
+                    ui,
+                    gui_state,
+                    (engine_state, &mut commands),
+                );
                 line_of_sight_debug.render_mut_with_context(ui, gui_state, engine_state);
 
                 gui_state.camera.render_mut_with_context(
