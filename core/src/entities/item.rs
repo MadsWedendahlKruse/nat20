@@ -1,3 +1,5 @@
+use std::convert::Infallible;
+
 use hecs::{Bundle, Entity};
 use parry3d::na::Point3;
 use serde::{Deserialize, Serialize};
@@ -35,6 +37,7 @@ impl EntityUpdater for WorldItemUpdater {
     fn update(&self, _engine_state: &mut EngineState, _delta_time: f32, _entity: Entity) {}
 }
 
+#[derive(Debug, Clone)]
 pub struct WorldItemTemplate {
     pub item: ItemId,
     /// Dropped onto the ground below this point (or left here if there is none)
@@ -42,7 +45,7 @@ pub struct WorldItemTemplate {
 }
 
 impl EntityTemplate for WorldItemTemplate {
-    type TemplateError = ();
+    type TemplateError = Infallible;
 
     fn spawn(
         &self,

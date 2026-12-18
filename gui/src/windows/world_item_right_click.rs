@@ -7,7 +7,10 @@ use nat20_core::{
         },
         id::{ActionId, EntityIdentifier},
     },
-    engine::engine_state::EngineState,
+    engine::{
+        command::{ActionCommand, Command},
+        engine_state::EngineState,
+    },
     entities::item::WorldItem,
     systems::{self, actions::ActionUsabilityCheck},
 };
@@ -26,13 +29,13 @@ impl WorldItemRightClickWindow {
 }
 
 /// Context: the engine state and the creature that would pick the item up
-impl ImguiRenderableMutWithContext<(&mut EngineState, Option<Entity>)>
+impl ImguiRenderableMutWithContext<(&EngineState, &mut Vec<Command>, Option<Entity>)>
     for WorldItemRightClickWindow
 {
     fn render_mut_with_context(
         &mut self,
         ui: &imgui::Ui,
-        (engine_state, actor): (&mut EngineState, Option<Entity>),
+        (engine_state, commands, actor): (&EngineState, &mut Vec<Command>, Option<Entity>),
     ) {
         let Some(world_item) = engine_state
             .world
@@ -85,9 +88,13 @@ impl ImguiRenderableMutWithContext<(&mut EngineState, Option<Entity>)>
                     let result = ActionBuilder::available(engine_state, actor)
                         .action(engine_state, &pick_up)
                         .target_entity(engine_state, self.item)
-                        .perform(engine_state);
-                    if let Err(error) = result {
-                        error!("Failed to pick up {}: {:?}", world_item.to_string(), error);
+                        .build(engine_state);
+                    match result {
+                        Ok(activity) => commands
+                            .push(Command::Action(ActionCommand::Activity(activity.clone()))),
+                        Err(error) => {
+                            error!("Failed to pick up {}: {:?}", world_item.to_string(), error);
+                        }
                     }
                     ui.close_current_popup();
                 }

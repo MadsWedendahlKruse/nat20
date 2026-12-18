@@ -8,7 +8,7 @@ use nat20_core::{
     },
     engine::{
         action_prompt::ActionPromptKind,
-        command::{Command, DebugCommand},
+        command::{Command, CommandError, DebugCommand, HostCommandError},
         engine_state::EngineState,
         event::EventScope,
         geometry::{WorldGeometry, WorldGeometrySource},
@@ -57,7 +57,7 @@ use crate::{
         line_of_sight_debug::LineOfSightDebugWindow,
         navigation_debug::NavigationDebugWindow,
         reactions::ReactionsWindow,
-        save_load::SaveLoadWindow,
+        save_load::{SaveLoadState, SaveLoadWindow},
         spawn_predefined::SpawnPredefinedWindow,
         world_item_right_click::WorldItemRightClickWindow,
     },
@@ -359,7 +359,8 @@ impl MainMenuWindow {
 
                 if let Some(creature_right_click) = creature_right_click {
                     ui.popup("CreatureRightClick", || {
-                        creature_right_click.render_mut_with_context(ui, engine_state);
+                        creature_right_click
+                            .render_mut_with_context(ui, (engine_state, &mut commands));
                     });
                 }
 
@@ -367,7 +368,7 @@ impl MainMenuWindow {
                     let actor = gui_state.selected_entity;
                     ui.popup("WorldItemRightClick", || {
                         world_item_right_click
-                            .render_mut_with_context(ui, (&mut *engine_state, actor));
+                            .render_mut_with_context(ui, (engine_state, &mut commands, actor));
                     });
                 }
 
@@ -378,6 +379,22 @@ impl MainMenuWindow {
                         Ok(()) => {}
                         Err(error) => {
                             error!("Failed to apply command: {:?}", error);
+
+                            // TODO: Pretty hacky?
+                            match error {
+                                CommandError::Host(host_command_error) => {
+                                    match host_command_error {
+                                        HostCommandError::LoadError(engine_load_blocker) => {
+                                            save_load.as_mut().map(|window| {
+                                                window.set_state(SaveLoadState::LoadFailed {
+                                                    blocker: engine_load_blocker,
+                                                });
+                                            });
+                                        }
+                                    }
+                                }
+                                _ => {}
+                            }
                         }
                     }
                 }
@@ -388,7 +405,7 @@ impl MainMenuWindow {
     fn render_world_menu(
         ui: &imgui::Ui,
         gui_state: &mut GuiState,
-        engine_state: &mut EngineState,
+        engine_state: &EngineState,
         level_up_window: &mut Option<LevelUpWindow>,
         spawn_predefined_window: &mut Option<SpawnPredefinedWindow>,
         encounter: &mut Option<EncounterWindow>,
@@ -420,7 +437,7 @@ impl MainMenuWindow {
                         format!("{}##{:?}", name.as_str(), entity),
                         imgui::TreeNodeFlags::FRAMED,
                     ) {
-                        entity.render_with_context(ui, (&*engine_state, &mut *commands));
+                        entity.render_with_context(ui, (engine_state, &mut *commands));
                         ui.separator();
 
                         if ui.button(format!("Debug##{:?}", entity)) {
@@ -432,7 +449,7 @@ impl MainMenuWindow {
 
                 if let Some(debug_gui) = debug_window {
                     ui.popup("Debug", || {
-                        debug_gui.render_mut_with_context(ui, engine_state);
+                        debug_gui.render_mut_with_context(ui, (engine_state, commands));
                     });
                 }
 
@@ -444,6 +461,7 @@ impl MainMenuWindow {
                     ui,
                     gui_state,
                     engine_state,
+                    commands,
                     level_up_window,
                     spawn_predefined_window,
                 );
@@ -463,7 +481,10 @@ impl MainMenuWindow {
                 if let Some(encounter) = encounter {
                     let mut encounter_id = None;
                     ui.popup("EncounterWindow", || {
-                        encounter.render_mut_with_context(ui, (engine_state, &mut encounter_id));
+                        encounter.render_mut_with_context(
+                            ui,
+                            (engine_state, commands, &mut encounter_id),
+                        );
                     });
                     if encounter_id.is_some() {
                         *log_source = engine_state.encounters.len();
@@ -479,7 +500,7 @@ impl MainMenuWindow {
                 }
                 if let Some(save_load) = save_load {
                     ui.popup("Save & Load", || {
-                        save_load.render_mut_with_context(ui, engine_state);
+                        save_load.render_mut_with_context(ui, (engine_state, commands));
                     });
                 }
             });
@@ -488,7 +509,8 @@ impl MainMenuWindow {
     fn render_spawn_creature(
         ui: &imgui::Ui,
         gui_state: &mut GuiState,
-        engine_state: &mut EngineState,
+        engine_state: &EngineState,
+        commands: &mut Vec<Command>,
         level_up_window: &mut Option<LevelUpWindow>,
         spawn_predefined_window: &mut Option<SpawnPredefinedWindow>,
     ) {
@@ -499,7 +521,7 @@ impl MainMenuWindow {
                 [20.0, 5.0],
             ) {
                 match index {
-                    0 => *level_up_window = Some(LevelUpWindow::new(&engine_state.world, None)),
+                    0 => *level_up_window = Some(LevelUpWindow::new()),
                     // TODO: Don't create the window from scratch every time
                     1 => *spawn_predefined_window = Some(SpawnPredefinedWindow::new()),
                     _ => unreachable!(),
@@ -509,14 +531,14 @@ impl MainMenuWindow {
         });
 
         if let Some(level_up) = level_up_window {
-            level_up.render_mut_with_context(ui, engine_state);
+            level_up.render_mut_with_context(ui, &mut *commands);
             if level_up.is_level_up_complete() {
                 level_up_window.take();
             }
         }
 
         if let Some(spawn_predefined) = spawn_predefined_window {
-            spawn_predefined.render_mut_with_context(ui, gui_state, engine_state);
+            spawn_predefined.render_mut_with_context(ui, gui_state, (engine_state, commands));
             if spawn_predefined.is_spawning_completed() {
                 spawn_predefined_window.take();
             }
@@ -526,7 +548,7 @@ impl MainMenuWindow {
     fn render_event_log(
         ui: &imgui::Ui,
         window_manager: &mut WindowManager,
-        engine_state: &mut EngineState,
+        engine_state: &EngineState,
         auto_scroll_event_log: &mut bool,
         log_level: &mut LogLevel,
         log_source: &mut usize,
@@ -600,7 +622,7 @@ impl MainMenuWindow {
         );
     }
 
-    fn render_world(ui: &imgui::Ui, gui_state: &mut GuiState, engine_state: &mut EngineState) {
+    fn render_world(ui: &imgui::Ui, gui_state: &mut GuiState, engine_state: &EngineState) {
         if *gui_state
             .settings
             .get::<bool>(state::parameters::RENDER_GRID)

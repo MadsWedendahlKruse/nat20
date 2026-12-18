@@ -241,7 +241,7 @@ impl ActionBuilder {
         self.target(engine_state, TargetInstance::Point(point.into()))
     }
 
-    pub fn target_entity(&mut self, engine_state: &mut EngineState, entity: Entity) -> &mut Self {
+    pub fn target_entity(&mut self, engine_state: &EngineState, entity: Entity) -> &mut Self {
         let target =
             TargetInstance::entity(EntityIdentifier::from_world(&engine_state.world, entity));
         self.target(engine_state, target)

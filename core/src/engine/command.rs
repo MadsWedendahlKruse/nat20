@@ -1,14 +1,34 @@
+use std::{collections::HashSet, fmt::Debug};
+
 use crate::{
     components::{
+        actions::action::ActionConditionResolution,
         activity::{Activity, ActivityError},
-        id::ItemId,
+        ai::PlayerControlledTag,
+        d20::D20CheckDC,
+        damage::DamageRollResult,
+        id::{ItemId, Name},
         items::{equipment::slots::EquipmentSlot, inventory::InventoryItemIdentifier},
+        level::CharacterLevels,
+        resource::RechargeRule,
+        time::TimeStep,
     },
-    engine::engine_state::EngineState,
+    engine::{action_prompt::ActionData, encounter::EncounterId, engine_state::EngineState},
+    entities::{
+        common::{EntityTemplate, SpawnError, SpawnTemplate},
+        creature::CharacterTemplate,
+    },
+    persistence::{
+        self,
+        engine::{EngineLoadBlocker, SaveFileSource},
+        registry::LoadPolicy,
+    },
     systems::{
         self,
         combat::EndTurnError,
+        geometry::Pose,
         inventory::{InventoryEquipError, InventoryUnequipError, ItemLocation, TakeItemError},
+        time::RestKind,
     },
 };
 use hecs::Entity;
@@ -28,6 +48,8 @@ use rerecast::Config;
 pub enum Command {
     Action(ActionCommand),
     Inventory(InventoryCommand),
+    Character(CharacterCommand),
+    Host(HostCommand),
     Debug(DebugCommand),
 }
 
@@ -42,6 +64,13 @@ impl Command {
             Command::Inventory(inventory_command) => inventory_command
                 .apply(engine_state)
                 .map_err(CommandError::Inventory),
+            Command::Character(character_command) => {
+                character_command.apply(engine_state);
+                Ok(())
+            }
+            Command::Host(host_command) => {
+                host_command.apply(engine_state).map_err(CommandError::Host)
+            }
             Command::Debug(debug_command) => debug_command
                 .apply(engine_state)
                 .map_err(CommandError::Debug),
@@ -53,6 +82,7 @@ impl Command {
 pub enum CommandError {
     Action(ActionCommandError),
     Inventory(InventoryCommandError),
+    Host(HostCommandError),
     Debug(DebugCommandError),
 }
 
@@ -175,13 +205,117 @@ pub enum InventoryCommandError {
     DropError(TakeItemError),
 }
 
+/// Commands for creating characters and building them up
+#[derive(Debug)]
+pub enum CharacterCommand {
+    /// The decisions are drafted on the client and replayed here, level by level
+    // TODO: `apply_level_up_decision` panics on a decision it can't apply, which a
+    // command from a remote client must not be able to cause
+    Create { template: CharacterTemplate },
+}
+
+impl CharacterCommand {
+    pub fn apply(self, engine_state: &mut EngineState) {
+        match self {
+            CharacterCommand::Create { template } => {
+                let Ok(_) = template.spawn(engine_state, None);
+            }
+        }
+    }
+}
+
+/// Commands restricted to the host of the game
+#[derive(Debug)]
+pub enum HostCommand {
+    // Saving does not require a mutable reference to the engine state, so we don't
+    // need a command for it. This also means that any of the clients can trigger a
+    // save on their machine. Not sure if there's some scenario where this could be
+    // problematic?
+    Load {
+        source: SaveFileSource,
+        policy: LoadPolicy,
+    },
+}
+
+impl HostCommand {
+    pub fn apply(self, engine_state: &mut EngineState) -> Result<(), HostCommandError> {
+        match self {
+            HostCommand::Load { source, policy } => {
+                let loaded = persistence::engine::load_engine_state(source, policy)
+                    .map_err(HostCommandError::LoadError)?;
+                *engine_state = loaded;
+                Ok(())
+            }
+        }
+    }
+}
+
+#[derive(Debug)]
+pub enum HostCommandError {
+    LoadError(EngineLoadBlocker),
+}
+
 /// Commands used for debugging purposes within the engine. These should not be
 /// used in normal gameplay scenarios.
 #[derive(Debug)]
 pub enum DebugCommand {
+    Despawn {
+        entity: Entity,
+    },
+    Spawn {
+        template: SpawnTemplate,
+    },
+    Damage {
+        entity: Entity,
+        damage: DamageRollResult,
+        action: Option<ActionData>,
+        resolution: Option<ActionConditionResolution>,
+    },
+    Heal {
+        entity: Entity,
+        amount: u32,
+    },
+    RechargeResources {
+        entity: Entity,
+        rule: RechargeRule,
+    },
+    D20Check {
+        entity: Entity,
+        dc: D20CheckDC,
+    },
     GiveItem {
         entity: Entity,
         item: ItemId,
+    },
+    TimeStep {
+        entity: Entity,
+        time_step: TimeStep,
+    },
+    /// TODO: This should be a legitimate command in the future
+    Rest {
+        entities: Vec<Entity>,
+        rest_kind: RestKind,
+    },
+    TogglePlayerControl {
+        entity: Entity,
+        player_controlled: bool,
+    },
+    SetPosition {
+        entity: Entity,
+        pose: Pose,
+    },
+    AddExperience {
+        entity: Entity,
+        amount: u32,
+    },
+
+    // TODO: Encounters should start and end automatically when entering/leaving combat
+    StartEncounter {
+        entities: HashSet<Entity>,
+        id: EncounterId,
+    },
+    EndEncounter {
+        id: EncounterId,
     },
 
     // Low-level engine debugging
@@ -200,8 +334,117 @@ pub enum DebugCommand {
 impl DebugCommand {
     pub fn apply(self, engine_state: &mut EngineState) -> Result<(), DebugCommandError> {
         match self {
+            DebugCommand::Despawn { entity } => {
+                engine_state.world.despawn(entity).ok();
+                Ok(())
+            }
+
+            DebugCommand::Spawn { template } => {
+                let entity = template
+                    .spawn(engine_state, None)
+                    .map_err(DebugCommandError::SpawnFailed)?;
+
+                // Several copies of one creature are much easier to tell apart in
+                // the log when their names differ
+                if let Ok(mut name) = engine_state.world.get::<&mut Name>(entity) {
+                    *name = Name::new(format!("{} ({:?})", name.as_str(), entity));
+                }
+                Ok(())
+            }
+
+            DebugCommand::Damage {
+                entity,
+                mut damage,
+                action,
+                resolution,
+            } => {
+                systems::health::damage(
+                    engine_state,
+                    entity,
+                    &mut damage,
+                    action.as_ref(),
+                    resolution.as_ref(),
+                );
+                Ok(())
+            }
+
+            DebugCommand::Heal { entity, amount } => {
+                systems::health::heal(&mut engine_state.world, entity, amount);
+                Ok(())
+            }
+
+            DebugCommand::RechargeResources { entity, rule } => {
+                systems::resources::recharge(&mut engine_state.world, entity, &rule);
+                Ok(())
+            }
+
+            DebugCommand::D20Check { entity, dc } => {
+                let event = systems::d20::check(engine_state, entity, &dc);
+                engine_state.process_event(event);
+                Ok(())
+            }
+
             DebugCommand::GiveItem { entity, item } => {
                 systems::inventory::add_item(&mut engine_state.world, entity, item);
+                Ok(())
+            }
+
+            DebugCommand::TimeStep { entity, time_step } => {
+                systems::time::advance_time(engine_state, entity, time_step);
+                Ok(())
+            }
+
+            DebugCommand::Rest {
+                entities,
+                rest_kind,
+            } => {
+                systems::time::start_rest(engine_state, entities.clone(), &rest_kind).unwrap();
+                // For debugging, immediately finish the rest
+                systems::time::finish_rest(engine_state, entities).unwrap();
+                Ok(())
+            }
+
+            DebugCommand::TogglePlayerControl {
+                entity,
+                player_controlled,
+            } => {
+                if player_controlled {
+                    engine_state
+                        .world
+                        .insert_one(entity, PlayerControlledTag)
+                        .ok();
+                } else {
+                    engine_state
+                        .world
+                        .remove_one::<PlayerControlledTag>(entity)
+                        .ok();
+                }
+                Ok(())
+            }
+
+            DebugCommand::SetPosition { entity, pose } => {
+                engine_state.world.insert_one(entity, pose).ok();
+                Ok(())
+            }
+
+            DebugCommand::AddExperience { entity, amount } => {
+                if let Ok(character_levels) = engine_state
+                    .world
+                    .query_one_mut::<&mut CharacterLevels>(entity)
+                {
+                    character_levels.add_experience(amount);
+                }
+
+                Ok(())
+            }
+
+            DebugCommand::StartEncounter { entities, id } => {
+                systems::combat::start_encounter_with_id(engine_state, entities, id);
+                Ok(())
+            }
+
+            DebugCommand::EndEncounter { id } => {
+                systems::combat::end_encounter(engine_state, &id);
                 Ok(())
             }
 
@@ -229,4 +472,6 @@ impl DebugCommand {
 }
 
 #[derive(Debug)]
-pub enum DebugCommandError {}
+pub enum DebugCommandError {
+    SpawnFailed(SpawnError),
+}

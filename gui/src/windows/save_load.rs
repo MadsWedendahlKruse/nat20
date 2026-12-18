@@ -1,5 +1,8 @@
 use nat20_core::{
-    engine::engine_state::EngineState,
+    engine::{
+        command::{Command, HostCommand},
+        engine_state::EngineState,
+    },
     persistence::{
         self,
         engine::{EngineLoadBlocker, SaveFileSource},
@@ -34,19 +37,21 @@ impl SaveLoadWindow {
         }
     }
 
-    fn load(&mut self, source: SaveFileSource, policy: LoadPolicy, engine_state: &mut EngineState) {
-        match persistence::engine::load_engine_state(source, policy) {
-            Ok(new_engine_state) => {
-                *engine_state = new_engine_state;
-                self.state = SaveLoadState::SaveLoad;
-            }
-            Err(blocker) => self.state = SaveLoadState::LoadFailed { blocker },
-        }
+    fn load(&mut self, source: SaveFileSource, policy: LoadPolicy, commands: &mut Vec<Command>) {
+        commands.push(Command::Host(HostCommand::Load { source, policy }));
+    }
+
+    pub fn set_state(&mut self, state: SaveLoadState) {
+        self.state = state;
     }
 }
 
-impl ImguiRenderableMutWithContext<&mut EngineState> for SaveLoadWindow {
-    fn render_mut_with_context(&mut self, ui: &imgui::Ui, engine_state: &mut EngineState) {
+impl ImguiRenderableMutWithContext<(&EngineState, &mut Vec<Command>)> for SaveLoadWindow {
+    fn render_mut_with_context(
+        &mut self,
+        ui: &imgui::Ui,
+        (engine_state, commands): (&EngineState, &mut Vec<Command>),
+    ) {
         ui.separator_with_text("Save & Load");
 
         let width_token = ui.push_item_width(150.0);
@@ -99,11 +104,7 @@ impl ImguiRenderableMutWithContext<&mut EngineState> for SaveLoadWindow {
                 ui.same_line();
 
                 if ui.button_with_size("Load", BUTTON_SIZE) {
-                    self.load(
-                        self.save_path.as_str().into(),
-                        self.load_policy,
-                        engine_state,
-                    );
+                    self.load(self.save_path.as_str().into(), self.load_policy, commands);
                 }
             }
 
@@ -123,7 +124,7 @@ impl ImguiRenderableMutWithContext<&mut EngineState> for SaveLoadWindow {
                                         self.load(
                                             SaveFileSource::Struct(save_file),
                                             LoadPolicy::DropDroppable,
-                                            engine_state,
+                                            commands,
                                         );
                                     }
                                 }

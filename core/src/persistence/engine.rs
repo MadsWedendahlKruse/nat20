@@ -239,6 +239,18 @@ impl From<SaveFile> for SaveFileSource {
     }
 }
 
+impl std::fmt::Debug for SaveFileSource {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            SaveFileSource::Path(path) => f.debug_struct("Path").field("path", path).finish(),
+            SaveFileSource::Struct(_) => write!(f, "Struct(...)"),
+            SaveFileSource::String(string) => {
+                f.debug_struct("String").field("string", string).finish()
+            }
+        }
+    }
+}
+
 #[derive(Debug)]
 pub enum EngineLoadBlocker {
     Registry(RegistryLoadBlocker),

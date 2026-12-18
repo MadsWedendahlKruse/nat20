@@ -176,7 +176,7 @@ impl RenderableMutWithContext<(&EngineState, &mut Vec<Command>)> for ActionBarWi
 }
 
 impl ActionBarWindow {
-    pub fn new(engine_state: &mut EngineState, entity: Entity) -> Self {
+    pub fn new(engine_state: &EngineState, entity: Entity) -> Self {
         Self {
             builder: ActionBuilder::all(engine_state, entity),
             movement_preview: MovementPreview::new(entity),

@@ -4,10 +4,10 @@ use hecs::Entity;
 use nat20_core::{
     components::id::Name,
     engine::{
+        command::{Command, DebugCommand},
         encounter::{Encounter, EncounterId},
         engine_state::EngineState,
     },
-    systems,
 };
 
 use crate::{
@@ -35,13 +35,17 @@ impl EncounterWindow {
     }
 }
 
-impl ImguiRenderableMutWithContext<(&mut EngineState, &mut Option<EncounterId>)>
+impl ImguiRenderableMutWithContext<(&EngineState, &mut Vec<Command>, &mut Option<EncounterId>)>
     for EncounterWindow
 {
     fn render_mut_with_context(
         &mut self,
         ui: &imgui::Ui,
-        (engine_state, encounter_id): (&mut EngineState, &mut Option<EncounterId>),
+        (engine_state, commands, encounter_id): (
+            &EngineState,
+            &mut Vec<Command>,
+            &mut Option<EncounterId>,
+        ),
     ) {
         ui.separator_with_text("Encounter creation");
         ui.text("Select participants:");
@@ -74,11 +78,11 @@ impl ImguiRenderableMutWithContext<(&mut EngineState, &mut Option<EncounterId>)>
             self.participants.len() < 2,
             "You must have at least two participants to start an encounter.",
         ) {
-            systems::combat::start_encounter_with_id(
-                engine_state,
-                self.participants.clone(),
-                self.id,
-            );
+            commands.push(Command::Debug(DebugCommand::StartEncounter {
+                entities: self.participants.clone(),
+                id: self.id,
+            }));
+
             ui.close_current_popup();
             encounter_id.replace(self.id);
         }

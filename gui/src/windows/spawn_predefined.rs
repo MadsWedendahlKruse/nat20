@@ -1,30 +1,31 @@
-use core::f32;
-
-use hecs::{Entity, World};
+use hecs::Entity;
 use imgui::MouseButton;
 use nat20_core::{
     components::id::{MonsterId, Name},
     engine::{
+        command::{Command, DebugCommand},
         engine_state::EngineState,
-        geometry::{WorldGeometry, WorldGeometrySource},
     },
     entities::{
-        common::EntityTemplate,
+        common::{EntityTemplate, SpawnTemplate},
         creature::{CharacterTemplate, MonsterTemplate},
     },
     registry::registry::MonstersRegistry,
-    systems::{self, time::RestKind},
+    systems::{self, geometry::Pose, time::RestKind},
     test_utils::fixtures::{self},
 };
-use parry3d::na::Point3;
 use tracing::info;
 
 use crate::{
     render::{
-        common::utils::RenderableMutWithContext,
+        common::{
+            colors::Color,
+            utils::{RenderableMutWithContext, RenderableWithContext},
+        },
         ui::{entities::CreatureRenderMode, utils::ImguiRenderableWithContext},
+        world::mesh::MeshRenderMode,
     },
-    state::gui_state::GuiState,
+    state::{gui_state::GuiState, scratch::scratch_engine_state},
     windows::anchor::{AUTO_RESIZE, TOP_LEFT},
 };
 
@@ -71,6 +72,19 @@ impl Spawner {
     fn spawn_preview(&mut self, engine_state: &mut EngineState, id: Option<Entity>) {
         self.preview = Some(self.spawn(engine_state, id));
     }
+
+    fn spawn_template(&self, pose: Pose) -> SpawnTemplate {
+        match &self.kind {
+            SpawnerKind::Character { template, .. } => SpawnTemplate::Character {
+                template: template.clone(),
+                pose,
+            },
+            SpawnerKind::Monster { template } => SpawnTemplate::Monster {
+                template: template.clone(),
+                pose,
+            },
+        }
+    }
 }
 
 enum SpawnerKind {
@@ -87,22 +101,16 @@ pub struct SpawnPredefinedWindow {
     /// Dummy World used to store the predefined entities. Once an entity has been
     /// selected from this window, it will be spawned into the actual game world.
     engine_state: EngineState,
-    /// Index into `spawners`
+    /// Index into `spawners`. While set, its preview follows the cursor as a ghost,
+    /// and every left click spawns a copy there
     spawner_to_spawn: Option<usize>,
-    current_entity: Option<Entity>,
     spawning_completed: bool,
     spawners: Vec<Spawner>,
 }
 
 impl SpawnPredefinedWindow {
     pub fn new() -> Self {
-        // TODO: Seems pretty scuffed to construct an entire new EngineState here?
-        let mut engine_state = EngineState::new(
-            WorldGeometry::try_from(WorldGeometrySource::Cached {
-                identifier: "test_terrain".to_string(),
-            })
-            .unwrap(),
-        );
+        let mut engine_state = scratch_engine_state();
 
         let mut spawners = vec![
             Spawner::character(fixtures::creatures::heroes::barbarian(17), 17),
@@ -123,7 +131,6 @@ impl SpawnPredefinedWindow {
         Self {
             engine_state,
             spawner_to_spawn: None,
-            current_entity: None,
             spawning_completed: false,
             spawners,
         }
@@ -132,14 +139,76 @@ impl SpawnPredefinedWindow {
     pub fn is_spawning_completed(&self) -> bool {
         self.spawning_completed
     }
+
+    fn render_placement(
+        &mut self,
+        ui: &imgui::Ui,
+        gui_state: &mut GuiState,
+        engine_state: &EngineState,
+        commands: &mut Vec<Command>,
+        index: usize,
+    ) {
+        let spawner = &self.spawners[index];
+        let Some(preview) = spawner.preview else {
+            return;
+        };
+
+        ui.tooltip(|| {
+            ui.text("LEFT-CLICK: Spawn here");
+            ui.text("RIGHT-CLICK: Cancel");
+        });
+
+        if ui.is_mouse_clicked(MouseButton::Right) {
+            gui_state.cursor_ray_result.take();
+            self.spawner_to_spawn = None;
+            return;
+        }
+
+        let Some(raycast) = gui_state.cursor_ray_result.take() else {
+            return;
+        };
+        let Some(position) = raycast.world_hit().and_then(|hit| {
+            systems::geometry::navmesh_nearest_point(&engine_state.geometry, hit.poi)
+        }) else {
+            return;
+        };
+
+        systems::geometry::teleport_to_ground(
+            &mut self.engine_state.world,
+            &engine_state.geometry,
+            preview,
+            &position,
+        );
+
+        if let Some(shape) = systems::geometry::get_shape(&self.engine_state.world, preview) {
+            shape.render_with_context(
+                ui,
+                gui_state,
+                (
+                    Color::White.into(),
+                    &MeshRenderMode::WireFrameOnly {
+                        color: Color::White.into(),
+                        width: 2.0,
+                    },
+                ),
+            );
+        }
+
+        if ui.is_mouse_clicked(MouseButton::Left) {
+            let pose = *systems::helpers::get_component::<Pose>(&self.engine_state.world, preview);
+            commands.push(Command::Debug(DebugCommand::Spawn {
+                template: spawner.spawn_template(pose),
+            }));
+        }
+    }
 }
 
-impl RenderableMutWithContext<&mut EngineState> for SpawnPredefinedWindow {
+impl RenderableMutWithContext<(&EngineState, &mut Vec<Command>)> for SpawnPredefinedWindow {
     fn render_mut_with_context(
         &mut self,
         ui: &imgui::Ui,
         gui_state: &mut GuiState,
-        engine_state: &mut EngineState,
+        (engine_state, commands): (&EngineState, &mut Vec<Command>),
     ) {
         let mut opened = !self.spawning_completed;
 
@@ -171,10 +240,6 @@ impl RenderableMutWithContext<&mut EngineState> for SpawnPredefinedWindow {
                     {
                         if ui.button(format!("Spawn##{:?}", entity)) {
                             self.spawner_to_spawn = Some(index);
-                            if let Some(entity) = self.current_entity {
-                                engine_state.despawn(entity).unwrap();
-                                self.current_entity = None;
-                            }
                         }
 
                         ui.separator();
@@ -212,58 +277,6 @@ impl RenderableMutWithContext<&mut EngineState> for SpawnPredefinedWindow {
                     }
                 }
 
-                if let Some(index) = self.spawner_to_spawn {
-                    if self.current_entity.is_none() {
-                        let spawned_entity = self.spawners[index].spawn(engine_state, None);
-
-                        // Spawn it somewhere we can't see it, we'll move it later
-                        systems::geometry::teleport_to(
-                            &mut engine_state.world,
-                            spawned_entity,
-                            &Point3::new(f32::MAX, f32::MAX, f32::MAX),
-                        );
-
-                        // Ensure the spawned entity has a unique name in the main world
-                        // (much easier to debug this way)
-                        set_unique_name(&mut engine_state.world, spawned_entity);
-
-                        self.current_entity = Some(spawned_entity);
-                    }
-
-                    if let Some(entity) = self.current_entity {
-                        ui.tooltip(|| {
-                            ui.text("LEFT-CLICK: Spawn here");
-                            ui.text("RIGHT-CLICK: Cancel");
-                        });
-
-                        if ui.is_mouse_clicked(MouseButton::Right) {
-                            gui_state.cursor_ray_result.take();
-                            engine_state.despawn(entity).unwrap();
-                            self.current_entity = None;
-                            self.spawner_to_spawn = None;
-                        }
-
-                        if let Some(raycast) = gui_state.cursor_ray_result.take()
-                            && let Some(raycast_world) = raycast.world_hit()
-                            && let Some(navmesh_point) = systems::geometry::navmesh_nearest_point(
-                                &engine_state.geometry,
-                                raycast_world.poi,
-                            )
-                        {
-                            systems::geometry::teleport_to_ground(
-                                &mut engine_state.world,
-                                &engine_state.geometry,
-                                entity,
-                                &navmesh_point,
-                            );
-
-                            if ui.is_mouse_clicked(MouseButton::Left) {
-                                self.current_entity = None;
-                            }
-                        }
-                    }
-                }
-
                 ui.separator();
                 if ui.button_with_size("Done", [100.0, 30.0]) {
                     self.spawning_completed = true;
@@ -271,20 +284,12 @@ impl RenderableMutWithContext<&mut EngineState> for SpawnPredefinedWindow {
             },
         );
 
-        if self.spawning_completed {
-            if let Some(entity) = self.current_entity {
-                engine_state.despawn(entity).unwrap();
-                self.current_entity = None;
-                self.spawner_to_spawn = None;
-            }
-        } else {
-            self.spawning_completed = !opened;
-        }
-    }
-}
+        self.spawning_completed |= !opened;
 
-fn set_unique_name(world: &mut World, entity: Entity) {
-    if let Ok(mut name) = world.get::<&mut Name>(entity) {
-        *name = Name::new(format!("{} ({:?})", name.as_str(), entity));
+        if !self.spawning_completed
+            && let Some(index) = self.spawner_to_spawn
+        {
+            self.render_placement(ui, gui_state, engine_state, commands, index);
+        }
     }
 }

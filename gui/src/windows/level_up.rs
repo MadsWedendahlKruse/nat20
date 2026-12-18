@@ -1,3 +1,9 @@
+//! TODO: The state machine in here (`LevelUpDecisionProgress`, the draft and its
+//! revert-and-replay in `sync_pending_decisions`, the "class changed, drop
+//! everything after it" rule, the commit of finished levels) is game logic, not
+//! UI, and belongs in the core library, the way the action bar's target picking
+//! became `ActionBuilder`. The window should only render it and send commands.
+
 use std::{
     collections::{HashMap, HashSet},
     vec,
@@ -14,8 +20,14 @@ use nat20_core::{
         proficiency::Proficiency,
         skill::{Skill, SkillSet},
     },
-    engine::engine_state::EngineState,
-    entities::{self, creature::Character},
+    engine::{
+        command::{CharacterCommand, Command},
+        engine_state::EngineState,
+    },
+    entities::{
+        self,
+        creature::{Character, CharacterTemplate},
+    },
     persistence::world::snapshot,
     registry::registry::ClassesRegistry,
     systems::{
@@ -36,6 +48,7 @@ use crate::{
             render_window_at_cursor,
         },
     },
+    state::scratch::scratch_engine_state,
     table_with_columns,
 };
 
@@ -305,26 +318,42 @@ impl LevelUpPromptWithProgress {
     }
 }
 
+/// Drafts a new character in its own `EngineState`, and only sends it to the real
+/// one as a `CharacterCommand::Create` once character creation is finished.
 pub struct LevelUpWindow {
-    character: Option<Entity>,
-    /// The initial state of the character when the level-up session was first created.
+    /// Private to this window, so the draft never touches the real world
+    engine_state: EngineState,
+    character: Entity,
+    /// The state of the character when the current level-up session was created.
     /// Whenever the user changes a decision, this is used to reset the character
-    /// to the initial state, and then apply the new decisions.
-    initial_character: Option<BuiltEntityClone>,
+    /// to that state, and then apply the new decisions.
+    initial_character: BuiltEntityClone,
     level_up_session: Option<LevelUpSession>,
     pending_decisions: Vec<LevelUpPromptWithProgress>,
+    /// Decisions of the levels already taken with "Level Up", in order
+    committed_decisions: Vec<LevelUpDecision>,
+    committed_levels: u8,
     level_up_complete: bool,
 }
 
 impl LevelUpWindow {
-    pub fn new(world: &World, character: Option<Entity>) -> Self {
-        let initial_character = character.map(|entity| snapshot(world, entity));
+    pub fn new() -> Self {
+        let mut engine_state = scratch_engine_state();
+        let character = entities::common::spawn_bundle(
+            &mut engine_state,
+            Character::new(Name::new("Johnny Hero")),
+            None,
+        );
+        let initial_character = snapshot(&engine_state.world, character);
 
         Self {
+            engine_state,
             character,
             initial_character,
             level_up_session: None,
             pending_decisions: Vec::new(),
+            committed_decisions: Vec::new(),
+            committed_levels: 0,
             level_up_complete: false,
         }
     }
@@ -333,20 +362,39 @@ impl LevelUpWindow {
         self.level_up_complete
     }
 
-    fn sync_pending_decisions(&mut self, engine_state: &mut EngineState) {
+    /// Everything decided so far, as the template the real character is built from
+    fn character_template(&self) -> CharacterTemplate {
+        let session_decisions = self
+            .level_up_session
+            .as_ref()
+            .map(|session| session.decisions().clone())
+            .unwrap_or_default();
+
+        CharacterTemplate {
+            name: systems::helpers::get_component_clone::<Name>(
+                &self.engine_state.world,
+                self.character,
+            ),
+            levels: self.committed_levels + 1,
+            level_up_decisions: [self.committed_decisions.clone(), session_decisions].concat(),
+        }
+    }
+
+    fn sync_pending_decisions(&mut self) {
         // Preserve the name of the character
-        let entity_id = self.character.unwrap();
-        let name = systems::helpers::get_component_clone::<Name>(&engine_state.world, entity_id);
+        let entity_id = self.character;
+        let name =
+            systems::helpers::get_component_clone::<Name>(&self.engine_state.world, entity_id);
 
         // Drop the current character and spawn a new one with the same name
         // This is to re-apply any changes made during the level-up session
-        engine_state.world.despawn(entity_id).unwrap();
-        engine_state
+        self.engine_state.world.despawn(entity_id).unwrap();
+        self.engine_state
             .world
-            .spawn_at(entity_id, self.initial_character.as_ref().unwrap());
-        systems::helpers::set_component(&mut engine_state.world, entity_id, name);
+            .spawn_at(entity_id, &self.initial_character);
+        systems::helpers::set_component(&mut self.engine_state.world, entity_id, name);
 
-        self.level_up_session = Some(LevelUpSession::new(&engine_state.world, entity_id));
+        self.level_up_session = Some(LevelUpSession::new(&self.engine_state.world, entity_id));
 
         // TODO: Naming seems all over the place here (both variables and structs)
         // Check if any of the current decisions are still valid
@@ -365,7 +413,7 @@ impl LevelUpWindow {
                 .level_up_session
                 .as_mut()
                 .unwrap()
-                .advance(engine_state, &decision);
+                .advance(&mut self.engine_state, &decision);
             if result.is_ok() {
                 valid_decisions.push(prompt_progress.clone());
             }
@@ -392,36 +440,26 @@ impl LevelUpWindow {
             if !already_present {
                 self.pending_decisions.push(LevelUpPromptWithProgress::new(
                     prompt.clone(),
-                    &engine_state.world,
-                    self.character.unwrap(),
+                    &self.engine_state.world,
+                    self.character,
                 ));
             }
         }
     }
 }
 
-impl ImguiRenderableMutWithContext<&mut EngineState> for LevelUpWindow {
-    fn render_mut_with_context(&mut self, ui: &imgui::Ui, engine_state: &mut EngineState) {
+impl ImguiRenderableMutWithContext<&mut Vec<Command>> for LevelUpWindow {
+    fn render_mut_with_context(&mut self, ui: &imgui::Ui, commands: &mut Vec<Command>) {
         // TODO: Kind of hacky
         if self.level_up_complete {
             return;
         }
 
         render_window_at_cursor(ui, "Level Up", true, || {
-            if self.character.is_none() {
-                let character = entities::common::spawn_bundle(
-                    engine_state,
-                    Character::new(Name::new("Johnny Hero")),
-                    None,
-                );
-                self.character = Some(character);
-                self.initial_character = Some(snapshot(&engine_state.world, character));
-            }
-
             {
                 let name = systems::helpers::get_component_mut::<Name>(
-                    &mut engine_state.world,
-                    self.character.unwrap(),
+                    &mut self.engine_state.world,
+                    self.character,
                 );
                 ui.text("Name:");
                 ui.input_text("##", name.to_string_mut())
@@ -429,12 +467,12 @@ impl ImguiRenderableMutWithContext<&mut EngineState> for LevelUpWindow {
                     .build();
             }
 
-            render_species_if_present(ui, &engine_state.world, self.character.unwrap());
+            render_species_if_present(ui, &self.engine_state.world, self.character);
 
             {
                 let levels = systems::helpers::get_component::<CharacterLevels>(
-                    &engine_state.world,
-                    self.character.unwrap(),
+                    &self.engine_state.world,
+                    self.character,
                 );
                 levels.render(ui);
 
@@ -444,8 +482,8 @@ impl ImguiRenderableMutWithContext<&mut EngineState> for LevelUpWindow {
                     && let Some(class) = level_up_session.chosen_class()
                 {
                     systems::level_up::level_up_gains(
-                        &engine_state.world,
-                        self.character.unwrap(),
+                        &self.engine_state.world,
+                        self.character,
                         &class,
                         levels.class_level(&class).unwrap().level(),
                     )
@@ -515,7 +553,7 @@ impl ImguiRenderableMutWithContext<&mut EngineState> for LevelUpWindow {
             // Check if any new pending prompts were triggered
             // Or if there are no pending decisions to choose from
             if decision_updated.is_some() || self.pending_decisions.is_empty() {
-                self.sync_pending_decisions(engine_state);
+                self.sync_pending_decisions();
             }
 
             let buttons_disabled = !self.level_up_session.as_ref().unwrap().is_complete();
@@ -529,8 +567,12 @@ impl ImguiRenderableMutWithContext<&mut EngineState> for LevelUpWindow {
                 buttons_disabled,
                 tooltip,
             ) {
-                self.initial_character =
-                    Some(snapshot(&engine_state.world, self.character.unwrap()));
+                if let Some(session) = &self.level_up_session {
+                    self.committed_decisions
+                        .extend(session.decisions().iter().cloned());
+                }
+                self.committed_levels += 1;
+                self.initial_character = snapshot(&self.engine_state.world, self.character);
                 self.pending_decisions.clear();
             }
 
@@ -542,6 +584,9 @@ impl ImguiRenderableMutWithContext<&mut EngineState> for LevelUpWindow {
                 buttons_disabled,
                 tooltip,
             ) {
+                commands.push(Command::Character(CharacterCommand::Create {
+                    template: self.character_template(),
+                }));
                 // TODO: Close the window?
                 self.level_up_complete = true;
             }

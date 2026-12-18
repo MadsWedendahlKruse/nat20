@@ -1,7 +1,7 @@
 //! Characters and Monsters share a lot of functionality, so might as well put them
 //! together in the same file :^)
 
-use std::collections::HashMap;
+use std::{collections::HashMap, convert::Infallible};
 
 use hecs::{Bundle, Entity};
 use tracing::{debug, error, info, warn};
@@ -181,7 +181,7 @@ pub struct CharacterTemplate {
 }
 
 impl EntityTemplate for CharacterTemplate {
-    type TemplateError = ();
+    type TemplateError = Infallible;
 
     fn spawn(
         &self,

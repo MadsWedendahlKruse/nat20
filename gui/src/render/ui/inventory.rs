@@ -403,20 +403,6 @@ pub fn render_loadout_inventory(
     });
 }
 
-fn unequip(engine_state: &mut EngineState, entity: Entity, slot: &EquipmentSlot) {
-    match systems::inventory::unequip(engine_state, entity, slot) {
-        Ok(()) => info!("Unequipped item from slot: {:?}", slot),
-        Err(err) => error!("Failed to unequip item: {:?}", err),
-    }
-}
-
-fn drop_item(engine_state: &mut EngineState, entity: Entity, location: ItemLocation) {
-    match systems::inventory::drop_item(engine_state, entity, &location) {
-        Ok(dropped) => info!("Dropped {:?} from {:?}", dropped, location),
-        Err(err) => error!("Failed to drop item: {:?}", err),
-    }
-}
-
 impl ImguiRenderableWithContext<(&World, Entity)> for ItemInstance {
     fn render_with_context(&self, ui: &imgui::Ui, context: (&World, Entity)) {
         match self {
