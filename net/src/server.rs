@@ -1,4 +1,6 @@
 use std::{
+    collections::HashMap,
+    mem,
     ops::ControlFlow,
     sync::mpsc::TryRecvError,
     thread,
@@ -10,35 +12,45 @@ use nat20_core::{
         command::{Command, CommandError, CommandOutcome, HostCommand, Permission, PlayerId},
         engine_state::EngineState,
     },
+    registry::registry::REGISTRIES,
     systems,
 };
-use tracing::info;
+use tracing::{info, warn};
+use uuid::Uuid;
 
-use crate::protocol::{ClientMessage, CommandId, ServerConnection, ServerMessage};
+use crate::protocol::{
+    ClientMessage, CommandId, PROTOCOL_VERSION, RejoinToken, ServerConnection, ServerMessage,
+};
 
 const TICK_RATE: u32 = 60; // ticks per second
 const TICK_DURATION: Duration = Duration::from_nanos(1_000_000_000 / TICK_RATE as u64);
 
-/// The first player to join, i.e. the one whose machine the server is running on
+/// The player whose machine the server is running on
 const HOST: PlayerId = PlayerId(0);
 
 pub struct Server {
     engine_state: EngineState,
+    /// Connected, but we don't know who they are until they say `Hello`
+    newcomers: Vec<Newcomer>,
     players: Vec<Player>,
+    /// Everyone who may come back, so including those who are still here. Not the
+    /// host, since the server doesn't outlive their connection.
+    rejoin_tokens: HashMap<RejoinToken, PlayerId>,
     next_player_id: PlayerId,
 }
 
 impl Server {
     pub fn new(engine_state: EngineState, host: ServerConnection) -> Self {
-        let mut server = Self {
+        Self {
             engine_state,
+            newcomers: vec![Newcomer {
+                client: host,
+                is_host: true,
+            }],
             players: Vec::new(),
-            next_player_id: HOST,
-        };
-
-        server.join(host);
-
-        server
+            rejoin_tokens: HashMap::new(),
+            next_player_id: HOST.next(),
+        }
     }
 
     /// Runs until the host leaves
@@ -53,16 +65,18 @@ impl Server {
     }
 
     fn tick(&mut self) -> ControlFlow<()> {
+        self.greet_newcomers();
+
+        if !self.has_host() {
+            info!("The host never joined, stopping the server");
+            return ControlFlow::Break(());
+        }
+
         let (messages, left) = self.receive();
 
         for (player, message) in messages {
             match message {
-                ClientMessage::Hello {
-                    protocol_version,
-                    content_hash,
-                    name,
-                    rejoin_token,
-                } => todo!(),
+                ClientMessage::Hello { .. } => warn!("{player:?} said hello again, ignoring it"),
 
                 ClientMessage::Command { id, command } => self.handle_command(player, id, command),
             }
@@ -104,14 +118,89 @@ impl Server {
         (messages, left)
     }
 
+    /// They only become a player once they've said `Hello`
     pub fn join(&mut self, client: ServerConnection) {
-        let player = Player {
+        self.newcomers.push(Newcomer {
             client,
-            id: self.next_player_id,
+            is_host: false,
+        });
+    }
+
+    fn has_host(&self) -> bool {
+        self.newcomers.iter().any(|newcomer| newcomer.is_host)
+            || self.players.iter().any(|player| player.id == HOST)
+    }
+
+    /// Only reads the `Hello`: anything sent after it is for `receive`, once they're
+    /// a player
+    fn greet_newcomers(&mut self) {
+        for newcomer in mem::take(&mut self.newcomers) {
+            match newcomer.client.try_recv() {
+                Ok(ClientMessage::Hello {
+                    protocol_version,
+                    content_hash,
+                    name,
+                    rejoin_token,
+                }) => match check_compatibility(protocol_version, content_hash) {
+                    Ok(()) => self.welcome(newcomer, name, rejoin_token),
+                    Err(reason) => newcomer.refuse(reason),
+                },
+
+                Ok(ClientMessage::Command { .. }) => {
+                    newcomer.refuse("Expected a Hello first".to_string())
+                }
+
+                Err(TryRecvError::Empty) => self.newcomers.push(newcomer),
+
+                Err(TryRecvError::Disconnected) => {}
+            }
+        }
+    }
+
+    fn welcome(&mut self, newcomer: Newcomer, name: String, rejoin_token: Option<RejoinToken>) {
+        let (id, rejoin_token) = if newcomer.is_host {
+            (HOST, RejoinToken(Uuid::new_v4()))
+        } else {
+            self.identify(rejoin_token)
         };
 
-        self.next_player_id = self.next_player_id.next();
+        // We may not have noticed yet that their old connection is gone
+        if self.players.iter().any(|player| player.id == id) {
+            self.leave(id);
+        }
+
+        info!("{id:?} ({name}) joined");
+        let player = Player {
+            client: newcomer.client,
+            id,
+            name,
+        };
+        player.send(ServerMessage::Welcome {
+            player: id,
+            rejoin_token,
+        });
+        for other in &self.players {
+            other.send(player.joined_message());
+            player.send(other.joined_message());
+        }
         self.players.push(player);
+    }
+
+    /// Tokens are only valid for as long as the server runs. Someone with an unknown
+    /// one joins as a new player, which they can tell from the `Welcome`.
+    fn identify(&mut self, rejoin_token: Option<RejoinToken>) -> (PlayerId, RejoinToken) {
+        if let Some(token) = rejoin_token
+            && let Some(id) = self.rejoin_tokens.get(&token)
+        {
+            return (*id, token);
+        }
+
+        let id = self.next_player_id;
+        self.next_player_id = id.next();
+
+        let token = RejoinToken(Uuid::new_v4());
+        self.rejoin_tokens.insert(token, id);
+        (id, token)
     }
 
     /// Their creatures still belong to them, in case they come back
@@ -120,8 +209,7 @@ impl Server {
         info!("{id:?} left");
         self.players.retain(|player| player.id != id);
         for player in &self.players {
-            // Only fails if they left as well, which the next `receive` picks up
-            let _ = player.client.send(ServerMessage::PlayerLeft { player: id });
+            player.send(ServerMessage::PlayerLeft { player: id });
         }
     }
 
@@ -171,15 +259,55 @@ impl Server {
 
     fn send(&self, id: PlayerId, message: ServerMessage) {
         if let Some(player) = self.players.iter().find(|player| player.id == id) {
-            // Only fails if the player left, which the next `receive` picks up
-            let _ = player.client.send(message);
+            player.send(message);
         }
+    }
+}
+
+/// The content has to match since clients run scripts for their previews
+fn check_compatibility(protocol_version: u32, content_hash: u64) -> Result<(), String> {
+    if protocol_version != PROTOCOL_VERSION {
+        return Err(format!(
+            "The server uses protocol version {PROTOCOL_VERSION}, but yours is {protocol_version}"
+        ));
+    }
+    if content_hash != REGISTRIES.content_hash {
+        return Err("Your game content is different from the server's".to_string());
+    }
+    Ok(())
+}
+
+struct Newcomer {
+    client: ServerConnection,
+    is_host: bool,
+}
+
+impl Newcomer {
+    /// Dropping the connection afterwards still delivers the reason
+    fn refuse(self, reason: String) {
+        info!("Refused a connection: {reason}");
+        let _ = self.client.send(ServerMessage::Refused { reason });
     }
 }
 
 struct Player {
     client: ServerConnection,
     id: PlayerId,
+    name: String,
+}
+
+impl Player {
+    fn send(&self, message: ServerMessage) {
+        // Only fails if the player left, which the next `receive` picks up
+        let _ = self.client.send(message);
+    }
+
+    fn joined_message(&self) -> ServerMessage {
+        ServerMessage::PlayerJoined {
+            player: self.id,
+            name: self.name.clone(),
+        }
+    }
 }
 
 #[cfg(test)]
@@ -199,19 +327,57 @@ mod tests {
 
     const GUEST: PlayerId = PlayerId(1);
 
-    /// A server that the host and one guest have joined, in that order
+    /// A server that the host and one guest have joined
     fn server_with_guest(
         engine_state: EngineState,
     ) -> (Server, ClientConnection, ClientConnection) {
         let (host, host_end) = Connection::in_memory_pair();
-        let (guest, guest_end) = Connection::in_memory_pair();
         let mut server = Server::new(engine_state, host_end);
-        server.join(guest_end);
+        host.send(ClientMessage::hello("Host", None)).unwrap();
+        let guest = connect(&mut server, ClientMessage::hello("Guest", None));
+        assert_eq!(welcome(&host).0, HOST);
+        assert_eq!(welcome(&guest).0, GUEST);
+        received(&host);
+        received(&guest);
         (server, host, guest)
     }
 
+    fn connect(server: &mut Server, first_message: ClientMessage) -> ClientConnection {
+        let (client, client_end) = Connection::in_memory_pair();
+        client.send(first_message).unwrap();
+        server.join(client_end);
+        assert!(server.tick().is_continue());
+        client
+    }
+
+    fn received(client: &ClientConnection) -> Vec<ServerMessage> {
+        iter::from_fn(|| client.try_recv().ok()).collect()
+    }
+
+    /// The `Welcome` has to be the first message
+    fn welcome(client: &ClientConnection) -> (PlayerId, RejoinToken) {
+        match client.try_recv() {
+            Ok(ServerMessage::Welcome {
+                player,
+                rejoin_token,
+            }) => (player, rejoin_token),
+            other => panic!("Expected a Welcome, got {other:?}"),
+        }
+    }
+
+    fn joined(client: &ClientConnection) -> Vec<(PlayerId, String)> {
+        received(client)
+            .into_iter()
+            .filter_map(|message| match message {
+                ServerMessage::PlayerJoined { player, name } => Some((player, name)),
+                _ => None,
+            })
+            .collect()
+    }
+
     fn rejected_commands(client: &ClientConnection) -> Vec<CommandId> {
-        iter::from_fn(|| client.try_recv().ok())
+        received(client)
+            .into_iter()
             .filter_map(|message| match message {
                 ServerMessage::CommandRejected { id, .. } => Some(id),
                 _ => None,
@@ -371,9 +537,8 @@ mod tests {
         drop(guest);
         assert!(server.tick().is_continue());
 
-        let (_newcomer, newcomer_end) = Connection::in_memory_pair();
-        server.join(newcomer_end);
-        assert_eq!(server.players.last().unwrap().id, PlayerId(2));
+        let newcomer = connect(&mut server, ClientMessage::hello("Newcomer", None));
+        assert_eq!(welcome(&newcomer).0, PlayerId(2));
     }
 
     #[test]
@@ -383,5 +548,139 @@ mod tests {
         server.run();
         drop(server);
         assert!(matches!(guest.try_recv(), Err(TryRecvError::Disconnected)));
+    }
+
+    #[test]
+    fn everyone_learns_who_is_playing() {
+        let (mut server, host, guest) = server_with_guest(Scenario::new().engine_state);
+        let newcomer = connect(&mut server, ClientMessage::hello("Newcomer", None));
+
+        let id = welcome(&newcomer).0;
+        for client in [&host, &guest] {
+            assert_eq!(joined(client), vec![(id, "Newcomer".to_string())]);
+        }
+        assert_eq!(
+            joined(&newcomer),
+            vec![(HOST, "Host".to_string()), (GUEST, "Guest".to_string())]
+        );
+    }
+
+    /// A guest can be faster than the host, but that doesn't make them the host
+    #[test]
+    fn host_is_the_host_even_if_a_guest_says_hello_first() {
+        let (host, host_end) = Connection::in_memory_pair();
+        let mut server = Server::new(Scenario::new().engine_state, host_end);
+        let guest = connect(&mut server, ClientMessage::hello("Guest", None));
+        assert_eq!(welcome(&guest).0, GUEST);
+
+        host.send(ClientMessage::hello("Host", None)).unwrap();
+        assert!(server.tick().is_continue());
+        assert_eq!(welcome(&host).0, HOST);
+    }
+
+    #[test]
+    fn incompatible_clients_are_refused() {
+        let (mut server, host, _guest) = server_with_guest(Scenario::new().engine_state);
+        let hello = |protocol_version, content_hash| ClientMessage::Hello {
+            protocol_version,
+            content_hash,
+            name: "Newcomer".to_string(),
+            rejoin_token: None,
+        };
+        let first_messages = [
+            hello(PROTOCOL_VERSION + 1, REGISTRIES.content_hash),
+            hello(PROTOCOL_VERSION, REGISTRIES.content_hash.wrapping_add(1)),
+            ClientMessage::Command {
+                id: CommandId(1),
+                command: Command::Debug(DebugCommand::Update { delta_time: 0.0 }),
+            },
+        ];
+        for first_message in first_messages {
+            let client = connect(&mut server, first_message);
+            assert!(matches!(
+                client.try_recv(),
+                Ok(ServerMessage::Refused { .. })
+            ));
+            assert!(matches!(client.try_recv(), Err(TryRecvError::Disconnected)));
+        }
+        assert_eq!(server.players.len(), 2);
+        assert!(received(&host).is_empty());
+    }
+
+    #[test]
+    fn commands_right_after_hello_are_handled() {
+        let (mut server, _host, _guest) = server_with_guest(Scenario::new().engine_state);
+        let (client, client_end) = Connection::in_memory_pair();
+        client.send(ClientMessage::hello("Eager", None)).unwrap();
+        // Not allowed for guests, so there's an answer to look for
+        client
+            .send(ClientMessage::Command {
+                id: CommandId(1),
+                command: Command::Debug(DebugCommand::Update { delta_time: 0.0 }),
+            })
+            .unwrap();
+        server.join(client_end);
+        assert!(server.tick().is_continue());
+
+        welcome(&client);
+        assert_eq!(rejected_commands(&client), vec![CommandId(1)]);
+    }
+
+    #[test]
+    fn rejoining_gives_back_the_same_player() {
+        let (mut server, _host, _guest) = server_with_guest(Scenario::new().engine_state);
+        let client = connect(&mut server, ClientMessage::hello("Player", None));
+        let (id, token) = welcome(&client);
+        drop(client);
+        assert!(server.tick().is_continue());
+
+        let client = connect(&mut server, ClientMessage::hello("Player", Some(token)));
+        assert_eq!(welcome(&client), (id, token));
+    }
+
+    #[test]
+    fn rejoining_replaces_a_connection_that_is_still_open() {
+        let (mut server, host, _guest) = server_with_guest(Scenario::new().engine_state);
+        let old = connect(&mut server, ClientMessage::hello("Player", None));
+        let (id, token) = welcome(&old);
+        received(&old);
+
+        let new = connect(&mut server, ClientMessage::hello("Player", Some(token)));
+        assert_eq!(welcome(&new), (id, token));
+        assert!(matches!(old.try_recv(), Err(TryRecvError::Disconnected)));
+
+        // Still works after the server has had a chance to notice the old one
+        received(&host);
+        assert!(server.tick().is_continue());
+        assert!(received(&host).is_empty());
+        assert_eq!(server.players.len(), 3);
+    }
+
+    #[test]
+    fn unknown_rejoin_token_joins_as_a_new_player() {
+        let (mut server, _host, _guest) = server_with_guest(Scenario::new().engine_state);
+        let unknown = RejoinToken(Uuid::new_v4());
+        let client = connect(&mut server, ClientMessage::hello("Player", Some(unknown)));
+        let (id, token) = welcome(&client);
+        assert_eq!(id, PlayerId(2));
+        assert_ne!(token, unknown);
+    }
+
+    #[test]
+    fn saying_hello_again_changes_nothing() {
+        let (mut server, host, guest) = server_with_guest(Scenario::new().engine_state);
+        guest.send(ClientMessage::hello("Other", None)).unwrap();
+        assert!(server.tick().is_continue());
+        assert!(received(&guest).is_empty());
+        assert!(received(&host).is_empty());
+    }
+
+    #[test]
+    fn host_leaving_before_hello_stops_the_server() {
+        let (host, host_end) = Connection::in_memory_pair();
+        let mut server = Server::new(Scenario::new().engine_state, host_end);
+        assert!(server.tick().is_continue());
+        drop(host);
+        assert!(server.tick().is_break());
     }
 }

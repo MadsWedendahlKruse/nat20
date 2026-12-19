@@ -30,6 +30,7 @@ use crate::{
         spells::spell::Spell,
     },
     registry::{
+        content_hash::hash_directory,
         registry_reference::{self, ReferenceLabel, ReferenceMap, RegistryReference},
         rules::Rules,
         serialize::{
@@ -333,7 +334,12 @@ pub struct RegistrySet {
     pub spells: Registry<SpellId, Spell, SpellDefinition>,
     pub subclasses: Registry<SubclassId, Subclass, Subclass>,
     pub subspecies: Registry<SubspeciesId, Subspecies, SubspeciesDefinition>,
+
     pub rules: Rules,
+
+    /// Identifies the content (definitions and scripts) this was loaded from, so a
+    /// client and a server can tell whether they have the same
+    pub content_hash: u64,
 }
 
 impl RegistrySet {
@@ -420,6 +426,16 @@ impl RegistrySet {
             )
         });
 
+        // Hashed while loading, so it can't describe files that were edited later
+        let content_hash = hash_directory(root_directory)
+            .map_err(|error| {
+                errors.push(RegistryError::ReadDirectory {
+                    directory: root_directory.to_path_buf(),
+                    message: error.to_string(),
+                })
+            })
+            .ok();
+
         // If anything failed, report all collected diagnostics once.
         if !errors.is_empty() {
             return Err(RegistryError::Many(errors));
@@ -444,6 +460,7 @@ impl RegistrySet {
             subclasses: subclasses.expect("validated"),
             subspecies: subspecies.expect("validated"),
             rules: rules.expect("validated"),
+            content_hash: content_hash.expect("validated"),
         };
 
         set.validate_registry_references(&mut errors, &references);

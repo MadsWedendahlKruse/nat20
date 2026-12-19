@@ -1,14 +1,18 @@
-use nat20_core::engine::{
-    action_prompt::ActionPrompt,
-    command::{Command, PlayerId},
-    event::Event,
+use nat20_core::{
+    engine::{
+        action_prompt::ActionPrompt,
+        command::{Command, PlayerId},
+        event::Event,
+    },
+    registry::registry::REGISTRIES,
 };
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::connection::Connection;
 
-/// Increase this whenever the messages change shape
+/// Increase this whenever the messages change shape. `Hello` and `Refused` should
+/// keep theirs, or an outdated client can't be told that it's outdated.
 pub const PROTOCOL_VERSION: u32 = 1;
 
 pub type ClientConnection = Connection<ClientMessage, ServerMessage>;
@@ -26,7 +30,7 @@ pub struct RejoinToken(pub Uuid);
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ClientMessage {
-    /// Has to be the first message
+    /// Has to be the first message, and is only sent once
     Hello {
         protocol_version: u32,
         /// Clients run scripts for their previews, so they need the same content
@@ -38,6 +42,17 @@ pub enum ClientMessage {
     },
     /// Doesn't say which player it's from, the server knows that from the connection
     Command { id: CommandId, command: Command },
+}
+
+impl ClientMessage {
+    pub fn hello(name: impl Into<String>, rejoin_token: Option<RejoinToken>) -> Self {
+        Self::Hello {
+            protocol_version: PROTOCOL_VERSION,
+            content_hash: REGISTRIES.content_hash,
+            name: name.into(),
+            rejoin_token,
+        }
+    }
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -64,6 +79,7 @@ pub enum ServerMessage {
         id: CommandId,
         reason: String,
     },
+    /// Also sent to a new player for everyone who was already there
     PlayerJoined {
         player: PlayerId,
         name: String,
