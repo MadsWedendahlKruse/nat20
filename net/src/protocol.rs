@@ -1,0 +1,274 @@
+use nat20_core::engine::{
+    action_prompt::ActionPrompt,
+    command::{Command, PlayerId},
+    event::Event,
+};
+use serde::{Deserialize, Serialize};
+use uuid::Uuid;
+
+use crate::connection::Connection;
+
+/// Increase this whenever the messages change shape
+pub const PROTOCOL_VERSION: u32 = 1;
+
+pub type ClientConnection = Connection<ClientMessage, ServerMessage>;
+pub type ServerConnection = Connection<ServerMessage, ClientMessage>;
+
+/// Chosen by the client, so it can tell which of its commands got rejected
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct CommandId(pub u64);
+
+/// Proves that someone reconnecting is the player they say they are, so it should
+/// never be sent to anyone else
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct RejoinToken(pub Uuid);
+
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ClientMessage {
+    /// Has to be the first message
+    Hello {
+        protocol_version: u32,
+        /// Clients run scripts for their previews, so they need the same content
+        /// as the server
+        content_hash: u64,
+        name: String,
+        /// From the `Welcome` of an earlier connection, to get the same player back
+        rejoin_token: Option<RejoinToken>,
+    },
+    /// Doesn't say which player it's from, the server knows that from the connection
+    Command { id: CommandId, command: Command },
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ServerMessage {
+    // TODO: Needs the full state of the world once replication exists
+    Welcome {
+        player: PlayerId,
+        rejoin_token: RejoinToken,
+    },
+    /// The answer to a `Hello` that can't be accepted, e.g. a version mismatch
+    Refused {
+        reason: String,
+    },
+    // TODO: Needs the changes to the world once replication exists
+    Tick {
+        tick: u64,
+        events: Vec<Event>,
+        prompts: Vec<ActionPrompt>,
+    },
+    /// There's no counterpart for accepted commands, their effects just show up in
+    /// a `Tick`
+    CommandRejected {
+        id: CommandId,
+        reason: String,
+    },
+    PlayerJoined {
+        player: PlayerId,
+        name: String,
+    },
+    PlayerLeft {
+        player: PlayerId,
+    },
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{
+        collections::{HashMap, HashSet},
+        fmt::Debug,
+    };
+
+    use nat20_core::{
+        components::{
+            activity::Activity,
+            id::{ItemId, MonsterId, Name, SpeciesId},
+            items::{equipment::slots::EquipmentSlot, inventory::InventoryItemIdentifier},
+            level_up::ChoiceItem,
+            resource::RechargeRule,
+            skill::Skill,
+            time::{TimeStep, TurnBoundary},
+        },
+        engine::{
+            action_prompt::{ActionDecision, ActionDecisionKind, ActionPromptKind},
+            command::{
+                ActionCommand, CharacterCommand, DebugCommand, HostCommand, InventoryCommand,
+            },
+            entity_census::EntityCensus,
+            event::{EncounterEvent, EventKind, EventLog},
+            prompt::PromptManager,
+        },
+        entities::{
+            common::SpawnTemplate,
+            creature::{CharacterTemplate, MonsterTemplate},
+        },
+        persistence::{
+            engine::{SaveFile, SaveFileSource},
+            registry::LoadPolicy,
+        },
+        systems::{
+            geometry::Pose, inventory::ItemLocation, level_up::LevelUpDecision, time::RestKind,
+        },
+    };
+    use serde::de::DeserializeOwned;
+
+    use super::*;
+
+    /// `Command` has no `PartialEq`, but its `Debug` output shows every field
+    fn assert_round_trips<T: Serialize + DeserializeOwned + Debug>(message: T) {
+        let json = serde_json::to_string(&message).unwrap();
+        let received: T =
+            serde_json::from_str(&json).unwrap_or_else(|error| panic!("{error} in {json}"));
+        assert_eq!(format!("{received:?}"), format!("{message:?}"));
+    }
+
+    fn command(command: Command) -> ClientMessage {
+        ClientMessage::Command {
+            id: CommandId(1),
+            command,
+        }
+    }
+
+    #[test]
+    fn hello_round_trips() {
+        for rejoin_token in [None, Some(RejoinToken(Uuid::new_v4()))] {
+            assert_round_trips(ClientMessage::Hello {
+                protocol_version: PROTOCOL_VERSION,
+                content_hash: u64::MAX,
+                name: "Player".to_string(),
+                rejoin_token,
+            });
+        }
+    }
+
+    #[test]
+    fn commands_round_trip() {
+        let entity = hecs::Entity::DANGLING;
+        let item = ItemId::new("nat20_core", "item.dagger");
+        let commands = [
+            Command::Action(ActionCommand::Activity(Activity::MoveAndAct {
+                goal: [0.1, 0.2, -0.3].into(),
+                action: ActionDecision {
+                    response_to: Uuid::new_v4(),
+                    kind: ActionDecisionKind::Reaction {
+                        event: Uuid::new_v4(),
+                        reactor: entity,
+                        choice: None,
+                    },
+                },
+            })),
+            Command::Action(ActionCommand::EndTurn { entity }),
+            Command::Inventory(InventoryCommand::Drop {
+                entity,
+                item: ItemLocation::Inventory(InventoryItemIdentifier::Index(3)),
+                expected: item.clone(),
+            }),
+            Command::Inventory(InventoryCommand::Unequip {
+                entity,
+                slot: EquipmentSlot::MeleeMainHand,
+                expected: item,
+            }),
+            Command::Character(CharacterCommand::Create {
+                template: CharacterTemplate {
+                    name: Name::new("Hero"),
+                    levels: 1,
+                    level_up_decisions: vec![
+                        LevelUpDecision::Choice {
+                            id: "choice.species".to_string(),
+                            selected: vec![ChoiceItem::Species(SpeciesId::new(
+                                "nat20_core",
+                                "species.human",
+                            ))],
+                        },
+                        LevelUpDecision::SkillProficiency(HashSet::from([Skill::Stealth])),
+                    ],
+                },
+            }),
+            Command::Host(HostCommand::Load {
+                source: SaveFileSource::Path("save_file.json".into()),
+                policy: LoadPolicy::Strict,
+            }),
+            Command::Debug(DebugCommand::Spawn {
+                template: SpawnTemplate::Monster {
+                    template: MonsterTemplate {
+                        monster_id: MonsterId::new("nat20_core", "monster.goblin_warrior"),
+                    },
+                    pose: Pose::translation(1.5, 0.0, -2.5),
+                },
+            }),
+            Command::Debug(DebugCommand::TimeStep {
+                entity,
+                time_step: TimeStep::TurnBoundary {
+                    entity,
+                    boundary: TurnBoundary::End,
+                },
+            }),
+            Command::Debug(DebugCommand::RechargeResources {
+                entity,
+                rule: RechargeRule::Rest(RestKind::Short),
+            }),
+        ];
+        for c in commands {
+            assert_round_trips(command(c));
+        }
+    }
+
+    #[test]
+    fn server_messages_round_trip() {
+        let player = PlayerId(1);
+        let event = Event::new(EventKind::Encounter(EncounterEvent::NewRound(
+            Uuid::new_v4(),
+            2,
+        )));
+        let messages = [
+            ServerMessage::Welcome {
+                player,
+                rejoin_token: RejoinToken(Uuid::new_v4()),
+            },
+            ServerMessage::Refused {
+                reason: "Game is full".to_string(),
+            },
+            ServerMessage::Tick {
+                tick: 42,
+                events: vec![event.clone()],
+                prompts: vec![ActionPrompt::new(ActionPromptKind::Reactions {
+                    event,
+                    options: HashMap::from([(hecs::Entity::DANGLING, vec![])]),
+                })],
+            },
+            ServerMessage::CommandRejected {
+                id: CommandId(7),
+                reason: "Not your turn".to_string(),
+            },
+            ServerMessage::PlayerJoined {
+                player,
+                name: "Player".to_string(),
+            },
+            ServerMessage::PlayerLeft { player },
+        ];
+        for message in messages {
+            assert_round_trips(message);
+        }
+    }
+
+    /// Its registry references aren't serialized, so the receiver would load it
+    /// without validating them
+    #[test]
+    fn save_file_struct_cannot_be_sent() {
+        let message = command(Command::Host(HostCommand::Load {
+            source: SaveFileSource::Struct(SaveFile {
+                world: hecs::World::new(),
+                prompts: PromptManager::default(),
+                encounters: HashMap::new(),
+                event_log: EventLog::new(),
+                entity_directory: EntityCensus::default(),
+                geometry: String::new(),
+                path: Default::default(),
+                references: Default::default(),
+            }),
+            policy: LoadPolicy::Strict,
+        }));
+        assert!(serde_json::to_string(&message).is_err());
+    }
+}

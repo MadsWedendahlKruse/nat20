@@ -15,7 +15,7 @@ use crate::{
 };
 
 // TODO: Should these two enums live here?
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum Activity {
     Move {
         entity: Entity,

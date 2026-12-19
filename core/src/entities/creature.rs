@@ -4,6 +4,7 @@
 use std::collections::HashMap;
 
 use hecs::{Bundle, Entity};
+use serde::{Deserialize, Serialize};
 use tracing::{debug, error, info, warn};
 use uom::si::{f32::Length, length::meter};
 
@@ -172,7 +173,7 @@ impl EntityUpdater for CharacterUpdater {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CharacterTemplate {
     pub name: Name,
     pub levels: u8,
@@ -312,7 +313,7 @@ impl EntityUpdater for MonsterUpdater {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct MonsterTemplate {
     pub monster_id: MonsterId,
 }

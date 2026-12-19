@@ -24,7 +24,7 @@ pub enum TurnBoundary {
     End,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub enum TimeStep {
     // TODO: uom time?
     RealTime {

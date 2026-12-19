@@ -1,4 +1,5 @@
 use hecs::{Entity, World};
+use serde::{Deserialize, Serialize};
 
 use crate::{
     components::{
@@ -21,7 +22,7 @@ use crate::{
 };
 
 /// Where a creature is holding an item.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum ItemLocation {
     Inventory(InventoryItemIdentifier),
     Equipped(EquipmentSlot),

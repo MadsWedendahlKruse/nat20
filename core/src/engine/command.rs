@@ -4,7 +4,7 @@ use crate::{
     components::{
         actions::action::ActionConditionResolution,
         activity::{Activity, ActivityError},
-        ai::PlayerControlledTag,
+        ai::{ControlledBy, PlayerControlledTag},
         d20::D20CheckDC,
         damage::DamageRollResult,
         id::{ItemId, Name},
@@ -34,6 +34,21 @@ use crate::{
 };
 use hecs::Entity;
 use rerecast::Config;
+use serde::{Deserialize, Serialize};
+
+/// Someone playing the game, as opposed to the creatures they control
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+pub struct PlayerId(pub u32);
+
+impl PlayerId {
+    pub fn new(id: u32) -> Self {
+        PlayerId(id)
+    }
+
+    pub fn next(&self) -> Self {
+        PlayerId(self.0 + 1)
+    }
+}
 
 /// Represents the possible commands that can be applied to the engine state.
 ///
@@ -45,7 +60,7 @@ use rerecast::Config;
 /// Commands are categorized into different types, such as `Action` and `Inventory`,
 /// each with their own specific set of operations and associated errors. For a
 /// description of each command type refer to the respective enum documentation.
-#[derive(Debug)]
+#[derive(Debug, Serialize, Deserialize)]
 pub enum Command {
     Action(ActionCommand),
     Inventory(InventoryCommand),
@@ -55,31 +70,67 @@ pub enum Command {
 }
 
 impl Command {
+    /// Everything that's required of the player issuing the command. It's up to the
+    /// caller of `apply` to check it, since the engine doesn't know who that is.
+    pub fn permissions(&self) -> Vec<Permission> {
+        match self {
+            Command::Action(action_command) => action_command.permissions(),
+            Command::Inventory(inventory_command) => inventory_command.permissions(),
+            Command::Character(character_command) => character_command.permissions(),
+            Command::Host(_) | Command::Debug(_) => vec![Permission::Host],
+        }
+    }
+
     // TODO: currently takes ownership of the command, not sure if it's ever relevant
     // to be able to reuse it after applying?
-    pub fn apply(self, engine_state: &mut EngineState) -> Result<(), CommandError> {
+    pub fn apply(self, engine_state: &mut EngineState) -> Result<CommandOutcome, CommandError> {
+        // The entity can be gone by the time the command gets here
+        for permission in self.permissions() {
+            if let Permission::Control(entity) = permission
+                && !engine_state.world.contains(entity)
+            {
+                return Err(CommandError::EntityNotFound(entity));
+            }
+        }
+
         match self {
             Command::Action(action_command) => action_command
                 .apply(engine_state)
-                .map_err(CommandError::Action),
+                .map_err(CommandError::Action)?,
             Command::Inventory(inventory_command) => inventory_command
                 .apply(engine_state)
-                .map_err(CommandError::Inventory),
-            Command::Character(character_command) => character_command
-                .apply(engine_state)
-                .map_err(CommandError::Character),
-            Command::Host(host_command) => {
-                host_command.apply(engine_state).map_err(CommandError::Host)
+                .map_err(CommandError::Inventory)?,
+            Command::Character(character_command) => {
+                // Currently this is the only command that needs a follow up.
+                // Expand to other commands if relevant in the future
+                return character_command
+                    .apply(engine_state)
+                    .map_err(CommandError::Character);
             }
+            Command::Host(host_command) => host_command
+                .apply(engine_state)
+                .map_err(CommandError::Host)?,
             Command::Debug(debug_command) => debug_command
                 .apply(engine_state)
-                .map_err(CommandError::Debug),
+                .map_err(CommandError::Debug)?,
         }
+
+        Ok(CommandOutcome::Applied)
     }
+}
+
+/// What the caller may need to follow up on after a command was applied
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CommandOutcome {
+    /// Nothing to follow up on, the effects are in the engine state
+    Applied,
+    /// The new character doesn't belong to anyone yet
+    CharacterCreated(Entity),
 }
 
 #[derive(Debug)]
 pub enum CommandError {
+    EntityNotFound(Entity),
     Action(ActionCommandError),
     Inventory(InventoryCommandError),
     Character(CharacterCommandError),
@@ -87,15 +138,35 @@ pub enum CommandError {
     Debug(DebugCommandError),
 }
 
+/// Commands require specific permissions to be executed, e.g. a player can't just
+/// take control of another player's entities, and only the host is allowed to load
+/// a new save file.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum Permission {
+    Host,
+    Control(Entity),
+}
+
 /// Commands used in the context of an entity performing actions.
-#[derive(Debug)]
+#[derive(Debug, Serialize, Deserialize)]
 pub enum ActionCommand {
     Activity(Activity),
     EndTurn { entity: Entity },
 }
 
 impl ActionCommand {
-    pub fn apply(self, engine_state: &mut EngineState) -> Result<(), ActionCommandError> {
+    fn permissions(&self) -> Vec<Permission> {
+        let entity = match self {
+            ActionCommand::Activity(Activity::Move { entity, .. }) => *entity,
+            ActionCommand::Activity(
+                Activity::Act { action } | Activity::MoveAndAct { action, .. },
+            ) => action.actor(),
+            ActionCommand::EndTurn { entity } => *entity,
+        };
+        vec![Permission::Control(entity)]
+    }
+
+    fn apply(self, engine_state: &mut EngineState) -> Result<(), ActionCommandError> {
         match self {
             ActionCommand::Activity(activity) => engine_state
                 .submit_activity(activity)
@@ -115,7 +186,7 @@ pub enum ActionCommandError {
 
 /// Commands used to modify an entity's inventory, such as equipping and
 /// unequipping items.
-#[derive(Debug)]
+#[derive(Debug, Serialize, Deserialize)]
 pub enum InventoryCommand {
     Equip {
         entity: Entity,
@@ -135,7 +206,15 @@ pub enum InventoryCommand {
 }
 
 impl InventoryCommand {
-    pub fn apply(self, engine_state: &mut EngineState) -> Result<(), InventoryCommandError> {
+    fn permissions(&self) -> Vec<Permission> {
+        match self {
+            InventoryCommand::Equip { entity, .. }
+            | InventoryCommand::Unequip { entity, .. }
+            | InventoryCommand::Drop { entity, .. } => vec![Permission::Control(*entity)],
+        }
+    }
+
+    fn apply(self, engine_state: &mut EngineState) -> Result<(), InventoryCommandError> {
         match self {
             InventoryCommand::Equip {
                 entity,
@@ -207,18 +286,27 @@ pub enum InventoryCommandError {
 }
 
 /// Commands for creating characters and building them up
-#[derive(Debug)]
+#[derive(Debug, Serialize, Deserialize)]
 pub enum CharacterCommand {
     /// The decisions are drafted on the client and replayed here, level by level
     Create { template: CharacterTemplate },
 }
 
 impl CharacterCommand {
-    pub fn apply(self, engine_state: &mut EngineState) -> Result<(), CharacterCommandError> {
+    fn permissions(&self) -> Vec<Permission> {
+        match self {
+            CharacterCommand::Create { .. } => vec![],
+        }
+    }
+
+    fn apply(
+        self,
+        engine_state: &mut EngineState,
+    ) -> Result<CommandOutcome, CharacterCommandError> {
         match self {
             CharacterCommand::Create { template } => template
                 .spawn(engine_state, None)
-                .map(|_| ())
+                .map(CommandOutcome::CharacterCreated)
                 .map_err(CharacterCommandError::CreateFailed),
         }
     }
@@ -230,7 +318,7 @@ pub enum CharacterCommandError {
 }
 
 /// Commands restricted to the host of the game
-#[derive(Debug)]
+#[derive(Debug, Serialize, Deserialize)]
 pub enum HostCommand {
     // Saving does not require a mutable reference to the engine state, so we don't
     // need a command for it. This also means that any of the clients can trigger a
@@ -240,15 +328,33 @@ pub enum HostCommand {
         source: SaveFileSource,
         policy: LoadPolicy,
     },
+    /// Decide which player a creature belongs to, if any
+    AssignControl {
+        entity: Entity,
+        player: Option<PlayerId>,
+    },
 }
 
 impl HostCommand {
-    pub fn apply(self, engine_state: &mut EngineState) -> Result<(), HostCommandError> {
+    fn apply(self, engine_state: &mut EngineState) -> Result<(), HostCommandError> {
         match self {
             HostCommand::Load { source, policy } => {
                 let loaded = persistence::engine::load_engine_state(source, policy)
                     .map_err(HostCommandError::LoadError)?;
                 *engine_state = loaded;
+                Ok(())
+            }
+
+            HostCommand::AssignControl { entity, player } => {
+                let world = &mut engine_state.world;
+                if !world.contains(entity) {
+                    return Err(HostCommandError::EntityNotFound(entity));
+                }
+                match player {
+                    Some(player) => world.insert_one(entity, ControlledBy(player)).ok(),
+                    // Fails if no one controlled it, which is fine
+                    None => world.remove_one::<ControlledBy>(entity).map(|_| ()).ok(),
+                };
                 Ok(())
             }
         }
@@ -258,11 +364,12 @@ impl HostCommand {
 #[derive(Debug)]
 pub enum HostCommandError {
     LoadError(EngineLoadBlocker),
+    EntityNotFound(Entity),
 }
 
 /// Commands used for debugging purposes within the engine. These should not be
 /// used in normal gameplay scenarios.
-#[derive(Debug)]
+#[derive(Debug, Serialize, Deserialize)]
 pub enum DebugCommand {
     Despawn {
         entity: Entity,
@@ -337,7 +444,7 @@ pub enum DebugCommand {
 }
 
 impl DebugCommand {
-    pub fn apply(self, engine_state: &mut EngineState) -> Result<(), DebugCommandError> {
+    fn apply(self, engine_state: &mut EngineState) -> Result<(), DebugCommandError> {
         match self {
             DebugCommand::Despawn { entity } => {
                 engine_state.world.despawn(entity).ok();

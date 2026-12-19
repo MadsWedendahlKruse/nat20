@@ -376,7 +376,7 @@ impl MainMenuWindow {
 
                 for command in commands {
                     match command.apply(engine_state) {
-                        Ok(()) => {}
+                        Ok(_) => {}
                         Err(error) => {
                             error!("Failed to apply command: {:?}", error);
 
@@ -391,6 +391,7 @@ impl MainMenuWindow {
                                                 });
                                             });
                                         }
+                                        HostCommandError::EntityNotFound(_) => {}
                                     }
                                 }
                                 _ => {}

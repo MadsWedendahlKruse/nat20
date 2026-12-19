@@ -1,6 +1,7 @@
 use std::{collections::HashSet, fmt};
 
 use hecs::World;
+use serde::{Deserialize, Serialize};
 use strum::IntoEnumIterator;
 use tracing::{debug, error, info};
 
@@ -92,7 +93,7 @@ impl fmt::Debug for RegistryLoadBlocker {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum LoadPolicy {
     Strict,
     DropDroppable,

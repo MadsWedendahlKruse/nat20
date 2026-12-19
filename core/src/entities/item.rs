@@ -37,7 +37,7 @@ impl EntityUpdater for WorldItemUpdater {
     fn update(&self, _engine_state: &mut EngineState, _delta_time: f32, _entity: Entity) {}
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct WorldItemTemplate {
     pub item: ItemId,
     /// Dropped onto the ground below this point (or left here if there is none)

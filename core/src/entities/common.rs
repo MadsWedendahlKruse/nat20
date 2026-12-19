@@ -1,5 +1,6 @@
 use hecs::{DynamicBundle, Entity};
 use parry3d::na::Point3;
+use serde::{Deserialize, Serialize};
 
 use crate::{
     engine::engine_state::EngineState,
@@ -30,7 +31,7 @@ pub trait EntityTemplate {
 ///
 /// Creatures are put on the ground below `pose` and start fully rested.
 // TODO: Pose could also be a field on the templates?
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum SpawnTemplate {
     Character {
         template: CharacterTemplate,

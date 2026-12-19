@@ -1,6 +1,6 @@
 [workspace]
 members = [
-    "core", "gui"
+    "core", "net", "gui"
 ]
 
 [patch.crates-io]

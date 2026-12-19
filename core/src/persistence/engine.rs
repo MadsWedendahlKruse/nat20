@@ -182,12 +182,17 @@ pub struct SaveFile {
     pub references: ReferenceMap,
 }
 
+#[derive(Serialize, Deserialize)]
 pub enum SaveFileSource {
     Path(PathBuf),
     // TODO: It is only the registry references stored in the `references` field
     // on the SaveFile that are actually validated, so if the World is modified
     // such that it refers to some different registry entries, those aren't
     // actually validated during the load process.
+    //
+    // Not serializable for the same reason: `references` would be lost on the
+    // way, so missing content would pass validation.
+    #[serde(skip)]
     Struct(SaveFile),
     String(String),
 }

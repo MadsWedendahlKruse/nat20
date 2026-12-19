@@ -5,6 +5,7 @@ use std::{
 };
 
 use hecs::{Entity, World};
+use serde::{Deserialize, Serialize};
 use strum::IntoEnumIterator;
 use tracing::error;
 use uuid::Uuid;
@@ -32,7 +33,7 @@ use crate::{
     },
 };
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum LevelUpDecision {
     Choice {
         id: String,
