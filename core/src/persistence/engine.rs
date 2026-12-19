@@ -35,14 +35,7 @@ pub fn save_engine_state<'engine>(
 ) -> Result<SaveFileSource, EngineSaveBlocker> {
     can_save(engine_state)?;
 
-    let save_file = SaveFileRef {
-        world: &engine_state.world,
-        event_log: &engine_state.event_log,
-        entity_directory: &engine_state.entity_census,
-        encounters: &engine_state.encounters,
-        prompts: &engine_state.prompts,
-        geometry: engine_state.geometry.identifier.clone(),
-    };
+    let save_file = SaveFileRef::from(engine_state);
 
     match target.into() {
         SaveFileTarget::Path(path_buf) => {
@@ -66,6 +59,12 @@ pub fn save_engine_state<'engine>(
             return Ok(SaveFileSource::String(serde_json_string));
         }
     }
+}
+
+/// The contents of a save file, but possibly from the middle of an action, which can't
+/// be resumed after loading it. Only good enough for a replica.
+pub(crate) fn serialize_unchecked(engine_state: &EngineState) -> serde_json::Result<String> {
+    serde_json::to_string(&SaveFileRef::from(engine_state))
 }
 
 /// Loads the engine state from the specified [`SaveFileSource`].
@@ -118,6 +117,19 @@ struct SaveFileRef<'engine> {
     event_log: &'engine EventLog,
     entity_directory: &'engine EntityCensus,
     geometry: String,
+}
+
+impl<'engine> From<&'engine EngineState> for SaveFileRef<'engine> {
+    fn from(engine_state: &'engine EngineState) -> Self {
+        Self {
+            world: &engine_state.world,
+            event_log: &engine_state.event_log,
+            entity_directory: &engine_state.entity_census,
+            encounters: &engine_state.encounters,
+            prompts: &engine_state.prompts,
+            geometry: engine_state.geometry.identifier.clone(),
+        }
+    }
 }
 
 pub enum SaveFileTarget {

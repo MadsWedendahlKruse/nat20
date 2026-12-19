@@ -2,16 +2,19 @@ use hecs::World;
 use nat20_core::{
     components::{
         ai::ControlledBy,
+        d20::{D20CheckKind, D20CheckOutcome},
+        damage::AttackSource,
         id::{ItemId, Name},
-        items::inventory::InventoryItemIdentifier,
+        items::{equipment::weapon::WeaponKind, inventory::InventoryItemIdentifier},
     },
-    engine::{command::PlayerId, engine_state::EngineState},
+    engine::{action_prompt::ActionPromptKind, command::PlayerId, engine_state::EngineState},
     entities::projectile::ProjectileData,
     persistence::{engine::can_save, world::SavedComponentKey},
-    replication::{Changes, Replicator},
+    replication::{Changes, Replicator, Snapshot},
     systems,
     test_utils::{fixtures, scenario::Scenario},
 };
+use rstest::rstest;
 use serde::Serialize;
 use serde_json::{Value, json};
 
@@ -32,10 +35,27 @@ impl Replica {
     /// Returns what was sent
     fn sync(&mut self, scenario: &Scenario) -> Changes {
         let changes = self.replicator.changes(&scenario.engine_state);
-        let json = serde_json::to_string(&changes).unwrap();
+        self.apply(&changes);
+        changes
+    }
+
+    fn apply(&mut self, changes: &Changes) {
+        let json = serde_json::to_string(changes).unwrap();
         let received: Changes = serde_json::from_str(&json).unwrap();
         received.apply(&mut self.engine_state);
-        changes
+    }
+
+    /// A second replica that starts from a snapshot. It has no replicator of its own,
+    /// so it has to be given the changes of this one.
+    fn join(&mut self, scenario: &Scenario) -> Replica {
+        let (changes, snapshot) = self.replicator.changes_and_snapshot(&scenario.engine_state);
+        self.apply(&changes);
+        let json = serde_json::to_string(&snapshot).unwrap();
+        let received: Snapshot = serde_json::from_str(&json).unwrap();
+        Replica {
+            replicator: Replicator::default(),
+            engine_state: received.into_replica().unwrap(),
+        }
     }
 
     #[track_caller]
@@ -197,7 +217,9 @@ fn replica_follows_a_cast_in_combat() {
         replica.sync_and_check(&scenario);
         let mut projectiles = replica.engine_state.world.query::<&ProjectileData>();
         saw_projectile |= projectiles.iter().next().is_some();
-        mid_action |= can_save(&scenario.engine_state).is_err();
+        let saveable = can_save(&scenario.engine_state).is_ok();
+        assert_eq!(can_save(&replica.engine_state).is_ok(), saveable);
+        mid_action |= !saveable;
     }
     assert!(mid_action, "should have been replicated while casting");
     assert!(saw_projectile, "the darts should have been replicated");
@@ -311,4 +333,97 @@ fn late_replica_catches_up() {
         .perform();
 
     Replica::new().sync_and_check(&scenario);
+}
+
+#[test]
+fn snapshot_in_the_middle_of_a_cast() {
+    let mut scenario = wizard_vs_fighter();
+    let mut replica = Replica::new();
+    scenario
+        .act("wizard", "action.magic_missile")
+        .context_spell_level(1)
+        .target_entities(vec!["fighter"; 3])
+        .auto_update(false)
+        .perform();
+    while scenario
+        .engine_state
+        .world
+        .query::<&ProjectileData>()
+        .iter()
+        .next()
+        .is_none()
+    {
+        scenario.update(0.05);
+    }
+
+    // Despawned and logged since the last changes, so they're only in the snapshot
+    replica.sync(&scenario);
+    scenario
+        .spawn_monster("goblin", "monster.goblin_warrior")
+        .position([0.0, 0.0, 20.0], false)
+        .spawn();
+    scenario.update(0.05);
+    let mut newcomer = replica.join(&scenario);
+    replica.assert_matches(&scenario);
+    newcomer.assert_matches(&scenario);
+
+    scenario.despawn("goblin");
+    for _ in 0..100 {
+        scenario.update(0.05);
+        let changes = replica.sync_and_check(&scenario);
+        newcomer.apply(&changes);
+        newcomer.assert_matches(&scenario);
+    }
+    assert!(can_save(&scenario.engine_state).is_ok());
+}
+
+/// The prompt has to be in the snapshot, or no one who joins now could answer it.
+/// An attack is already in progress when Shield can be used against it, so this
+/// also has to work when the game can't be saved.
+#[rstest]
+#[case::before_the_action_starts("hero.wizard", "action.magic_missile", 3, true)]
+#[case::in_the_middle_of_it("hero.fighter", "action.melee_attack", 1, false)]
+fn joining_during_a_reaction(
+    #[case] attacker: &str,
+    #[case] action: &str,
+    #[case] targets: usize,
+    #[case] saveable: bool,
+) {
+    let mut scenario = Scenario::new();
+    scenario.spawn_hero("attacker", attacker).spawn();
+    scenario
+        .spawn_hero("defender", "hero.wizard")
+        .level(2)
+        .position([1.0, 0.0, 0.0], false)
+        .spawn();
+    scenario.probe("attacker").d20_force_outcome(
+        D20CheckKind::AttackRoll(AttackSource::Weapon(WeaponKind::Melee)),
+        D20CheckOutcome::Success,
+    );
+    let defender = scenario.entity("defender");
+    let has_reaction = |engine_state: &EngineState| {
+        engine_state
+            .next_prompt_entity(defender)
+            .is_some_and(|prompt| matches!(prompt.kind, ActionPromptKind::Reactions { .. }))
+    };
+
+    let mut replica = Replica::new();
+    scenario
+        .act("attacker", action)
+        .target_entities(vec!["defender"; targets])
+        .perform();
+    assert!(has_reaction(&scenario.engine_state));
+
+    let mut newcomer = replica.join(&scenario);
+    newcomer.assert_matches(&scenario);
+    assert!(has_reaction(&newcomer.engine_state));
+    for engine_state in [&scenario.engine_state, &newcomer.engine_state] {
+        assert_eq!(can_save(engine_state).is_ok(), saveable);
+    }
+
+    scenario.react("defender").option_none().perform();
+    let changes = replica.sync_and_check(&scenario);
+    newcomer.apply(&changes);
+    newcomer.assert_matches(&scenario);
+    assert!(!has_reaction(&newcomer.engine_state));
 }

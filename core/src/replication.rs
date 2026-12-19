@@ -1,6 +1,6 @@
 //! Keeps a copy of an `EngineState` (a replica) up to date by sending only what
-//! changed. A replica is never `update()`d, the only thing that writes to it is
-//! [`Changes::apply`].
+//! changed. A replica starts out empty or from a [`Snapshot`]. It's never `update()`d,
+//! the only thing that writes to it is [`Changes::apply`].
 
 use std::{
     collections::{HashMap, HashSet, hash_map::DefaultHasher},
@@ -20,7 +20,12 @@ use crate::{
         event::Event,
         prompt::PromptManager,
     },
-    persistence::world::{SavedComponent, SavedComponentKey, transient_components},
+    persistence::{
+        self,
+        engine::{EngineLoadBlocker, SaveFileSource},
+        registry::LoadPolicy,
+        world::{SavedComponent, SavedComponentKey, transient_components},
+    },
     systems::entities::EntityKind,
 };
 
@@ -43,7 +48,7 @@ pub struct Changes {
 
 impl Changes {
     /// Has to be called on every `Changes` in the order they were made, starting from
-    /// an empty engine state
+    /// an empty engine state or the `Snapshot` that was taken with the previous one
     pub fn apply(self, replica: &mut EngineState) {
         let world = &mut replica.world;
 
@@ -163,6 +168,7 @@ impl Replicator {
             .map(|event| Event {
                 // EventLog::push automatically sets children, so we clear it here
                 // to avoid duplicating children when reconstructing the event log
+                // See `Changes::events`
                 children: Vec::new(),
                 ..event.clone()
             })
@@ -170,6 +176,27 @@ impl Replicator {
         self.events = events.len();
 
         changes
+    }
+
+    /// The changes are for the existing replicas, the snapshot is for new ones. From
+    /// then on they all need the same changes, which only works if both are from the
+    /// same moment.
+    pub fn changes_and_snapshot(&mut self, engine_state: &EngineState) -> (Changes, Snapshot) {
+        let changes = self.changes(engine_state);
+        let snapshot = persistence::engine::serialize_unchecked(engine_state)
+            .expect("everything in the engine state can be serialized");
+        (changes, Snapshot(snapshot))
+    }
+}
+
+/// Everything there is at some moment, which can be in the middle of an action. That
+/// action can't be resumed, so this is not a save, but a replica doesn't have to.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Snapshot(String);
+
+impl Snapshot {
+    pub fn into_replica(self) -> Result<EngineState, EngineLoadBlocker> {
+        persistence::engine::load_engine_state(SaveFileSource::String(self.0), LoadPolicy::Strict)
     }
 }
 

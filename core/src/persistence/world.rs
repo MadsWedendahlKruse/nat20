@@ -269,10 +269,14 @@ pub enum WorldSaveBlocker {
 }
 
 pub fn can_save(world: &World) -> Result<(), WorldSaveBlocker> {
-    for (_, action_execution) in world.query::<&Option<ActionExecution>>().iter() {
-        if let Some(action_execution) = action_execution {
+    // A replica never has an execution, only the activity shows that there is one
+    for (entity, (action_execution, activity)) in world
+        .query::<(&Option<ActionExecution>, &ActivityState)>()
+        .iter()
+    {
+        if action_execution.is_some() || activity.is_acting() {
             return Err(WorldSaveBlocker::ActionExecutionInProgress {
-                actor: action_execution.action.actor.clone(),
+                actor: EntityIdentifier::from_world(world, entity),
             });
         }
     }
