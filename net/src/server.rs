@@ -1,6 +1,8 @@
 use std::{
     collections::HashMap,
+    io::{self, ErrorKind},
     mem,
+    net::{TcpListener, TcpStream},
     ops::ControlFlow,
     sync::mpsc::TryRecvError,
     thread,
@@ -18,8 +20,11 @@ use nat20_core::{
 use tracing::{info, warn};
 use uuid::Uuid;
 
-use crate::protocol::{
-    ClientMessage, CommandId, PROTOCOL_VERSION, RejoinToken, ServerConnection, ServerMessage,
+use crate::{
+    connection::Connection,
+    protocol::{
+        ClientMessage, CommandId, PROTOCOL_VERSION, RejoinToken, ServerConnection, ServerMessage,
+    },
 };
 
 const TICK_RATE: u32 = 60; // ticks per second
@@ -30,6 +35,8 @@ const HOST: PlayerId = PlayerId(0);
 
 pub struct Server {
     engine_state: EngineState,
+    /// None in singleplayer
+    listener: Option<TcpListener>,
     /// Connected, but we don't know who they are until they say `Hello`
     newcomers: Vec<Newcomer>,
     players: Vec<Player>,
@@ -43,6 +50,7 @@ impl Server {
     pub fn new(engine_state: EngineState, host: ServerConnection) -> Self {
         Self {
             engine_state,
+            listener: None,
             newcomers: vec![Newcomer {
                 client: host,
                 is_host: true,
@@ -51,6 +59,14 @@ impl Server {
             rejoin_tokens: HashMap::new(),
             next_player_id: HOST.next(),
         }
+    }
+
+    /// Lets others join over the network for as long as the server runs
+    pub fn listen(&mut self, listener: TcpListener) -> io::Result<()> {
+        // `accept` would otherwise block the game until someone joins
+        listener.set_nonblocking(true)?;
+        self.listener = Some(listener);
+        Ok(())
     }
 
     /// Runs until the host leaves
@@ -64,7 +80,8 @@ impl Server {
         }
     }
 
-    fn tick(&mut self) -> ControlFlow<()> {
+    pub(crate) fn tick(&mut self) -> ControlFlow<()> {
+        self.accept_connections();
         self.greet_newcomers();
 
         if !self.has_host() {
@@ -116,6 +133,31 @@ impl Server {
         }
 
         (messages, left)
+    }
+
+    fn accept_connections(&mut self) {
+        while let Some(listener) = &self.listener {
+            match listener.accept() {
+                Ok((stream, address)) => match connect(stream) {
+                    Ok(client) => {
+                        info!("New connection from {address}");
+                        self.join(client);
+                    }
+                    Err(error) => warn!("Failed to connect to {address}: {error}"),
+                },
+                Err(error) => match error.kind() {
+                    ErrorKind::WouldBlock => return,
+                    // This one gave up before we got to it, but there may be others
+                    ErrorKind::ConnectionReset
+                    | ErrorKind::ConnectionAborted
+                    | ErrorKind::Interrupted => {}
+                    _ => {
+                        warn!("Failed to accept a connection: {error}");
+                        return;
+                    }
+                },
+            }
+        }
     }
 
     /// They only become a player once they've said `Hello`
@@ -264,6 +306,12 @@ impl Server {
     }
 }
 
+fn connect(stream: TcpStream) -> io::Result<ServerConnection> {
+    // Inherited from the listener on some platforms, e.g. Windows
+    stream.set_nonblocking(false)?;
+    Connection::tcp(stream)
+}
+
 /// The content has to match since clients run scripts for their previews
 fn check_compatibility(protocol_version: u32, content_hash: u64) -> Result<(), String> {
     if protocol_version != PROTOCOL_VERSION {
@@ -321,7 +369,7 @@ mod tests {
         test_utils::{fixtures::creatures::heroes, scenario::Scenario},
     };
 
-    use crate::{connection::Connection, protocol::ClientConnection};
+    use crate::protocol::ClientConnection;
 
     use super::*;
 
