@@ -8,7 +8,7 @@ use crate::engine::{
     event::{Event, EventId, EventScope},
 };
 
-#[derive(Debug, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct PromptManager {
     pub scopes: HashMap<EventScope, PromptScope>,
 }
@@ -55,7 +55,7 @@ impl PendingEvent {
 }
 
 /// One place for prompts, decisions, and paused events.
-#[derive(Debug, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct PromptScope {
     pending_prompts: VecDeque<ActionPrompt>,
     decisions_by_prompt: HashMap<ActionPromptId, HashMap<Entity, ActionDecision>>,

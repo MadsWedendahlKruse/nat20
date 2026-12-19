@@ -32,6 +32,17 @@ impl EntityCensus {
         self.departed.insert(uid, display_name(world, entity));
     }
 
+    /// The names of everyone who's no longer in the world
+    pub fn departed(&self) -> &HashMap<EntityUid, Name> {
+        &self.departed
+    }
+
+    /// For a replica, which can't record departures itself: it may never have seen
+    /// the entity
+    pub(crate) fn add_departed(&mut self, departed: impl IntoIterator<Item = (EntityUid, Name)>) {
+        self.departed.extend(departed);
+    }
+
     pub fn name(&self, world: &World, identifier: &EntityIdentifier) -> Name {
         let alive = world
             .get::<&EntityUid>(identifier.id())

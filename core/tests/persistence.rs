@@ -386,3 +386,13 @@ fn serialize_and_load(
         scenario.load_from_source(SaveFileSource::String(save_file_string), policy, true);
     load_result
 }
+
+#[test]
+fn custom_modifier_source_keeps_its_case() {
+    let source = ModifierSource::Custom("Death Saving Throw".to_string());
+    let json = serde_json::to_string(&source).unwrap();
+    assert_eq!(
+        serde_json::from_str::<ModifierSource>(&json).unwrap(),
+        source
+    );
+}

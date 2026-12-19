@@ -10,7 +10,7 @@ pub type EncounterId = Uuid;
 
 /// Represents a turn-based combat encounter. Primarily responsible for tracking
 /// the turn order and round number
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Encounter {
     id: EncounterId,
     participants: HashSet<Entity>,

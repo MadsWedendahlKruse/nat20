@@ -619,7 +619,7 @@ impl FromStr for ModifierSource {
 
         match s.to_lowercase().as_str() {
             "base" => Ok(ModifierSource::Base),
-            other => Ok(ModifierSource::Custom(other.to_string())),
+            _ => Ok(ModifierSource::Custom(s.to_string())),
         }
     }
 }

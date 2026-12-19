@@ -1,11 +1,11 @@
 use std::any::TypeId;
 
 use hecs::{
-    BuiltEntityClone, Entity, EntityBuilder, EntityBuilderClone, EntityRef, World,
+    BuiltEntityClone, Entity, EntityBuilder, EntityBuilderClone, EntityRef, NoSuchEntity, World,
     serialize::row::{self, DeserializeContext, SerializeContext, try_serialize},
 };
 use serde::{
-    Deserializer, Serializer,
+    Deserialize, Deserializer, Serialize, Serializer,
     de::{IgnoredAny, MapAccess},
     ser::SerializeMap,
 };
@@ -52,10 +52,10 @@ use crate::{
 
 struct WorldSaveContext;
 
-/// Generate both the serialization and deserialization implementations at the same
-/// time so we don't forget one of them
+/// Generate everything that has to know all the components at the same time, so we
+/// don't forget one of them somewhere
 macro_rules! saved_components {
-    ($($key:literal => $ty:ty,)*) => {
+    ($($key:literal => $variant:ident($ty:ty),)*) => {
         impl SerializeContext for WorldSaveContext {
             fn serialize_entity<S>(
                 &mut self,
@@ -131,6 +131,68 @@ macro_rules! saved_components {
             builder.build()
         }
 
+        /// Any one of the saved components, for when they're handled individually
+        /// rather than as a whole entity
+        #[derive(Debug, Clone, Serialize, Deserialize)]
+        pub enum SavedComponent {
+            $(#[serde(rename = $key)] $variant($ty),)*
+        }
+
+        impl SavedComponent {
+            pub fn insert(self, world: &mut World, entity: Entity) -> Result<(), NoSuchEntity> {
+                match self {
+                    $(SavedComponent::$variant(component) => world.insert_one(entity, component),)*
+                }
+            }
+
+            pub fn add_to(self, builder: &mut EntityBuilder) {
+                match self {
+                    $(SavedComponent::$variant(component) => {
+                        builder.add(component);
+                    })*
+                }
+            }
+        }
+
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+        pub enum SavedComponentKey {
+            $(#[serde(rename = $key)] $variant,)*
+        }
+
+        impl SavedComponentKey {
+            pub const ALL: &[SavedComponentKey] = &[$(SavedComponentKey::$variant,)*];
+
+            pub fn get(self, entity: EntityRef<'_>) -> Option<SavedComponent> {
+                match self {
+                    $(SavedComponentKey::$variant => entity
+                        .get::<&$ty>()
+                        .map(|component| SavedComponent::$variant((*component).clone())),)*
+                }
+            }
+
+            /// Only the component itself, without its key
+            pub fn serialize_from<S: Serializer>(
+                self,
+                entity: EntityRef<'_>,
+                serializer: S,
+            ) -> Option<Result<S::Ok, S::Error>> {
+                match self {
+                    $(SavedComponentKey::$variant => entity
+                        .get::<&$ty>()
+                        .map(|component| component.serialize(serializer)),)*
+                }
+            }
+
+            /// Does nothing if the entity doesn't have the component
+            pub fn remove(self, world: &mut World, entity: Entity) {
+                match self {
+                    $(SavedComponentKey::$variant => {
+                        world.remove_one::<$ty>(entity).ok();
+                    })*
+                }
+            }
+        }
+
         /// Keep track of which components are saved by this macro
         fn is_saved(type_id: TypeId) -> bool {
             [$(TypeId::of::<$ty>()),*].contains(&type_id)
@@ -139,60 +201,66 @@ macro_rules! saved_components {
 }
 
 saved_components! {
-    "uid" => EntityUid,
-    "entity_kind" => EntityKind,
-    "player_controlled" => PlayerControlledTag,
-    "controlled_by" => ControlledBy,
-    "brain" => AIControllerId,
-    "pose" => Pose,
-    "time" => EntityClock,
-    "activity_state" => ActivityState,
-    "combat_state" => CombatState,
-    "name" => Name,
-    "species" => SpeciesId,
-    "subspecies" => Option<SubspeciesId>,
-    "challenge_rating" => ChallengeRating,
-    "experience_awarded" => ExperienceAwarded,
-    "size" => CreatureSize,
-    "creature_type" => CreatureType,
-    "speed" => Speed,
-    "background" => BackgroundId,
-    "levels" => CharacterLevels,
-    "hit_points" => HitPoints,
-    "life_state" => LifeState,
-    "death_policy" => DeathPolicy,
-    "ability_scores" => AbilityScoreMap,
-    "skills" => SkillSet,
-    "saving_throws" => SavingThrowSet,
-    "resistances" => DamageResistances,
-    "weapon_proficiencies" => WeaponProficiencyMap,
-    "armor_training" => ArmorTrainingMap,
-    "inventory" => Inventory,
-    "loadout" => Loadout,
-    "spellbook" => Spellbook,
-    "resources" => ResourceMap,
-    "effects" => EffectManager,
-    "feats" => Vec<FeatId>,
-    "actions" => ActionMap,
-    "execution_mailbox" => ExecutionMailbox,
-    "cooldowns" => ActionCooldownMap,
-    "factions" => FactionSet,
-    "scratchpad" => Scratchpad,
-    "resting" => Option<RestKind>,
-    "projectile_data" => ProjectileData,
-    "world_item" => WorldItem,
+    "uid" => Uid(EntityUid),
+    "entity_kind" => EntityKind(EntityKind),
+    "player_controlled" => PlayerControlled(PlayerControlledTag),
+    "controlled_by" => ControlledBy(ControlledBy),
+    "brain" => Brain(AIControllerId),
+    "pose" => Pose(Pose),
+    "time" => Time(EntityClock),
+    "activity_state" => ActivityState(ActivityState),
+    "combat_state" => CombatState(CombatState),
+    "name" => Name(Name),
+    "species" => Species(SpeciesId),
+    "subspecies" => Subspecies(Option<SubspeciesId>),
+    "challenge_rating" => ChallengeRating(ChallengeRating),
+    "experience_awarded" => ExperienceAwarded(ExperienceAwarded),
+    "size" => Size(CreatureSize),
+    "creature_type" => CreatureType(CreatureType),
+    "speed" => Speed(Speed),
+    "background" => Background(BackgroundId),
+    "levels" => Levels(CharacterLevels),
+    "hit_points" => HitPoints(HitPoints),
+    "life_state" => LifeState(LifeState),
+    "death_policy" => DeathPolicy(DeathPolicy),
+    "ability_scores" => AbilityScores(AbilityScoreMap),
+    "skills" => Skills(SkillSet),
+    "saving_throws" => SavingThrows(SavingThrowSet),
+    "resistances" => Resistances(DamageResistances),
+    "weapon_proficiencies" => WeaponProficiencies(WeaponProficiencyMap),
+    "armor_training" => ArmorTraining(ArmorTrainingMap),
+    "inventory" => Inventory(Inventory),
+    "loadout" => Loadout(Loadout),
+    "spellbook" => Spellbook(Spellbook),
+    "resources" => Resources(ResourceMap),
+    "effects" => Effects(EffectManager),
+    "feats" => Feats(Vec<FeatId>),
+    "actions" => Actions(ActionMap),
+    "cooldowns" => Cooldowns(ActionCooldownMap),
+    "factions" => Factions(FactionSet),
+    "scratchpad" => Scratchpad(Scratchpad),
+    "resting" => Resting(Option<RestKind>),
+    "projectile_data" => ProjectileData(ProjectileData),
+    "world_item" => WorldItem(WorldItem),
 }
 
-/// Components that are always empty at a save point, so they're rebuilt rather than saved
-fn transient_components(entity_kind: Option<&EntityKind>) -> Option<(Option<ActionExecution>,)> {
+/// Only used while executing an action, so they're always empty at a save point and
+/// rebuilt rather than saved
+type TransientComponents = (Option<ActionExecution>, ExecutionMailbox);
+
+pub(crate) fn transient_components(
+    entity_kind: Option<&EntityKind>,
+) -> Option<TransientComponents> {
     entity_kind
         .is_some_and(|kind| kind.is_creature())
-        .then_some((None,))
+        .then_some((None, None))
 }
 
 /// Whether a component of the given type is expected to be saved
 pub fn should_save(type_id: TypeId) -> bool {
-    is_saved(type_id) || type_id == TypeId::of::<Option<ActionExecution>>()
+    is_saved(type_id)
+        || type_id == TypeId::of::<Option<ActionExecution>>()
+        || type_id == TypeId::of::<ExecutionMailbox>()
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
