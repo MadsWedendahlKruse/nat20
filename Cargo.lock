@@ -1950,6 +1950,7 @@ dependencies = [
  "imgui-winit-support",
  "memoffset",
  "nat20_core",
+ "nat20_net",
  "obj-rs",
  "parry3d",
  "raw-window-handle",

@@ -83,6 +83,9 @@ impl RenderableMutWithContext<(&EngineState, &mut Vec<Command>)> for NavigationD
                         );
                     }
 
+                    // TODO: The geometry isn't replicated, so neither this nor the Polyanya
+                    // parameters show up in our replica
+                    ui.text_disabled("Only affects the server, not what's shown here");
                     if ui.button("Rebuild Navmesh") {
                         commands.push(Command::Debug(DebugCommand::RebuildNavmesh {
                             config: self.navmesh_config.clone().build(),

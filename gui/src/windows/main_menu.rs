@@ -1,3 +1,5 @@
+use std::thread;
+
 use imgui::{ChildFlags, MouseButton};
 use nat20_core::{
     components::{
@@ -8,10 +10,7 @@ use nat20_core::{
     },
     engine::{
         action_prompt::ActionPromptKind,
-        command::{
-            Command, CommandError, CommandOutcome, DebugCommand, HostCommand, HostCommandError,
-            PlayerId,
-        },
+        command::{Command, DebugCommand},
         engine_state::EngineState,
         event::EventScope,
         geometry::{WorldGeometry, WorldGeometrySource},
@@ -21,8 +20,13 @@ use nat20_core::{
     systems::{
         self,
         entities::EntityKind,
-        geometry::{Pose, RaycastFilter, RaycastHitKind, RaycastMode},
+        geometry::{RaycastFilter, RaycastHitKind, RaycastMode},
     },
+};
+use nat20_net::{
+    client::{Client, ClientStatus},
+    connection::Connection,
+    server::Server,
 };
 use parry3d::na::{Matrix4, Point3};
 use strum::IntoEnumIterator;
@@ -48,7 +52,7 @@ use crate::{
             mesh::{Mesh, MeshRenderMode},
         },
     },
-    state::{self, gui_state::GuiState},
+    state::{self, gui_state::GuiState, smooth_poses::SmoothPoses},
     windows::{
         action_bar::action_bar::ActionBarWindow,
         anchor::{self, AUTO_RESIZE, WindowManager},
@@ -60,7 +64,7 @@ use crate::{
         line_of_sight_debug::LineOfSightDebugWindow,
         navigation_debug::NavigationDebugWindow,
         reactions::ReactionsWindow,
-        save_load::{SaveLoadState, SaveLoadWindow},
+        save_load::SaveLoadWindow,
         spawn_predefined::SpawnPredefinedWindow,
         world_item_right_click::WorldItemRightClickWindow,
     },
@@ -68,7 +72,8 @@ use crate::{
 
 pub enum MainMenuState {
     World {
-        engine_state: EngineState,
+        /// The game itself runs on a server, this only knows what it told us
+        client: Client,
         auto_scroll_event_log: bool,
         log_level: LogLevel,
         log_source: usize,
@@ -100,17 +105,12 @@ impl MainMenuWindow {
         initial_config.min_region_size = 4;
         initial_config.max_vertices_per_polygon = 4;
 
-        let geometry = WorldGeometry::try_from(WorldGeometrySource::Cached {
-            identifier: "test_terrain_2".to_string(),
-        })
-        .unwrap();
-
         Self {
             state: MainMenuState::World {
                 auto_scroll_event_log: true,
                 log_level: LogLevel::Info,
                 log_source: 0,
-                engine_state: EngineState::new(geometry),
+                client: host_game(),
                 encounter: None,
                 level_up: None,
                 spawn_predefined: None,
@@ -130,7 +130,7 @@ impl MainMenuWindow {
     pub fn render(&mut self, ui: &imgui::Ui, gui_state: &mut GuiState) {
         match &mut self.state {
             MainMenuState::World {
-                engine_state,
+                client,
                 auto_scroll_event_log,
                 log_level,
                 log_source,
@@ -147,32 +147,75 @@ impl MainMenuWindow {
                 engine_state_debug,
                 save_load,
             } => {
+                client.set_paused(
+                    !*gui_state
+                        .settings
+                        .get::<bool>(state::parameters::UPDATE_ENGINE_STATE),
+                );
+
+                client.set_debugging(
+                    *gui_state
+                        .settings
+                        .get::<bool>(state::parameters::RENDER_ENGINE_STATE_DEBUG),
+                );
+
+                let update = client.update();
+                for rejected in update.rejected {
+                    // TODO: Show this to the player
+                    error!("{:?} was rejected: {}", rejected.id, rejected.reason);
+                }
+                if update.new_world {
+                    // These refer to entities and events of the previous one
+                    gui_state.selected_entity = None;
+                    gui_state.smooth_poses.clear();
+                    *log_source = 0;
+                    *encounter = None;
+                    *creature_debug = None;
+                    *creature_right_click = None;
+                    *world_item_right_click = None;
+                    *action_bar = None;
+                    *reactions = ReactionsWindow::new();
+                    *save_load = None;
+                    // It can be on a different level
+                    gui_state.mesh_cache.remove("world");
+                    gui_state.mesh_cache.remove("navmesh");
+                }
+
+                let (player, engine_state) = match (client.status(), client.replica()) {
+                    (ClientStatus::Joined { player }, Some(replica)) => (*player, replica),
+
+                    (ClientStatus::Disconnected { reason }, _) => {
+                        let reason = reason.as_deref().unwrap_or("Lost the server");
+                        Self::render_message(ui, gui_state, "Disconnected", reason);
+                        return;
+                    }
+
+                    (ClientStatus::Joining | ClientStatus::Joined { .. }, _) => {
+                        Self::render_message(ui, gui_state, "Loading", "Loading the world...");
+                        return;
+                    }
+                };
+
                 let mut commands = Vec::new();
 
                 engine_state_debug.render_mut_with_context(
                     ui,
                     gui_state,
-                    (engine_state, &mut commands),
+                    (engine_state, client.debug_info(), &mut commands),
                 );
 
-                if *gui_state
-                    .settings
-                    .get::<bool>(state::parameters::UPDATE_ENGINE_STATE)
-                {
-                    // TODO: This probably shouldn't be the "real" way to update
-                    // the engine
-                    commands.push(Command::Debug(DebugCommand::Update {
-                        delta_time: ui.io().delta_time,
-                    }));
-                }
+                gui_state
+                    .smooth_poses
+                    .update(&engine_state.world, ui.io().delta_time);
 
-                // In case the selected entity got despawned, deselect it before
-                // the render functions try to access it
-                if let Some(selected_entity) = gui_state.selected_entity
-                    && !engine_state.world.contains(selected_entity)
-                {
-                    gui_state.selected_entity.take();
-                }
+                // Creatures can be despawned or change hands at any time, so check before
+                // the render functions try to access them
+                let is_gone = |entity| !engine_state.world.contains(entity);
+                gui_state.selected_entity = gui_state.selected_entity.filter(|entity| {
+                    systems::control::controller(&engine_state.world, *entity) == Some(player)
+                });
+                creature_debug.take_if(|window| is_gone(window.creature));
+                creature_right_click.take_if(|window| is_gone(window.entity));
 
                 navigation_debug.render_mut_with_context(
                     ui,
@@ -277,7 +320,7 @@ impl MainMenuWindow {
                     );
                 }
                 if let Some(id) = ended_encounter {
-                    systems::combat::end_encounter(engine_state, &id);
+                    commands.push(Command::Debug(DebugCommand::EndEncounter { id }));
                 }
 
                 if let Some(action_bar) = action_bar {
@@ -287,7 +330,11 @@ impl MainMenuWindow {
                         (engine_state, &mut commands),
                     );
                 }
-                reactions.render_mut_with_context(ui, gui_state, (engine_state, &mut commands));
+                reactions.render_mut_with_context(
+                    ui,
+                    gui_state,
+                    (engine_state, &mut commands, player),
+                );
 
                 let mut take_ray_result = false;
                 if let Some(raycast) = &gui_state.cursor_ray_result
@@ -334,7 +381,7 @@ impl MainMenuWindow {
                                         && systems::control::controller(
                                             &engine_state.world,
                                             *entity,
-                                        ) == Some(PlayerId::HOST)
+                                        ) == Some(player)
                                     {
                                         if gui_state
                                             .selected_entity
@@ -378,43 +425,21 @@ impl MainMenuWindow {
                 Self::render_world(ui, gui_state, engine_state);
 
                 for command in commands {
-                    match command.apply(engine_state) {
-                        Ok(CommandOutcome::Applied | CommandOutcome::LoadedWorld) => {}
-
-                        // TODO: The server does this once the GUI is connected to one
-                        Ok(CommandOutcome::CharacterCreated(entity)) => {
-                            Command::Host(HostCommand::AssignOwner {
-                                entity,
-                                player: Some(PlayerId::HOST),
-                            })
-                            .apply(engine_state)
-                            .expect("it was just created");
-                        }
-
-                        Err(error) => {
-                            error!("Failed to apply command: {:?}", error);
-
-                            // TODO: Pretty hacky?
-                            match error {
-                                CommandError::Host(host_command_error) => {
-                                    match host_command_error {
-                                        HostCommandError::LoadError(engine_load_blocker) => {
-                                            save_load.as_mut().map(|window| {
-                                                window.set_state(SaveLoadState::LoadFailed {
-                                                    blocker: engine_load_blocker,
-                                                });
-                                            });
-                                        }
-                                        HostCommandError::EntityNotFound(_) => {}
-                                    }
-                                }
-                                _ => {}
-                            }
-                        }
-                    }
+                    client.send(command);
                 }
             }
         }
+    }
+
+    fn render_message(ui: &imgui::Ui, gui_state: &mut GuiState, title: &str, message: &str) {
+        gui_state.window_manager.render_window(
+            ui,
+            title,
+            &anchor::CENTER,
+            AUTO_RESIZE,
+            &mut true,
+            || ui.text(message),
+        );
     }
 
     fn render_world_menu(
@@ -690,7 +715,10 @@ impl MainMenuWindow {
 
         // TODO: I feel like this should be somewhere else
         for (entity, kind) in engine_state.world.query::<&EntityKind>().iter() {
-            let Some(shape) = systems::geometry::get_shape(&engine_state.world, entity) else {
+            let Some(shape) = gui_state
+                .smooth_poses
+                .get_shape(&engine_state.world, entity)
+            else {
                 continue;
             };
 
@@ -723,12 +751,12 @@ impl MainMenuWindow {
                 if let Some(current_entity) = gui_state.selected_entity
                     && current_entity == entity
                     && let Some(capsule) = shape.shape.as_capsule()
-                    && let Some(foot_position) =
-                        systems::geometry::get_foot_position(&engine_state.world, entity)
                 {
+                    let position = shape.position();
+                    let feet = position.y - capsule.half_height() - capsule.radius;
                     // Render a ring around the feet of the currently selected entity
                     gui_state.line_renderer.add_circle(
-                        [foot_position.x, foot_position.y + 0.1, foot_position.z],
+                        [position.x, feet + 0.1, position.z],
                         capsule.radius + 0.1,
                         Color::White,
                     );
@@ -736,7 +764,7 @@ impl MainMenuWindow {
             }
         }
 
-        Self::render_creature_labels(ui, engine_state, &gui_state.camera);
+        Self::render_creature_labels(ui, engine_state, &gui_state.smooth_poses, &gui_state.camera);
 
         // TODO: Not sure where to put this?
         gui_state.line_renderer.draw(
@@ -746,15 +774,19 @@ impl MainMenuWindow {
         );
     }
 
-    fn render_creature_labels(ui: &imgui::Ui, engine_state: &EngineState, camera: &OrbitCamera) {
+    fn render_creature_labels(
+        ui: &imgui::Ui,
+        engine_state: &EngineState,
+        smooth_poses: &SmoothPoses,
+        camera: &OrbitCamera,
+    ) {
         for (entity, name) in engine_state.world.query::<&Name>().iter() {
-            if let Ok(pose) = engine_state.world.get::<&Pose>(entity) {
-                let translation = pose.translation.vector;
+            if let Some(shape) = smooth_poses.get_shape(&engine_state.world, entity) {
+                let center = shape.position();
                 let pos = camera.world_to_screen(&Point3::new(
-                    translation.x,
-                    translation.y
-                        + systems::geometry::get_height(&engine_state.world, entity).unwrap() * 1.5,
-                    translation.z,
+                    center.x,
+                    center.y + systems::geometry::get_height(&engine_state.world, entity).unwrap(),
+                    center.z,
                 ));
 
                 if let Some((x, y)) = pos {
@@ -782,4 +814,21 @@ impl MainMenuWindow {
             }
         }
     }
+}
+
+/// Starts a server for a new game and joins it. Nobody else can, so for now this is
+/// always single player. The server stops once the client is gone.
+fn host_game() -> Client {
+    let (client_end, server_end) = Connection::in_memory_pair();
+    thread::Builder::new()
+        .name("server".to_string())
+        .spawn(move || {
+            let geometry = WorldGeometry::try_from(WorldGeometrySource::Cached {
+                identifier: "test_terrain_2".to_string(),
+            })
+            .unwrap();
+            Server::new(EngineState::new(geometry), server_end).run();
+        })
+        .expect("failed to start the server thread");
+    Client::new(client_end, "Host", None)
 }

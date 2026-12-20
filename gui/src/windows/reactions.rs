@@ -64,12 +64,12 @@ impl ReactionsWindow {
     }
 }
 
-impl RenderableMutWithContext<(&EngineState, &mut Vec<Command>)> for ReactionsWindow {
+impl RenderableMutWithContext<(&EngineState, &mut Vec<Command>, PlayerId)> for ReactionsWindow {
     fn render_mut_with_context(
         &mut self,
         ui: &imgui::Ui,
         gui_state: &mut GuiState,
-        (engine_state, commands): (&EngineState, &mut Vec<Command>),
+        (engine_state, commands, player): (&EngineState, &mut Vec<Command>, PlayerId),
     ) {
         let mut new_state = None;
 
@@ -95,6 +95,14 @@ impl RenderableMutWithContext<(&EngineState, &mut Vec<Command>)> for ReactionsWi
                         return;
                     }
 
+                    if options
+                        .keys()
+                        .any(|reactor| !engine_state.world.contains(*reactor))
+                    {
+                        new_state = Some(ReactionWindowState::Pending);
+                        return;
+                    }
+
                     let Some(scope) =
                         engine_state.scope_for_entity(*options.keys().next().unwrap())
                     else {
@@ -115,7 +123,7 @@ impl RenderableMutWithContext<(&EngineState, &mut Vec<Command>)> for ReactionsWi
 
                     for (reactor, options) in options {
                         if systems::control::controller(&engine_state.world, *reactor)
-                            != Some(PlayerId::HOST)
+                            != Some(player)
                         {
                             continue;
                         }

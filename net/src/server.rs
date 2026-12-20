@@ -23,6 +23,7 @@ use uuid::Uuid;
 
 use crate::{
     connection::Connection,
+    debug_info::{DebugSection, debug_info},
     protocol::{
         ClientMessage, CommandId, PROTOCOL_VERSION, RejoinToken, ServerConnection, ServerMessage,
     },
@@ -34,12 +35,20 @@ const TICK_DURATION: Duration = Duration::from_nanos(1_000_000_000 / TICK_RATE a
 /// In ticks. Looking for changes takes pretty long, so we don't do it every tick.
 pub(crate) const REPLICATION_INTERVAL: u64 = 3;
 
+/// How often clients hear about changes
+pub const UPDATE_PERIOD: Duration =
+    Duration::from_nanos(TICK_DURATION.as_nanos() as u64 * REPLICATION_INTERVAL);
+
 const HOST: PlayerId = PlayerId::HOST;
 
 pub struct Server {
     engine_state: EngineState,
     replicator: Replicator,
     tick: u64,
+    paused: bool,
+    /// Whether the host wants to see `DebugInfo`
+    debugging: bool,
+    sent_debug_info: Option<Vec<DebugSection>>,
     /// None in singleplayer
     listener: Option<TcpListener>,
     /// Connected, but we don't know who they are until they say `Hello`
@@ -57,6 +66,9 @@ impl Server {
             engine_state,
             replicator: Replicator::default(),
             tick: 0,
+            paused: false,
+            debugging: false,
+            sent_debug_info: None,
             listener: None,
             newcomers: vec![Newcomer {
                 client: host,
@@ -103,6 +115,17 @@ impl Server {
                 ClientMessage::Hello { .. } => warn!("{player:?} said hello again, ignoring it"),
 
                 ClientMessage::Command { id, command } => self.handle_command(player, id, command),
+
+                ClientMessage::SetPaused(paused) if player == HOST => self.paused = paused,
+
+                ClientMessage::SetDebugging(debugging) if player == HOST => {
+                    self.debugging = debugging;
+                    self.sent_debug_info = None;
+                }
+
+                ClientMessage::SetPaused(_) | ClientMessage::SetDebugging(_) => {
+                    warn!("Ignoring {message:?} from {player:?}, it's only for the host")
+                }
             }
         }
 
@@ -114,9 +137,12 @@ impl Server {
             self.leave(player);
         }
 
-        self.engine_state.update(TICK_DURATION.as_secs_f32());
+        if !self.paused {
+            self.engine_state.update(TICK_DURATION.as_secs_f32());
+        }
         self.tick += 1;
         self.replicate();
+        self.send_debug_info();
 
         ControlFlow::Continue(())
     }
@@ -146,6 +172,18 @@ impl Server {
                 });
             }
             player.has_world = true;
+        }
+    }
+
+    /// At the same time as the changes, so the two belong together
+    fn send_debug_info(&mut self) {
+        if !self.debugging || !self.tick.is_multiple_of(REPLICATION_INTERVAL) {
+            return;
+        }
+        let debug_info = debug_info(&self.engine_state);
+        if self.sent_debug_info.as_ref() != Some(&debug_info) {
+            self.send(HOST, ServerMessage::DebugInfo(debug_info.clone()));
+            self.sent_debug_info = Some(debug_info);
         }
     }
 
@@ -225,9 +263,11 @@ impl Server {
                     Err(reason) => newcomer.refuse(reason),
                 },
 
-                Ok(ClientMessage::Command { .. }) => {
-                    newcomer.refuse("Expected a Hello first".to_string())
-                }
+                Ok(
+                    ClientMessage::Command { .. }
+                    | ClientMessage::SetPaused(_)
+                    | ClientMessage::SetDebugging(_),
+                ) => newcomer.refuse("Expected a Hello first".to_string()),
 
                 Err(TryRecvError::Empty) => self.newcomers.push(newcomer),
 

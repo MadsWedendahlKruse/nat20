@@ -6,7 +6,10 @@ use nat20_core::engine::{
 };
 use tracing::{info, warn};
 
-use crate::protocol::{ClientConnection, ClientMessage, CommandId, RejoinToken, ServerMessage};
+use crate::{
+    debug_info::DebugSection,
+    protocol::{ClientConnection, ClientMessage, CommandId, RejoinToken, ServerMessage},
+};
 
 /// One player's side of the game. Knows nothing about how it's drawn, so it can be
 /// tested without a window.
@@ -18,6 +21,9 @@ pub struct Client {
     rejoin_token: Option<RejoinToken>,
     players: BTreeMap<PlayerId, String>,
     next_command_id: CommandId,
+    paused: bool,
+    debugging: bool,
+    debug_info: Vec<DebugSection>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -32,6 +38,15 @@ pub enum ClientStatus {
         /// Only if the server told us why
         reason: Option<String>,
     },
+}
+
+/// What happened in a [`Client::update`]
+#[derive(Debug, Default)]
+pub struct ClientUpdate {
+    /// The commands the server turned down
+    pub rejected: Vec<RejectedCommand>,
+    /// The replica was replaced, so entities and events from before don't exist anymore
+    pub new_world: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -55,26 +70,29 @@ impl Client {
             rejoin_token,
             players: BTreeMap::new(),
             next_command_id: CommandId(0),
+            paused: false,
+            debugging: false,
+            debug_info: Vec::new(),
         };
         client.send_message(ClientMessage::hello(client.name.clone(), rejoin_token));
         client
     }
 
-    /// Handles everything that arrived since the last call and returns the commands
-    /// the server turned down. Never blocks, so it's fine to call every frame.
-    pub fn update(&mut self) -> Vec<RejectedCommand> {
-        let mut rejected = Vec::new();
+    /// Handles everything that arrived since the last call. Never blocks, so it's fine
+    /// to call every frame.
+    pub fn update(&mut self) -> ClientUpdate {
+        let mut update = ClientUpdate::default();
         while !matches!(self.status, ClientStatus::Disconnected { .. }) {
             match self.connection.try_recv() {
-                Ok(message) => rejected.extend(self.handle_message(message)),
+                Ok(message) => self.handle_message(message, &mut update),
                 Err(TryRecvError::Empty) => break,
                 Err(TryRecvError::Disconnected) => self.disconnected(None),
             }
         }
-        rejected
+        update
     }
 
-    fn handle_message(&mut self, message: ServerMessage) -> Option<RejectedCommand> {
+    fn handle_message(&mut self, message: ServerMessage, update: &mut ClientUpdate) {
         match message {
             ServerMessage::Welcome {
                 player,
@@ -89,7 +107,10 @@ impl Client {
             ServerMessage::Refused { reason } => self.disconnected(Some(reason)),
 
             ServerMessage::World(snapshot) => match snapshot.into_replica() {
-                Ok(replica) => self.replica = Some(replica),
+                Ok(replica) => {
+                    self.replica = Some(replica);
+                    update.new_world = true;
+                }
                 Err(error) => {
                     self.disconnected(Some(format!("Failed to load the world: {error:?}")))
                 }
@@ -103,8 +124,10 @@ impl Client {
                 changes.apply(replica);
             }
 
+            ServerMessage::DebugInfo(debug_info) => self.debug_info = debug_info,
+
             ServerMessage::CommandRejected { id, reason } => {
-                return Some(RejectedCommand { id, reason });
+                update.rejected.push(RejectedCommand { id, reason });
             }
 
             ServerMessage::PlayerJoined { player, name } => {
@@ -115,7 +138,6 @@ impl Client {
                 self.players.remove(&player);
             }
         }
-        None
     }
 
     fn disconnected(&mut self, reason: Option<String>) {
@@ -130,6 +152,29 @@ impl Client {
         self.next_command_id = CommandId(id.0 + 1);
         self.send_message(ClientMessage::Command { id, command });
         id
+    }
+
+    /// Only does something for the host. Can be called every frame, since it's only
+    /// sent when it changes.
+    pub fn set_paused(&mut self, paused: bool) {
+        if self.paused != paused {
+            self.paused = paused;
+            self.send_message(ClientMessage::SetPaused(paused));
+        }
+    }
+
+    /// Whether to keep `debug_info` up to date. Like `set_paused`, it only does
+    /// something for the host and can be called every frame.
+    pub fn set_debugging(&mut self, debugging: bool) {
+        if self.debugging != debugging {
+            self.debugging = debugging;
+            self.send_message(ClientMessage::SetDebugging(debugging));
+        }
+    }
+
+    /// What the server knows that isn't in the replica, as text
+    pub fn debug_info(&self) -> &[DebugSection] {
+        &self.debug_info
     }
 
     fn send_message(&self, message: ClientMessage) {
@@ -175,6 +220,7 @@ mod tests {
             id::ActionId,
             items::equipment::weapon::WeaponKind,
             ownership::OwnedBy,
+            time::EntityClock,
         },
         engine::{
             action_prompt::{ActionData, ActionDecision, ActionDecisionKind, ActionPromptKind},
@@ -239,7 +285,7 @@ mod tests {
         assert!(server.tick().is_continue());
         clients
             .iter_mut()
-            .map(|client| client.update().into_iter().map(|r| r.id).collect())
+            .map(|client| client.update().rejected.iter().map(|r| r.id).collect())
             .collect()
     }
 
@@ -341,6 +387,41 @@ mod tests {
     }
 
     #[test]
+    fn only_the_host_can_pause() {
+        let mut scenario = Scenario::new();
+        scenario.spawn_hero("hero", "hero.fighter").spawn();
+        let hero = scenario.entity("hero");
+        let (mut server, mut host) = server_with_world(scenario.engine_state);
+        let mut guest = join(&mut server, "Guest", None);
+        sync(&mut server, &mut [&mut host, &mut guest]);
+
+        let mut time_passes = |host: &mut Client, guest: &mut Client| {
+            let clock = |server: &Server| {
+                let world = &server.engine_state().world;
+                format!("{:?}", world.get::<&EntityClock>(hero).unwrap())
+            };
+            let before = clock(&server);
+            sync(&mut server, &mut [host, guest]);
+            clock(&server) != before
+        };
+        assert!(time_passes(&mut host, &mut guest));
+
+        guest.set_paused(true);
+        assert!(time_passes(&mut host, &mut guest));
+
+        host.set_paused(true);
+        assert!(!time_passes(&mut host, &mut guest));
+
+        // Commands still work, so the host can step through it
+        host.send(Command::Debug(DebugCommand::Update { delta_time: 0.1 }));
+        assert!(time_passes(&mut host, &mut guest));
+        assert!(!time_passes(&mut host, &mut guest));
+
+        host.set_paused(false);
+        assert!(time_passes(&mut host, &mut guest));
+    }
+
+    #[test]
     fn loading_a_save_replaces_everyones_world() {
         let mut scenario = Scenario::new();
         scenario.spawn_hero("hero", "hero.fighter").spawn();
@@ -374,10 +455,8 @@ mod tests {
         sync(&mut server, &mut [&mut host, &mut guest]);
     }
 
-    /// The game waits for their reaction while they're gone, and they can still
-    /// answer it once they're back
-    #[test]
-    fn rejoining_during_your_own_reaction() {
+    /// The host's fighter attacks the guest's wizard, who can react with Shield
+    fn waiting_for_a_reaction() -> (EngineState, Entity) {
         let mut scenario = Scenario::new();
         scenario.spawn_hero("attacker", "hero.fighter").spawn();
         scenario
@@ -395,8 +474,55 @@ mod tests {
             .target_entity("defender")
             .perform();
         let defender = scenario.entity("defender");
+        (scenario.engine_state, defender)
+    }
 
-        let (mut server, mut host) = server_with_world(scenario.engine_state);
+    #[test]
+    fn host_can_see_what_is_not_replicated() {
+        fn executions(client: &Client) -> Vec<&str> {
+            client
+                .debug_info()
+                .iter()
+                .filter(|section| section.title == "Action Executions")
+                .flat_map(|section| &section.entries)
+                .map(|entry| entry.label.as_str())
+                .collect()
+        }
+
+        let (engine_state, defender) = waiting_for_a_reaction();
+        let (mut server, mut host) = server_with_world(engine_state);
+        let mut guest = join(&mut server, "Guest", None);
+        sync(&mut server, &mut [&mut host, &mut guest]);
+        assert!(host.debug_info().is_empty());
+
+        host.set_debugging(true);
+        guest.set_debugging(true);
+        sync(&mut server, &mut [&mut host, &mut guest]);
+        assert!(guest.debug_info().is_empty());
+        let labels = executions(&host);
+        assert_eq!(labels.len(), 1);
+        assert!(labels[0].contains("action.melee_attack"), "{labels:?}");
+
+        let decision = reaction_to_shield(&guest, defender).unwrap();
+        guest.send(Command::Action(ActionCommand::Activity(Activity::Act {
+            action: decision,
+        })));
+        let mut syncs = 0;
+        while !executions(&host).is_empty() {
+            sync(&mut server, &mut [&mut host, &mut guest]);
+            syncs += 1;
+            assert!(syncs < 200, "the attack should have finished");
+        }
+        assert!(can_save(server.engine_state()).is_ok());
+    }
+
+    /// The game waits for their reaction while they're gone, and they can still
+    /// answer it once they're back
+    #[test]
+    fn rejoining_during_your_own_reaction() {
+        let (engine_state, defender) = waiting_for_a_reaction();
+
+        let (mut server, mut host) = server_with_world(engine_state);
         let mut guest = join(&mut server, "Guest", None);
         sync(&mut server, &mut [&mut host, &mut guest]);
         let before = reaction_to_shield(&guest, defender).expect("should be asked to react");
@@ -508,7 +634,7 @@ mod tests {
             let mut rejected = Vec::new();
             while !done(client, &rejected) {
                 assert!(Instant::now() < deadline, "stuck at {:?}", client.status());
-                rejected.extend(client.update());
+                rejected.extend(client.update().rejected);
                 thread::sleep(Duration::from_millis(1));
             }
         }

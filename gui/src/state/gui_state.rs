@@ -16,7 +16,7 @@ use crate::{
         mesh::{Mesh, MeshRenderMode},
         program::BasicProgram,
     },
-    state::settings::GuiSettings,
+    state::{settings::GuiSettings, smooth_poses::SmoothPoses},
     windows::anchor::WindowManager,
 };
 
@@ -55,6 +55,9 @@ pub struct GuiState {
     /// The entity currently selected. This can be used for various purposes, so
     /// it lives here in the GUI state :^)
     pub selected_entity: Option<Entity>,
+
+    /// Where to draw everything
+    pub smooth_poses: SmoothPoses,
 
     /// The render mode for each creature entity. Mostly used for highlighting
     /// creatures within an AoE, etc.
@@ -104,6 +107,7 @@ impl GuiState {
             mesh_cache: BTreeMap::new(),
             cursor_ray_result: None,
             selected_entity: None,
+            smooth_poses: SmoothPoses::default(),
             creature_render_mode: HashMap::default(),
         }
     }

@@ -6,11 +6,11 @@ use nat20_core::{
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::connection::Connection;
+use crate::{connection::Connection, debug_info::DebugSection};
 
 /// Increase this whenever the messages change shape. `Hello` and `Refused` should
 /// keep theirs, or an outdated client can't be told that it's outdated.
-pub const PROTOCOL_VERSION: u32 = 2;
+pub const PROTOCOL_VERSION: u32 = 3;
 
 pub type ClientConnection = Connection<ClientMessage, ServerMessage>;
 pub type ServerConnection = Connection<ServerMessage, ClientMessage>;
@@ -39,6 +39,11 @@ pub enum ClientMessage {
     },
     /// Doesn't say which player it's from, the server knows that from the connection
     Command { id: CommandId, command: Command },
+    /// Only for the host. Commands are still handled while the game is paused.
+    // Not a `Command`, since it's the server that keeps time and not the engine
+    SetPaused(bool),
+    /// Only for the host. Whether to send `DebugInfo`.
+    SetDebugging(bool),
 }
 
 impl ClientMessage {
@@ -71,6 +76,8 @@ pub enum ServerMessage {
         tick: u64,
         changes: Changes,
     },
+    /// Replaces the previous one
+    DebugInfo(Vec<DebugSection>),
     /// There's no counterpart for accepted commands, their effects just show up in
     /// a `Tick`
     CommandRejected {
@@ -129,6 +136,8 @@ mod tests {
     };
     use serde::de::DeserializeOwned;
 
+    use crate::debug_info::DebugEntry;
+
     use super::*;
 
     /// `Command` has no `PartialEq`, but its `Debug` output shows every field
@@ -156,6 +165,12 @@ mod tests {
                 rejoin_token,
             });
         }
+    }
+
+    #[test]
+    fn host_settings_round_trip() {
+        assert_round_trips(ClientMessage::SetPaused(true));
+        assert_round_trips(ClientMessage::SetDebugging(true));
     }
 
     #[test]
@@ -264,6 +279,13 @@ mod tests {
                     ..Changes::default()
                 },
             },
+            ServerMessage::DebugInfo(vec![DebugSection {
+                title: "Action Executions".to_string(),
+                entries: vec![DebugEntry {
+                    label: "Hero".to_string(),
+                    text: "Nothing\nspecial".to_string(),
+                }],
+            }]),
             ServerMessage::CommandRejected {
                 id: CommandId(7),
                 reason: "Not your turn".to_string(),

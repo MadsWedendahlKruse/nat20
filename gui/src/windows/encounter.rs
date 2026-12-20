@@ -47,6 +47,10 @@ impl ImguiRenderableMutWithContext<(&EngineState, &mut Vec<Command>, &mut Option
             &mut Option<EncounterId>,
         ),
     ) {
+        // They can be despawned while the window is open
+        self.participants
+            .retain(|entity| engine_state.world.contains(*entity));
+
         ui.separator_with_text("Encounter creation");
         ui.text("Select participants:");
 

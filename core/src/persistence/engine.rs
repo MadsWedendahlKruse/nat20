@@ -67,6 +67,18 @@ pub(crate) fn serialize_unchecked(engine_state: &EngineState) -> serde_json::Res
     serde_json::to_string(&SaveFileRef::from(engine_state))
 }
 
+/// Everything about loading a save that the player may have to decide on, without
+/// actually loading it. The result can still be loaded with either policy.
+pub fn read_save_file(
+    save_file_source: impl Into<SaveFileSource>,
+    policy: LoadPolicy,
+) -> Result<SaveFile, EngineLoadBlocker> {
+    let save_file = SaveFile::try_from(save_file_source.into())?;
+    Ok(persistence::registry::validate_registry_references(
+        save_file, policy,
+    )?)
+}
+
 /// Loads the engine state from the specified [`SaveFileSource`].
 /// The `policy` parameter determines how registry references are validated.
 /// Returns the reconstructed [`EngineState`] if successful.
@@ -74,10 +86,7 @@ pub fn load_engine_state(
     save_file_source: impl Into<SaveFileSource>,
     policy: LoadPolicy,
 ) -> Result<EngineState, EngineLoadBlocker> {
-    let save_file = persistence::registry::validate_registry_references(
-        SaveFile::try_from(save_file_source.into())?,
-        policy,
-    )?;
+    let save_file = read_save_file(save_file_source, policy)?;
 
     let mut engine_state = EngineState {
         world: save_file.world,

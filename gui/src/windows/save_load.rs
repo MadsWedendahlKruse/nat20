@@ -38,11 +38,18 @@ impl SaveLoadWindow {
     }
 
     fn load(&mut self, source: SaveFileSource, policy: LoadPolicy, commands: &mut Vec<Command>) {
-        commands.push(Command::Host(HostCommand::Load { source, policy }));
-    }
-
-    pub fn set_state(&mut self, state: SaveLoadState) {
-        self.state = state;
+        // Checked here rather than by the server, since it's the player who has to
+        // decide what to do if something is missing
+        match persistence::engine::read_save_file(source, policy) {
+            Ok(save_file) => {
+                self.state = SaveLoadState::SaveLoad;
+                commands.push(Command::Host(HostCommand::Load {
+                    source: save_file.into(),
+                    policy,
+                }));
+            }
+            Err(blocker) => self.state = SaveLoadState::LoadFailed { blocker },
+        }
     }
 }
 

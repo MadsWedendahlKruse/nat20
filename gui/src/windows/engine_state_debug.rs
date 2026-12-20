@@ -1,9 +1,6 @@
 use imgui::TreeNodeFlags;
 use nat20_core::{
-    components::{
-        actions::execution::{ActionExecution, ExecutionMailbox},
-        activity::ActivityState,
-    },
+    components::activity::ActivityState,
     engine::{
         command::{Command, DebugCommand},
         engine_state::EngineState,
@@ -11,12 +8,15 @@ use nat20_core::{
     systems::{self, entities::EntityKind},
 };
 
+use nat20_net::debug_info::DebugSection;
+
 use crate::{
     render::common::utils::RenderableMutWithContext,
     state::{self, gui_state::GuiState},
     windows::anchor,
 };
 
+/// Shows our replica, and what the server tells us about the things that aren't in it
 pub struct EngineStateDebugWindow {
     step_size: f32,
 }
@@ -27,12 +27,14 @@ impl EngineStateDebugWindow {
     }
 }
 
-impl RenderableMutWithContext<(&EngineState, &mut Vec<Command>)> for EngineStateDebugWindow {
+impl RenderableMutWithContext<(&EngineState, &[DebugSection], &mut Vec<Command>)>
+    for EngineStateDebugWindow
+{
     fn render_mut_with_context(
         &mut self,
         ui: &imgui::Ui,
         gui_state: &mut GuiState,
-        (engine_state, commands): (&EngineState, &mut Vec<Command>),
+        (engine_state, debug_info, commands): (&EngineState, &[DebugSection], &mut Vec<Command>),
     ) {
         let mut engine_state_debug_open = *gui_state
             .settings
@@ -75,41 +77,31 @@ impl RenderableMutWithContext<(&EngineState, &mut Vec<Command>)> for EngineState
 
                 render_event_log(ui, engine_state);
 
-                render_event_dispatcher(ui, engine_state);
-
-                // TODO: Since these are no longer stored on the EngineState, should
-                // they live somewhere else?
-                if ui.collapsing_header("Action Executions", TreeNodeFlags::empty()) {
-                    for (actor, (execution,)) in
-                        engine_state.world.query::<(&ActionExecution,)>().iter()
-                    {
-                        ui.indent();
-                        if ui.collapsing_header(
-                            format!("Action Instance {:?}", actor),
-                            TreeNodeFlags::empty(),
-                        ) {
-                            ui.text(format!("{:#?}", execution));
-                        }
-                        ui.unindent();
-                    }
-                }
-
-                if ui.collapsing_header("Execution Mailbox", TreeNodeFlags::empty()) {
-                    for (actor, (mailbox,)) in
-                        engine_state.world.query::<(&ExecutionMailbox,)>().iter()
-                    {
-                        ui.indent();
-                        if ui.collapsing_header(
-                            format!("Mailbox for {:?}", actor),
-                            TreeNodeFlags::empty(),
-                        ) {
-                            ui.text(format!("{:#?}", mailbox));
-                        }
-                        ui.unindent();
-                    }
+                for section in debug_info {
+                    render_debug_section(ui, section);
                 }
             },
         );
+    }
+}
+
+fn render_debug_section(ui: &imgui::Ui, section: &DebugSection) {
+    // `###` keeps it open when the number of entries changes
+    let header = format!(
+        "{} ({})###{}",
+        section.title,
+        section.entries.len(),
+        section.title
+    );
+    if ui.collapsing_header(header, TreeNodeFlags::empty()) {
+        ui.indent();
+        for entry in &section.entries {
+            let label = format!("{}##{}", entry.label, section.title);
+            if ui.collapsing_header(label, TreeNodeFlags::empty()) {
+                ui.text(&entry.text);
+            }
+        }
+        ui.unindent();
     }
 }
 
@@ -216,21 +208,6 @@ fn render_event_log(ui: &imgui::Ui, engine_state: &EngineState) {
             }
         }
 
-        if ui.collapsing_header("Reactors", TreeNodeFlags::empty()) {
-            for (event_id, reactors) in engine_state.event_log.reactors.iter() {
-                ui.indent();
-                if ui.collapsing_header(
-                    format!("Event {:?} Reactors", event_id),
-                    TreeNodeFlags::empty(),
-                ) {
-                    for reactor in reactors {
-                        ui.text(format!("{:?}", reactor));
-                    }
-                }
-                ui.unindent();
-            }
-        }
-
         if ui.collapsing_header("Action Events", TreeNodeFlags::empty()) {
             for (action_instance_id, event_id) in engine_state.event_log.action_events.iter() {
                 ui.text(format!(
@@ -239,29 +216,6 @@ fn render_event_log(ui: &imgui::Ui, engine_state: &EngineState) {
                 ));
             }
         }
-        ui.unindent();
-    }
-}
-
-fn render_event_dispatcher(ui: &imgui::Ui, engine_state: &EngineState) {
-    if ui.collapsing_header("Event Dispatcher", TreeNodeFlags::empty()) {
-        ui.indent();
-
-        if ui.collapsing_header("Listeners", TreeNodeFlags::empty()) {
-            for (listener_id, listener) in engine_state.event_dispatcher.listeners() {
-                ui.indent();
-                if ui.collapsing_header(
-                    format!("Listener {:?}:", listener_id),
-                    TreeNodeFlags::empty(),
-                ) {
-                    ui.text(format!("source: {:#?}", listener.source));
-                    ui.text(format!("kinds: {:#?}", listener.kinds));
-                    ui.text(format!("one_shot: {:#?}", listener.one_shot));
-                }
-                ui.unindent();
-            }
-        }
-
         ui.unindent();
     }
 }
