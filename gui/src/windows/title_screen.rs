@@ -10,16 +10,18 @@ use crate::{
     windows::{
         anchor::{self, AUTO_RESIZE},
         main_menu::{GameSetup, MenuAction},
+        multiplayer::{MultiplayerAction, MultiplayerPage},
         save_load::{LoadGameAction, LoadGamePage, time_since},
     },
 };
 
-const BUTTON_SIZE: [f32; 2] = [120.0, 23.0];
+pub const BUTTON_SIZE: [f32; 2] = [120.0, 23.0];
 
 enum TitlePage {
     Main { newest_save: Option<SaveEntry> },
     NewGame { levels: Vec<String> },
     LoadGame(LoadGamePage),
+    Multiplayer(MultiplayerPage),
 }
 
 impl TitlePage {
@@ -49,7 +51,12 @@ impl TitleScreen {
     }
 
     pub fn back(&mut self) {
-        self.page = TitlePage::main();
+        self.open(TitlePage::main());
+    }
+
+    /// Stays on the current page, so the player can correct what they entered
+    pub fn show_message(&mut self, message: String) {
+        self.message = Some(message);
     }
 
     fn open(&mut self, page: TitlePage) {
@@ -87,7 +94,10 @@ impl TitleScreen {
                 ui.separator_with_text("Level");
                 if let Some(index) = render_uniform_buttons(ui, &*levels) {
                     let level = levels[index].clone();
-                    return Some(MenuAction::StartGame(GameSetup::New { level }));
+                    return Some(MenuAction::StartGame {
+                        setup: GameSetup::New { level },
+                        address: None,
+                    });
                 }
                 ui.separator();
                 if ui.button("Back") {
@@ -97,8 +107,23 @@ impl TitleScreen {
             }
 
             TitlePage::LoadGame(page) => match page.render(ui)? {
-                LoadGameAction::Load(save) => Some(MenuAction::StartGame(GameSetup::Load(save))),
+                LoadGameAction::Load(save) => Some(MenuAction::StartGame {
+                    setup: GameSetup::Load(save),
+                    address: None,
+                }),
                 LoadGameAction::Back => {
+                    self.back();
+                    None
+                }
+            },
+
+            TitlePage::Multiplayer(page) => match page.render(ui)? {
+                MultiplayerAction::Host { address, save } => Some(MenuAction::StartGame {
+                    setup: GameSetup::Load(save),
+                    address: Some(address),
+                }),
+                MultiplayerAction::Join { address } => Some(MenuAction::JoinGame { address }),
+                MultiplayerAction::Back => {
                     self.back();
                     None
                 }
@@ -132,7 +157,10 @@ impl TitleScreen {
                 let mut page = LoadGamePage::new();
                 let loaded = page.load(&save.name, &save.path);
                 self.open(TitlePage::LoadGame(page));
-                return loaded.map(|save| MenuAction::StartGame(GameSetup::Load(save)));
+                return loaded.map(|save| MenuAction::StartGame {
+                    setup: GameSetup::Load(save),
+                    address: None,
+                });
             }
         }
         if render_button("New game", false) {
@@ -143,6 +171,9 @@ impl TitleScreen {
         }
         if render_button("Load game", no_saves) {
             self.open(TitlePage::LoadGame(LoadGamePage::new()));
+        }
+        if render_button("Multiplayer", false) {
+            self.open(TitlePage::Multiplayer(MultiplayerPage::Main));
         }
         if render_button("Settings", false) {
             return Some(MenuAction::OpenSettings);

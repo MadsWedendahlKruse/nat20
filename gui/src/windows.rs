@@ -8,6 +8,7 @@ pub mod game_menu;
 pub mod level_up;
 pub mod line_of_sight_debug;
 pub mod main_menu;
+pub mod multiplayer;
 pub mod navigation_debug;
 pub mod reactions;
 pub mod save_load;

@@ -1,4 +1,9 @@
-use std::{ops::ControlFlow, thread};
+use std::{
+    io,
+    net::{SocketAddr, TcpListener, TcpStream},
+    ops::ControlFlow,
+    thread,
+};
 
 use imgui::Key;
 use nat20_core::{
@@ -23,7 +28,14 @@ enum MainMenuState {
 
 /// What a screen can't do by itself, usually because it replaces the screen
 pub enum MenuAction {
-    StartGame(GameSetup),
+    StartGame {
+        setup: GameSetup,
+        /// What to listen on for others, `None` in single player
+        address: Option<SocketAddr>,
+    },
+    JoinGame {
+        address: String,
+    },
     OpenSettings,
     ToTitle {
         /// Why we're back, if it wasn't the player's choice
@@ -63,13 +75,20 @@ impl MainMenuWindow {
         };
 
         match action {
-            Some(MenuAction::StartGame(setup)) => {
+            Some(MenuAction::StartGame { setup, address }) => {
                 let loaded = match &setup {
                     GameSetup::New { .. } => None,
                     GameSetup::Load(save) => Some(save.name.clone()),
                 };
-                self.state = MainMenuState::World(WorldScreen::new(host_game(setup), loaded));
+                match host_game(setup, address) {
+                    Ok(client) => self.enter_world(client, loaded),
+                    Err(error) => self.show_message(format!("Failed to host the game: {error}")),
+                }
             }
+            Some(MenuAction::JoinGame { address }) => match join_game(&address) {
+                Ok(client) => self.enter_world(client, None),
+                Err(error) => self.show_message(format!("Failed to join {address}: {error}")),
+            },
             Some(MenuAction::OpenSettings) => self.settings_open = true,
             // Dropping the client also stops the server, if it was ours
             Some(MenuAction::ToTitle { message }) => {
@@ -79,6 +98,19 @@ impl MainMenuWindow {
             None => {}
         }
         ControlFlow::Continue(())
+    }
+
+    fn enter_world(&mut self, client: Client, loaded: Option<String>) {
+        self.state = MainMenuState::World(WorldScreen::new(client, loaded));
+    }
+
+    fn show_message(&mut self, message: String) {
+        match &mut self.state {
+            MainMenuState::Title(title) => title.show_message(message),
+            MainMenuState::World(_) => {
+                self.state = MainMenuState::Title(TitleScreen::new(Some(message)));
+            }
+        }
     }
 
     fn handle_escape(&mut self) {
@@ -127,21 +159,37 @@ impl GameSetup {
     }
 }
 
-/// Starts a server for a game and joins it. Nobody else can, so for now this is
-/// always single player. The server stops once the client is gone.
-fn host_game(setup: GameSetup) -> Client {
+/// Starts a server for a game and joins it. The server stops once the client is gone.
+/// Others can only join if there's an `address` to listen on.
+fn host_game(setup: GameSetup, address: Option<SocketAddr>) -> io::Result<Client> {
+    // Not on the server thread, so the menu can show what went wrong
+    let listener = address.map(TcpListener::bind).transpose()?;
     let (client_end, server_end) = Connection::in_memory_pair();
+
     thread::Builder::new()
         .name("server".to_string())
         .spawn(move || match setup.build() {
-            Ok(engine_state) => Server::new(engine_state, server_end).run(),
+            Ok(engine_state) => {
+                let mut server = Server::new(engine_state, server_end);
+                if let Some(listener) = listener {
+                    server
+                        .listen(listener)
+                        .expect("failed to listen for players");
+                }
+                server.run()
+            }
             Err(reason) => {
                 // The player can have left already
                 let _ = server_end.send(ServerMessage::Refused { reason });
             }
-        })
-        .expect("failed to start the server thread");
-    Client::new(client_end, "Host", None)
+        })?;
+
+    Ok(Client::new(client_end, "Host", None))
+}
+
+fn join_game(address: &str) -> io::Result<Client> {
+    let connection = Connection::tcp(TcpStream::connect(address)?)?;
+    Ok(Client::new(connection, "Join", None))
 }
 
 #[cfg(test)]
@@ -170,9 +218,13 @@ mod tests {
         let levels = geometry::cached_levels().unwrap();
         assert!(!levels.is_empty());
         for level in levels {
-            let mut client = host_game(GameSetup::New {
-                level: level.clone(),
-            });
+            let mut client = host_game(
+                GameSetup::New {
+                    level: level.clone(),
+                },
+                None,
+            )
+            .unwrap();
             update_until(&mut client, |client| {
                 client.replica().is_some()
                     || matches!(client.status(), ClientStatus::Disconnected { .. })
@@ -188,11 +240,15 @@ mod tests {
         let source =
             persistence::engine::save_engine_state(&engine_state, SaveFileTarget::String).unwrap();
         let policy = LoadPolicy::Strict;
-        let mut client = host_game(GameSetup::Load(CheckedSave {
-            name: "Test".to_string(),
-            save_file: persistence::engine::read_save_file(source, policy).unwrap(),
-            policy,
-        }));
+        let mut client = host_game(
+            GameSetup::Load(CheckedSave {
+                name: "Test".to_string(),
+                save_file: persistence::engine::read_save_file(source, policy).unwrap(),
+                policy,
+            }),
+            None,
+        )
+        .unwrap();
         update_until(&mut client, |client| {
             client.replica().is_some()
                 || matches!(client.status(), ClientStatus::Disconnected { .. })
@@ -203,9 +259,13 @@ mod tests {
 
     #[test]
     fn player_is_told_why_a_level_does_not_load() {
-        let mut client = host_game(GameSetup::New {
-            level: "no_such_level".to_string(),
-        });
+        let mut client = host_game(
+            GameSetup::New {
+                level: "no_such_level".to_string(),
+            },
+            None,
+        )
+        .unwrap();
         update_until(&mut client, |client| {
             matches!(client.status(), ClientStatus::Disconnected { .. })
         });
@@ -213,5 +273,36 @@ mod tests {
             unreachable!()
         };
         assert!(reason.as_ref().unwrap().contains("no_such_level"));
+    }
+
+    fn test_terrain() -> GameSetup {
+        GameSetup::New {
+            level: "test_terrain".to_string(),
+        }
+    }
+
+    #[test]
+    fn a_hosted_game_can_be_joined() {
+        // Let the OS find a free port, then release it for the server
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        drop(listener);
+
+        let mut host = host_game(test_terrain(), Some(address)).unwrap();
+        let mut guest = join_game(&address.to_string()).unwrap();
+        update_until(&mut host, |client| client.replica().is_some());
+        update_until(&mut guest, |client| client.replica().is_some());
+    }
+
+    #[test]
+    fn hosting_on_a_taken_port_is_an_error() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        assert!(host_game(test_terrain(), Some(address)).is_err());
+    }
+
+    #[test]
+    fn joining_a_bad_address_is_an_error() {
+        assert!(join_game("not an address").is_err());
     }
 }
