@@ -4,12 +4,12 @@ use crate::{
     components::{
         actions::action::ActionConditionResolution,
         activity::{Activity, ActivityError},
-        ai::{ControlledBy, PlayerControlledTag},
         d20::D20CheckDC,
         damage::DamageRollResult,
         id::{ItemId, Name},
         items::{equipment::slots::EquipmentSlot, inventory::InventoryItemIdentifier},
         level::CharacterLevels,
+        ownership::OwnedBy,
         resource::RechargeRule,
         time::TimeStep,
     },
@@ -41,6 +41,9 @@ use serde::{Deserialize, Serialize};
 pub struct PlayerId(pub u32);
 
 impl PlayerId {
+    /// The player whose machine the server is running on
+    pub const HOST: Self = PlayerId(0);
+
     pub fn new(id: u32) -> Self {
         PlayerId(id)
     }
@@ -101,8 +104,6 @@ impl Command {
                 .apply(engine_state)
                 .map_err(CommandError::Inventory)?,
             Command::Character(character_command) => {
-                // Currently this is the only command that needs a follow up.
-                // Expand to other commands if relevant in the future
                 return character_command
                     .apply(engine_state)
                     .map_err(CommandError::Character);
@@ -110,9 +111,11 @@ impl Command {
             Command::Host(host_command) => host_command
                 .apply(engine_state)
                 .map_err(CommandError::Host)?,
-            Command::Debug(debug_command) => debug_command
-                .apply(engine_state)
-                .map_err(CommandError::Debug)?,
+            Command::Debug(debug_command) => {
+                return debug_command
+                    .apply(engine_state)
+                    .map_err(CommandError::Debug);
+            }
         }
 
         Ok(CommandOutcome::Applied)
@@ -329,7 +332,7 @@ pub enum HostCommand {
         policy: LoadPolicy,
     },
     /// Decide which player a creature belongs to, if any
-    AssignControl {
+    AssignOwner {
         entity: Entity,
         player: Option<PlayerId>,
     },
@@ -345,15 +348,15 @@ impl HostCommand {
                 Ok(())
             }
 
-            HostCommand::AssignControl { entity, player } => {
+            HostCommand::AssignOwner { entity, player } => {
                 let world = &mut engine_state.world;
                 if !world.contains(entity) {
                     return Err(HostCommandError::EntityNotFound(entity));
                 }
                 match player {
-                    Some(player) => world.insert_one(entity, ControlledBy(player)).ok(),
-                    // Fails if no one controlled it, which is fine
-                    None => world.remove_one::<ControlledBy>(entity).map(|_| ()).ok(),
+                    Some(player) => world.insert_one(entity, OwnedBy(player)).ok(),
+                    // Fails if no one owned it, which is fine
+                    None => world.remove_one::<OwnedBy>(entity).map(|_| ()).ok(),
                 };
                 Ok(())
             }
@@ -408,10 +411,6 @@ pub enum DebugCommand {
         entities: Vec<Entity>,
         rest_kind: RestKind,
     },
-    TogglePlayerControl {
-        entity: Entity,
-        player_controlled: bool,
-    },
     SetPosition {
         entity: Entity,
         pose: Pose,
@@ -444,11 +443,11 @@ pub enum DebugCommand {
 }
 
 impl DebugCommand {
-    fn apply(self, engine_state: &mut EngineState) -> Result<(), DebugCommandError> {
+    fn apply(self, engine_state: &mut EngineState) -> Result<CommandOutcome, DebugCommandError> {
         match self {
             DebugCommand::Despawn { entity } => {
                 engine_state.world.despawn(entity).ok();
-                Ok(())
+                Ok(CommandOutcome::Applied)
             }
 
             DebugCommand::Spawn { template } => {
@@ -461,7 +460,13 @@ impl DebugCommand {
                 if let Ok(mut name) = engine_state.world.get::<&mut Name>(entity) {
                     *name = Name::new(format!("{} ({:?})", name.as_str(), entity));
                 }
-                Ok(())
+
+                Ok(match template {
+                    SpawnTemplate::Character { .. } => CommandOutcome::CharacterCreated(entity),
+                    SpawnTemplate::Monster { .. } | SpawnTemplate::WorldItem(_) => {
+                        CommandOutcome::Applied
+                    }
+                })
             }
 
             DebugCommand::Damage {
@@ -477,33 +482,33 @@ impl DebugCommand {
                     action.as_ref(),
                     resolution.as_ref(),
                 );
-                Ok(())
+                Ok(CommandOutcome::Applied)
             }
 
             DebugCommand::Heal { entity, amount } => {
                 systems::health::heal(&mut engine_state.world, entity, amount);
-                Ok(())
+                Ok(CommandOutcome::Applied)
             }
 
             DebugCommand::RechargeResources { entity, rule } => {
                 systems::resources::recharge(&mut engine_state.world, entity, &rule);
-                Ok(())
+                Ok(CommandOutcome::Applied)
             }
 
             DebugCommand::D20Check { entity, dc } => {
                 let event = systems::d20::check(engine_state, entity, &dc);
                 engine_state.process_event(event);
-                Ok(())
+                Ok(CommandOutcome::Applied)
             }
 
             DebugCommand::GiveItem { entity, item } => {
                 systems::inventory::add_item(&mut engine_state.world, entity, item);
-                Ok(())
+                Ok(CommandOutcome::Applied)
             }
 
             DebugCommand::TimeStep { entity, time_step } => {
                 systems::time::advance_time(engine_state, entity, time_step);
-                Ok(())
+                Ok(CommandOutcome::Applied)
             }
 
             DebugCommand::Rest {
@@ -513,30 +518,12 @@ impl DebugCommand {
                 systems::time::start_rest(engine_state, entities.clone(), &rest_kind).unwrap();
                 // For debugging, immediately finish the rest
                 systems::time::finish_rest(engine_state, entities).unwrap();
-                Ok(())
-            }
-
-            DebugCommand::TogglePlayerControl {
-                entity,
-                player_controlled,
-            } => {
-                if player_controlled {
-                    engine_state
-                        .world
-                        .insert_one(entity, PlayerControlledTag)
-                        .ok();
-                } else {
-                    engine_state
-                        .world
-                        .remove_one::<PlayerControlledTag>(entity)
-                        .ok();
-                }
-                Ok(())
+                Ok(CommandOutcome::Applied)
             }
 
             DebugCommand::SetPosition { entity, pose } => {
                 engine_state.world.insert_one(entity, pose).ok();
-                Ok(())
+                Ok(CommandOutcome::Applied)
             }
 
             DebugCommand::AddExperience { entity, amount } => {
@@ -547,27 +534,27 @@ impl DebugCommand {
                     character_levels.add_experience(amount);
                 }
 
-                Ok(())
+                Ok(CommandOutcome::Applied)
             }
 
             DebugCommand::StartEncounter { entities, id } => {
                 systems::combat::start_encounter_with_id(engine_state, entities, id);
-                Ok(())
+                Ok(CommandOutcome::Applied)
             }
 
             DebugCommand::EndEncounter { id } => {
                 systems::combat::end_encounter(engine_state, &id);
-                Ok(())
+                Ok(CommandOutcome::Applied)
             }
 
             DebugCommand::Update { delta_time } => {
                 engine_state.update(delta_time);
-                Ok(())
+                Ok(CommandOutcome::Applied)
             }
 
             DebugCommand::RebuildNavmesh { config } => {
                 engine_state.geometry.rebuild_navmesh(&config);
-                Ok(())
+                Ok(CommandOutcome::Applied)
             }
 
             DebugCommand::UpdateSearchParameters {
@@ -577,7 +564,7 @@ impl DebugCommand {
                 let polyanya_mesh = &mut engine_state.geometry.polyanya_mesh;
                 polyanya_mesh.search_delta = search_delta;
                 polyanya_mesh.search_steps = search_steps;
-                Ok(())
+                Ok(CommandOutcome::Applied)
             }
         }
     }

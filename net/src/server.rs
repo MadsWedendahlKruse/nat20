@@ -30,8 +30,7 @@ use crate::{
 const TICK_RATE: u32 = 60; // ticks per second
 const TICK_DURATION: Duration = Duration::from_nanos(1_000_000_000 / TICK_RATE as u64);
 
-/// The player whose machine the server is running on
-const HOST: PlayerId = PlayerId(0);
+const HOST: PlayerId = PlayerId::HOST;
 
 pub struct Server {
     engine_state: EngineState,
@@ -289,7 +288,7 @@ impl Server {
 
             // The follow-up commands are the server's own, so they need no permission
             CommandOutcome::CharacterCreated(entity) => {
-                Command::Host(HostCommand::AssignControl {
+                Command::Host(HostCommand::AssignOwner {
                     entity,
                     player: Some(player),
                 })
@@ -363,9 +362,16 @@ mod tests {
     use std::iter;
 
     use nat20_core::{
-        components::{ai::ControlledBy, id::Name},
+        components::{
+            id::{MonsterId, Name},
+            ownership::OwnedBy,
+        },
         engine::command::{ActionCommand, CharacterCommand, DebugCommand},
-        entities::creature::CharacterTemplate,
+        entities::{
+            common::SpawnTemplate,
+            creature::{CharacterTemplate, MonsterTemplate},
+        },
+        systems::{entities::EntityKind, geometry::Pose},
         test_utils::{fixtures::creatures::heroes, scenario::Scenario},
     };
 
@@ -442,18 +448,18 @@ mod tests {
         let end_turn = Command::Action(ActionCommand::EndTurn { entity });
 
         // Being the host doesn't count as controlling anything
-        for controller in [None, Some(GUEST), Some(HOST), None] {
-            Command::Host(HostCommand::AssignControl {
+        for owner in [None, Some(GUEST), Some(HOST), None] {
+            Command::Host(HostCommand::AssignOwner {
                 entity,
-                player: controller,
+                player: owner,
             })
             .apply(&mut server.engine_state)
             .unwrap();
             for player in [HOST, GUEST] {
                 assert_eq!(
                     server.is_permitted(player, &end_turn),
-                    controller == Some(player),
-                    "{player:?} while controlled by {controller:?}"
+                    owner == Some(player),
+                    "{player:?} while it belongs to {owner:?}"
                 );
             }
         }
@@ -498,14 +504,57 @@ mod tests {
 
         assert_eq!(rejected_commands(&host), vec![]);
         assert_eq!(rejected_commands(&guest), vec![]);
-        let controlled: Vec<_> = server
+        let mut owners: Vec<_> = server
             .engine_state
             .world
-            .query::<(&Name, &ControlledBy)>()
+            .query::<(&Name, &OwnedBy)>()
             .iter()
-            .map(|(_, (name, controlled_by))| (name.clone(), controlled_by.0))
+            .map(|(_, (name, owned_by))| (name.to_string(), owned_by.0))
             .collect();
-        assert_eq!(controlled, vec![(heroes::fighter(1).name, GUEST)]);
+        owners.sort_by_key(|(_, owner)| *owner);
+        assert_eq!(
+            owners,
+            vec![
+                (heroes::wizard(1).name.to_string(), HOST),
+                (heroes::fighter(1).name.to_string(), GUEST)
+            ]
+        );
+    }
+
+    #[test]
+    fn spawned_creatures_only_belong_to_someone_if_they_are_characters() {
+        let (mut server, host, _guest) = server_with_guest(Scenario::new().engine_state);
+        let templates = [
+            SpawnTemplate::Character {
+                template: heroes::fighter(1),
+                pose: Pose::identity(),
+            },
+            SpawnTemplate::Monster {
+                template: MonsterTemplate {
+                    monster_id: MonsterId::new("nat20_core", "monster.goblin_warrior"),
+                },
+                pose: Pose::identity(),
+            },
+        ];
+        for (id, template) in templates.into_iter().enumerate() {
+            host.send(ClientMessage::Command {
+                id: CommandId(id as u64),
+                command: Command::Debug(DebugCommand::Spawn { template }),
+            })
+            .unwrap();
+        }
+        assert!(server.tick().is_continue());
+        assert_eq!(rejected_commands(&host), vec![]);
+
+        let world = &server.engine_state.world;
+        for (entity, kind) in world.query::<&EntityKind>().iter() {
+            let expected = match kind {
+                EntityKind::Character => Some(HOST),
+                _ => None,
+            };
+            assert_eq!(systems::control::controller(world, entity), expected);
+        }
+        assert_eq!(world.query::<&EntityKind>().iter().count(), 2);
     }
 
     /// Both send the same command, so only the connection it arrives on can tell the
@@ -518,7 +567,7 @@ mod tests {
         let (mut server, host, guest) = server_with_guest(scenario.engine_state);
         let assign_to_guest = |id| ClientMessage::Command {
             id: CommandId(id),
-            command: Command::Host(HostCommand::AssignControl {
+            command: Command::Host(HostCommand::AssignOwner {
                 entity,
                 player: Some(GUEST),
             }),
@@ -528,7 +577,7 @@ mod tests {
         assert!(server.tick().is_continue());
         assert_eq!(
             systems::control::controller(&server.engine_state.world, entity),
-            None
+            Some(HOST)
         );
         assert_eq!(rejected_commands(&guest), vec![CommandId(7)]);
         assert_eq!(rejected_commands(&host), vec![]);
@@ -568,9 +617,9 @@ mod tests {
         let owners: Vec<_> = server
             .engine_state
             .world
-            .query::<&ControlledBy>()
+            .query::<&OwnedBy>()
             .iter()
-            .map(|(_, controlled_by)| controlled_by.0)
+            .map(|(_, owned_by)| owned_by.0)
             .collect();
         assert_eq!(owners, vec![GUEST]);
 

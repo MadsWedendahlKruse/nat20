@@ -5,6 +5,7 @@ use nat20_core::{
         damage::AttackSource,
         saving_throw::SavingThrowKind,
     },
+    engine::command::PlayerId,
     test_utils::scenario::Scenario,
 };
 use rstest::rstest;
@@ -65,7 +66,7 @@ fn effect_timed_by_departed_participant_counts_on_follower(#[case] turns_before_
         .spawn_monster("goblin", "monster.goblin_warrior")
         // Goblin is player controlled to avoid the AI automatically skipping
         // its own turn, which will interfere with the test scenario
-        .player_controlled()
+        .owner(Some(PlayerId::HOST))
         .position([3.0, 0.0, 0.0], true)
         .spawn();
     scenario

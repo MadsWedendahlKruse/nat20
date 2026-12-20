@@ -154,7 +154,7 @@ mod tests {
 
     use super::*;
 
-    const HOST: PlayerId = PlayerId(0);
+    const HOST: PlayerId = PlayerId::HOST;
     const GUEST: PlayerId = PlayerId(1);
 
     fn joined(player: PlayerId) -> ClientStatus {

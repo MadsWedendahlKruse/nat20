@@ -12,7 +12,7 @@ use nat20_core::{
         time::{EntityClock, TimeStep, TurnBoundary},
     },
     engine::{
-        command::{Command, DebugCommand},
+        command::{Command, DebugCommand, HostCommand, PlayerId},
         engine_state::EngineState,
     },
     systems::{self, geometry::Pose, time::RestKind},
@@ -35,7 +35,7 @@ pub enum CreatureDebugState {
         dc_value: i32,
     },
     Clock,
-    TogglePlayerControl,
+    AssignOwner,
     MoveTo {
         starting_pose: Pose,
         target_pose: Pose,
@@ -79,7 +79,7 @@ impl ImguiRenderableMutWithContext<(&EngineState, &mut Vec<Command>)> for Creatu
                         "Health",
                         "Restore All Resources",
                         "Clock (Advance Time)",
-                        "Toggle Player Control",
+                        "Change Owner",
                         "Saving Throw",
                         "Skill Check",
                         "Move To",
@@ -111,7 +111,7 @@ impl ImguiRenderableMutWithContext<(&EngineState, &mut Vec<Command>)> for Creatu
                             self.state = CreatureDebugState::Clock;
                         }
                         4 => {
-                            self.state = CreatureDebugState::TogglePlayerControl;
+                            self.state = CreatureDebugState::AssignOwner;
                         }
                         5 => {
                             self.state = CreatureDebugState::Check {
@@ -303,15 +303,15 @@ impl ImguiRenderableMutWithContext<(&EngineState, &mut Vec<Command>)> for Creatu
                 }
             }
 
-            CreatureDebugState::TogglePlayerControl => {
+            CreatureDebugState::AssignOwner => {
                 if let Some(index) = render_uniform_buttons_with_padding(
                     ui,
-                    ["Set Player Controlled", "Set AI Controlled"],
+                    ["Give to me", "Give to the AI"],
                     [20.0, 5.0],
                 ) {
-                    commands.push(Command::Debug(DebugCommand::TogglePlayerControl {
+                    commands.push(Command::Host(HostCommand::AssignOwner {
                         entity: self.creature,
-                        player_controlled: index == 0,
+                        player: (index == 0).then_some(PlayerId::HOST),
                     }));
 
                     ui.close_current_popup();

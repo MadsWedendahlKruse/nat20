@@ -5,7 +5,7 @@ use nat20_core::{
     components::{activity::Activity, id::Name},
     engine::{
         action_prompt::{ActionData, ActionDecision, ActionDecisionKind, ActionPromptId},
-        command::{ActionCommand, Command},
+        command::{ActionCommand, Command, PlayerId},
         engine_state::EngineState,
         event::Event,
     },
@@ -114,7 +114,9 @@ impl RenderableMutWithContext<(&EngineState, &mut Vec<Command>)> for ReactionsWi
                     let (mut button_clicked, mut entity, mut choice) = (false, None, None);
 
                     for (reactor, options) in options {
-                        if !systems::ai::is_player_controlled(&engine_state.world, *reactor) {
+                        if systems::control::controller(&engine_state.world, *reactor)
+                            != Some(PlayerId::HOST)
+                        {
                             continue;
                         }
 

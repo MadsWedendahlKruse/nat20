@@ -16,6 +16,7 @@ pub mod items;
 pub mod level;
 pub mod level_up;
 pub mod modifier;
+pub mod ownership;
 pub mod proficiency;
 pub mod range;
 pub mod resource;

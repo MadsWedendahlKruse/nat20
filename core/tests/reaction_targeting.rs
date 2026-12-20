@@ -7,6 +7,7 @@ use nat20_core::{
         damage::AttackSource,
         items::equipment::weapon::WeaponKind,
     },
+    engine::command::PlayerId,
     test_utils::scenario::{Operator, Scenario},
 };
 use rstest::rstest;
@@ -22,7 +23,7 @@ fn redirect_scenario() -> Scenario {
         .spawn_monster("boss", "monster.goblin_boss")
         .position([1.0, 0.0, 0.0], false)
         // Make the boss player controlled so the test can pick the reaction target
-        .player_controlled()
+        .owner(Some(PlayerId::HOST))
         .spawn();
     scenario
 }

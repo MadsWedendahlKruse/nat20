@@ -5,13 +5,13 @@ use parry3d::na::Point3;
 
 use crate::{
     components::{
-        ai::PlayerControlledTag,
         faction::FactionSet,
         id::{EntityIdentifier, FactionId},
+        ownership::OwnedBy,
         resource::RechargeRule,
         time::{EntityClock, TimeMode},
     },
-    engine::engine_state::EngineState,
+    engine::{command::PlayerId, engine_state::EngineState},
     entities::{
         common::EntityTemplate,
         creature::{CharacterTemplate, MonsterTemplate},
@@ -38,7 +38,8 @@ pub struct CreatureBuilder<T> {
     time_mode: TimeMode,
     entity_id: Option<Entity>,
     faction: Option<FactionId>,
-    player_controlled: bool,
+    /// Heroes belong to the host, monsters to no one
+    owner: Option<PlayerId>,
 }
 
 impl CreatureBuilder<CharacterTemplate> {
@@ -49,6 +50,7 @@ impl CreatureBuilder<CharacterTemplate> {
                 .get(template)
                 .unwrap_or_else(|| panic!("No hero template with name {template}"))
                 .clone(),
+            Some(PlayerId::HOST),
         )
     }
 
@@ -65,12 +67,7 @@ impl CreatureBuilder<MonsterTemplate> {
             .find(|key| key.id == id)
             .unwrap_or_else(|| panic!("No monster with id {id}"))
             .clone();
-        Self::new(MonsterTemplate { monster_id })
-    }
-
-    pub fn player_controlled(&mut self) -> &mut Self {
-        self.player_controlled = true;
-        self
+        Self::new(MonsterTemplate { monster_id }, None)
     }
 }
 
@@ -78,14 +75,14 @@ impl<T: EntityTemplate> CreatureBuilder<T>
 where
     T::TemplateError: Debug,
 {
-    fn new(template: T) -> Self {
+    fn new(template: T, owner: Option<PlayerId>) -> Self {
         Self {
             template,
             time_mode: TimeMode::RealTime,
             position: None,
             entity_id: None,
             faction: None,
-            player_controlled: false,
+            owner,
         }
     }
 
@@ -101,6 +98,11 @@ where
 
     pub fn faction(&mut self, faction: FactionId) -> &mut Self {
         self.faction = Some(faction);
+        self
+    }
+
+    pub fn owner(&mut self, owner: Option<PlayerId>) -> &mut Self {
+        self.owner = owner;
         self
     }
 
@@ -139,8 +141,8 @@ where
             );
         }
 
-        if self.player_controlled {
-            systems::helpers::set_component(&mut engine_state.world, entity, PlayerControlledTag);
+        if let Some(owner) = self.owner {
+            systems::helpers::set_component(&mut engine_state.world, entity, OwnedBy(owner));
         }
 
         let _ = systems::health::heal_full(&mut engine_state.world, entity);

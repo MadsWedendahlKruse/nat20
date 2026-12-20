@@ -1,11 +1,11 @@
 use hecs::World;
 use nat20_core::{
     components::{
-        ai::ControlledBy,
         d20::{D20CheckKind, D20CheckOutcome},
         damage::AttackSource,
         id::{ItemId, Name},
         items::{equipment::weapon::WeaponKind, inventory::InventoryItemIdentifier},
+        ownership::OwnedBy,
     },
     engine::{action_prompt::ActionPromptKind, command::PlayerId, engine_state::EngineState},
     entities::projectile::ProjectileData,
@@ -234,24 +234,23 @@ fn removed_components_are_removed() {
     let mut scenario = wizard_vs_fighter();
     let mut replica = Replica::new();
     let entity = scenario.entity("wizard");
-    let controlled_by =
-        |replica: &Replica| systems::control::controller(&replica.engine_state.world, entity);
+    let owner = |replica: &Replica| systems::control::owner(&replica.engine_state.world, entity);
 
     scenario
         .engine_state
         .world
-        .insert_one(entity, ControlledBy(PlayerId(1)))
+        .insert_one(entity, OwnedBy(PlayerId(1)))
         .unwrap();
     replica.sync_and_check(&scenario);
-    assert_eq!(controlled_by(&replica), Some(PlayerId(1)));
+    assert_eq!(owner(&replica), Some(PlayerId(1)));
 
     scenario
         .engine_state
         .world
-        .remove_one::<ControlledBy>(entity)
+        .remove_one::<OwnedBy>(entity)
         .unwrap();
     replica.sync_and_check(&scenario);
-    assert_eq!(controlled_by(&replica), None);
+    assert_eq!(owner(&replica), None);
 }
 
 #[test]

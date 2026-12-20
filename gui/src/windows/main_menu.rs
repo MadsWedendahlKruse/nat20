@@ -8,7 +8,10 @@ use nat20_core::{
     },
     engine::{
         action_prompt::ActionPromptKind,
-        command::{Command, CommandError, DebugCommand, HostCommandError},
+        command::{
+            Command, CommandError, CommandOutcome, DebugCommand, HostCommand, HostCommandError,
+            PlayerId,
+        },
         engine_state::EngineState,
         event::EventScope,
         geometry::{WorldGeometry, WorldGeometrySource},
@@ -328,10 +331,10 @@ impl MainMenuWindow {
                                     }
 
                                     if ui.is_mouse_clicked(MouseButton::Left)
-                                        && systems::ai::is_player_controlled(
+                                        && systems::control::controller(
                                             &engine_state.world,
                                             *entity,
-                                        )
+                                        ) == Some(PlayerId::HOST)
                                     {
                                         if gui_state
                                             .selected_entity
@@ -376,7 +379,18 @@ impl MainMenuWindow {
 
                 for command in commands {
                     match command.apply(engine_state) {
-                        Ok(_) => {}
+                        Ok(CommandOutcome::Applied) => {}
+
+                        // TODO: The server does this once the GUI is connected to one
+                        Ok(CommandOutcome::CharacterCreated(entity)) => {
+                            Command::Host(HostCommand::AssignOwner {
+                                entity,
+                                player: Some(PlayerId::HOST),
+                            })
+                            .apply(engine_state)
+                            .expect("it was just created");
+                        }
+
                         Err(error) => {
                             error!("Failed to apply command: {:?}", error);
 

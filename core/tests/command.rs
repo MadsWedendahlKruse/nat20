@@ -59,14 +59,14 @@ fn commands_for_a_despawned_entity_are_rejected() {
 }
 
 #[test]
-fn assigned_control_survives_a_save_and_can_be_taken_away() {
+fn assigned_owner_survives_a_save_and_can_be_taken_away() {
     let mut scenario = Scenario::new();
     scenario.spawn_hero("hero", "hero.fighter").spawn();
     let entity = scenario.entity("hero");
     let player = PlayerId(1);
-    assert_eq!(
-        systems::control::controller(&scenario.engine_state.world, entity),
-        None
+    assert_ne!(
+        systems::control::owner(&scenario.engine_state.world, entity),
+        Some(player)
     );
 
     let command = assign(entity, Some(player));
@@ -82,7 +82,7 @@ fn assigned_control_survives_a_save_and_can_be_taken_away() {
         .load_from_source(SaveFileSource::String(json), LoadPolicy::Strict, false)
         .unwrap();
     assert_eq!(
-        systems::control::controller(&scenario.engine_state.world, entity),
+        systems::control::owner(&scenario.engine_state.world, entity),
         Some(player)
     );
 
@@ -90,11 +90,11 @@ fn assigned_control_survives_a_save_and_can_be_taken_away() {
         .apply(&mut scenario.engine_state)
         .unwrap();
     assert_eq!(
-        systems::control::controller(&scenario.engine_state.world, entity),
+        systems::control::owner(&scenario.engine_state.world, entity),
         None
     );
 }
 
 fn assign(entity: Entity, player: Option<PlayerId>) -> Command {
-    Command::Host(HostCommand::AssignControl { entity, player })
+    Command::Host(HostCommand::AssignOwner { entity, player })
 }
