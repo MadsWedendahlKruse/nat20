@@ -334,7 +334,7 @@ impl Server {
             self.apply_for(player, command)
                 .map_err(|error| format!("{error:?}"))
         } else {
-            Err("Not permitted".to_string())
+            Err(denial_reason(&command).to_string())
         };
 
         if let Err(reason) = result {
@@ -392,6 +392,16 @@ impl Server {
 impl Server {
     pub(crate) fn engine_state(&self) -> &EngineState {
         &self.engine_state
+    }
+}
+
+/// For the player, who may not know that a button isn't meant for them
+// TODO: Message based on the specific permission that was violated
+fn denial_reason(command: &Command) -> &'static str {
+    if command.permissions().contains(&Permission::Host) {
+        "Only the host can do that"
+    } else {
+        "You don't control that creature"
     }
 }
 

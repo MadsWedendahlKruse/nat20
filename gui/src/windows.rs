@@ -12,6 +12,7 @@ pub mod multiplayer;
 pub mod navigation_debug;
 pub mod new_game;
 pub mod reactions;
+pub mod rejections;
 pub mod save_load;
 pub mod spawn_predefined;
 pub mod title_screen;

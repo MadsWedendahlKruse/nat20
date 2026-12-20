@@ -3,7 +3,7 @@ use tracing::warn;
 
 use crate::{
     render::ui::utils::render_button_disabled_conditionally,
-    state::gui_state::GuiState,
+    state::{gui_state::GuiState, profile::Profile},
     windows::{
         anchor::{self, AUTO_RESIZE},
         main_menu::{GameSetup, MenuAction},
@@ -62,7 +62,12 @@ impl TitleScreen {
         self.page = page;
     }
 
-    pub fn render(&mut self, ui: &imgui::Ui, gui_state: &mut GuiState) -> Option<MenuAction> {
+    pub fn render(
+        &mut self,
+        ui: &imgui::Ui,
+        gui_state: &mut GuiState,
+        profile: &mut Profile,
+    ) -> Option<MenuAction> {
         let mut action = None;
         gui_state.window_manager.render_window(
             ui,
@@ -75,13 +80,13 @@ impl TitleScreen {
                     ui.text(message);
                     ui.separator();
                 }
-                action = self.render_page(ui);
+                action = self.render_page(ui, profile);
             },
         );
         action
     }
 
-    fn render_page(&mut self, ui: &imgui::Ui) -> Option<MenuAction> {
+    fn render_page(&mut self, ui: &imgui::Ui, profile: &mut Profile) -> Option<MenuAction> {
         match &mut self.page {
             TitlePage::Main { newest_save } => {
                 let newest_save = newest_save.clone();
@@ -110,7 +115,7 @@ impl TitleScreen {
                 }
             },
 
-            TitlePage::Multiplayer(page) => match page.render(ui)? {
+            TitlePage::Multiplayer(page) => match page.render(ui, profile)? {
                 MultiplayerAction::Host { address, setup } => Some(MenuAction::StartGame {
                     setup,
                     address: Some(address),

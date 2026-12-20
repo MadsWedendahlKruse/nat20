@@ -37,7 +37,7 @@ fn main() {
 
     let mut last_frame = Instant::now();
 
-    let mut main_menu = MainMenuWindow::new(profile.player_key);
+    let mut main_menu = MainMenuWindow::new(profile);
 
     #[allow(deprecated)]
     event_loop

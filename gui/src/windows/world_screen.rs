@@ -61,6 +61,7 @@ use crate::{
         main_menu::MenuAction,
         navigation_debug::NavigationDebugWindow,
         reactions::ReactionsWindow,
+        rejections::RejectionsWindow,
         spawn_predefined::SpawnPredefinedWindow,
         world_item_right_click::WorldItemRightClickWindow,
     },
@@ -71,6 +72,7 @@ pub struct WorldScreen {
     /// The game itself runs on a server, this only knows what it told us
     client: Client,
     game_menu: GameMenu,
+    rejections: RejectionsWindow,
     auto_scroll_event_log: bool,
     log_level: LogLevel,
     log_source: usize,
@@ -100,6 +102,7 @@ impl WorldScreen {
         Self {
             client,
             game_menu: GameMenu::new(loaded),
+            rejections: RejectionsWindow::default(),
             auto_scroll_event_log: true,
             log_level: LogLevel::Info,
             log_source: 0,
@@ -132,6 +135,7 @@ impl WorldScreen {
         }
 
         self.render_game(ui, gui_state);
+        self.rejections.render(ui);
         self.game_menu.render(ui, gui_state, &mut self.client)
     }
 
@@ -149,8 +153,8 @@ impl WorldScreen {
 
         let update = self.client.update();
         for rejected in update.rejected {
-            // TODO: Show this to the player
             error!("{:?} was rejected: {}", rejected.id, rejected.reason);
+            self.rejections.add(rejected.reason);
         }
         if update.new_world {
             // These refer to entities and events of the previous one
@@ -187,6 +191,7 @@ impl WorldScreen {
             line_of_sight_debug,
             engine_state_debug,
             game_menu: _,
+            rejections: _,
         } = self;
 
         let (ClientStatus::Joined { player }, Some(engine_state)) =

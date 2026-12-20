@@ -5,8 +5,8 @@ use nat20_core::{
         items::{equipment::slots::EquipmentSlot, inventory::InventoryItemIdentifier},
     },
     engine::command::{
-        ActionCommand, CharacterCommand, Command, CommandError, HostCommand, HostCommandError,
-        InventoryCommand, Permission, PlayerId,
+        ActionCommand, CharacterCommand, Command, CommandError, DebugCommand, DebugCommandError,
+        HostCommand, HostCommandError, InventoryCommand, Permission, PlayerId,
     },
     persistence::{
         engine::{SaveFileSource, SaveFileTarget},
@@ -97,6 +97,29 @@ fn assigned_owner_survives_a_save_and_can_be_taken_away() {
         systems::control::owner(&scenario.engine_state.world, entity),
         None
     );
+}
+
+/// Not just from the world, which would leave the encounter waiting for its turn
+#[test]
+fn despawn_command_removes_the_creature_from_its_encounter() {
+    let mut scenario = Scenario::new();
+    scenario.spawn_hero("first", "hero.fighter").spawn();
+    scenario.spawn_hero("second", "hero.wizard").spawn();
+    scenario
+        .encounter()
+        .initiative_order(vec!["first", "second"])
+        .build();
+    let first = scenario.entity("first");
+    let despawn = || Command::Debug(DebugCommand::Despawn { entity: first });
+
+    despawn().apply(&mut scenario.engine_state).unwrap();
+    // Panics unless it's their turn
+    scenario.probe("second").end_turn();
+
+    assert!(matches!(
+        despawn().apply(&mut scenario.engine_state),
+        Err(CommandError::Debug(DebugCommandError::EntityNotFound(missing))) if missing == first
+    ));
 }
 
 fn assign(entity: Entity, player: Option<PlayerId>) -> Command {

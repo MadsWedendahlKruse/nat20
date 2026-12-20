@@ -443,7 +443,9 @@ impl DebugCommand {
     fn apply(self, engine_state: &mut EngineState) -> Result<CommandOutcome, DebugCommandError> {
         match self {
             DebugCommand::Despawn { entity } => {
-                engine_state.world.despawn(entity).ok();
+                engine_state
+                    .despawn(entity)
+                    .map_err(|_| DebugCommandError::EntityNotFound(entity))?;
                 Ok(CommandOutcome::Applied)
             }
 
@@ -570,4 +572,5 @@ impl DebugCommand {
 #[derive(Debug)]
 pub enum DebugCommandError {
     SpawnFailed(SpawnError),
+    EntityNotFound(Entity),
 }

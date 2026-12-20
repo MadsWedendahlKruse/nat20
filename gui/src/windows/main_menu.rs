@@ -13,16 +13,11 @@ use nat20_core::{
     },
     persistence,
 };
-use nat20_net::{
-    client::Client,
-    connection::Connection,
-    protocol::{PlayerKey, ServerMessage},
-    server::Server,
-};
+use nat20_net::{client::Client, connection::Connection, protocol::ServerMessage, server::Server};
 
 use crate::{
     render::ui::utils::ImguiRenderableMut,
-    state::gui_state::GuiState,
+    state::{gui_state::GuiState, profile::Profile},
     windows::{save_load::CheckedSave, title_screen::TitleScreen, world_screen::WorldScreen},
 };
 
@@ -57,15 +52,15 @@ pub enum GameSetup {
 pub struct MainMenuWindow {
     state: MainMenuState,
     settings_open: bool,
-    player_key: PlayerKey,
+    profile: Profile,
 }
 
 impl MainMenuWindow {
-    pub fn new(player_key: PlayerKey) -> Self {
+    pub fn new(profile: Profile) -> Self {
         Self {
             state: MainMenuState::Title(TitleScreen::new(None)),
             settings_open: false,
-            player_key,
+            profile,
         }
     }
 
@@ -77,7 +72,7 @@ impl MainMenuWindow {
         self.render_settings(ui, gui_state);
 
         let action = match &mut self.state {
-            MainMenuState::Title(title) => title.render(ui, gui_state),
+            MainMenuState::Title(title) => title.render(ui, gui_state, &mut self.profile),
             MainMenuState::World(world) => world.render(ui, gui_state),
         };
 
@@ -87,12 +82,12 @@ impl MainMenuWindow {
                     GameSetup::New { .. } => None,
                     GameSetup::Load(save) => Some(save.name.clone()),
                 };
-                match host_game(setup, address, self.player_key) {
+                match host_game(setup, address, &self.profile) {
                     Ok(client) => self.enter_world(client, loaded),
                     Err(error) => self.show_message(format!("Failed to host the game: {error}")),
                 }
             }
-            Some(MenuAction::JoinGame { address }) => match join_game(&address, self.player_key) {
+            Some(MenuAction::JoinGame { address }) => match join_game(&address, &self.profile) {
                 Ok(client) => self.enter_world(client, None),
                 Err(error) => self.show_message(format!("Failed to join {address}: {error}")),
             },
@@ -171,7 +166,7 @@ impl GameSetup {
 fn host_game(
     setup: GameSetup,
     address: Option<SocketAddr>,
-    player_key: PlayerKey,
+    profile: &Profile,
 ) -> io::Result<Client> {
     // Not on the server thread, so the menu can show what went wrong
     let listener = address.map(TcpListener::bind).transpose()?;
@@ -195,12 +190,20 @@ fn host_game(
             }
         })?;
 
-    Ok(Client::new(client_end, "Host", player_key))
+    Ok(Client::new(
+        client_end,
+        profile.player_name(),
+        profile.player_key,
+    ))
 }
 
-fn join_game(address: &str, player_key: PlayerKey) -> io::Result<Client> {
+fn join_game(address: &str, profile: &Profile) -> io::Result<Client> {
     let connection = Connection::tcp(TcpStream::connect(address)?)?;
-    Ok(Client::new(connection, "Join", player_key))
+    Ok(Client::new(
+        connection,
+        profile.player_name(),
+        profile.player_key,
+    ))
 }
 
 #[cfg(test)]
@@ -234,7 +237,7 @@ mod tests {
                     level: level.clone(),
                 },
                 None,
-                PlayerKey::generate(),
+                &Profile::unsaved("Player"),
             )
             .unwrap();
             update_until(&mut client, |client| {
@@ -259,7 +262,7 @@ mod tests {
                 policy,
             }),
             None,
-            PlayerKey::generate(),
+            &Profile::unsaved("Player"),
         )
         .unwrap();
         update_until(&mut client, |client| {
@@ -277,7 +280,7 @@ mod tests {
                 level: "no_such_level".to_string(),
             },
             None,
-            PlayerKey::generate(),
+            &Profile::unsaved("Player"),
         )
         .unwrap();
         update_until(&mut client, |client| {
@@ -302,21 +305,28 @@ mod tests {
         let address = listener.local_addr().unwrap();
         drop(listener);
 
-        let mut host = host_game(test_terrain(), Some(address), PlayerKey::generate()).unwrap();
-        let mut guest = join_game(&address.to_string(), PlayerKey::generate()).unwrap();
+        let mut host = host_game(test_terrain(), Some(address), &Profile::unsaved("Host")).unwrap();
+        let mut guest = join_game(&address.to_string(), &Profile::unsaved("Guest")).unwrap();
         update_until(&mut host, |client| client.replica().is_some());
         update_until(&mut guest, |client| client.replica().is_some());
+        update_until(&mut host, |client| client.players().len() == 2);
+
+        for client in [&host, &guest] {
+            let mut names: Vec<_> = client.players().values().collect();
+            names.sort();
+            assert_eq!(names, ["Guest", "Host"]);
+        }
     }
 
     #[test]
     fn hosting_on_a_taken_port_is_an_error() {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let address = listener.local_addr().unwrap();
-        assert!(host_game(test_terrain(), Some(address), PlayerKey::generate()).is_err());
+        assert!(host_game(test_terrain(), Some(address), &Profile::unsaved("Player")).is_err());
     }
 
     #[test]
     fn joining_a_bad_address_is_an_error() {
-        assert!(join_game("not an address", PlayerKey::generate()).is_err());
+        assert!(join_game("not an address", &Profile::unsaved("Player")).is_err());
     }
 }

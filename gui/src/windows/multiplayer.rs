@@ -4,12 +4,16 @@ use std::{
 };
 
 use nat20_core::engine::command::PlayerId;
+use tracing::error;
 
-use crate::windows::{
-    main_menu::GameSetup,
-    new_game::{NewGameAction, NewGamePage},
-    save_load::{LoadGameAction, LoadGamePage},
-    title_screen::BUTTON_SIZE,
+use crate::{
+    state::profile::Profile,
+    windows::{
+        main_menu::GameSetup,
+        new_game::{NewGameAction, NewGamePage},
+        save_load::{LoadGameAction, LoadGamePage},
+        title_screen::BUTTON_SIZE,
+    },
 };
 
 const DEFAULT_PORT: u16 = 7777;
@@ -143,10 +147,17 @@ pub enum MultiplayerAction {
 }
 
 impl MultiplayerPage {
-    pub fn render(&mut self, ui: &imgui::Ui) -> Option<MultiplayerAction> {
+    pub fn render(&mut self, ui: &imgui::Ui, profile: &mut Profile) -> Option<MultiplayerAction> {
         match self {
             MultiplayerPage::Main => {
                 ui.separator_with_text("Multiplayer");
+
+                ui.input_text("Your name", &mut profile.name).build();
+                if ui.is_item_deactivated_after_edit()
+                    && let Err(error) = profile.save_name()
+                {
+                    error!("Failed to save the player's name: {error}");
+                }
 
                 if ui.button_with_size("Host", BUTTON_SIZE) {
                     *self = MultiplayerPage::Host(HostPage::new());
