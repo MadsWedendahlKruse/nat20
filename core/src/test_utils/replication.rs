@@ -23,6 +23,7 @@ pub fn assert_replica_matches(replica: &EngineState, original: &EngineState) {
         &value(&replica.event_log.events),
         &value(&original.event_log.events),
     );
+    assert_eq!(replica.session, original.session);
     assert_eq!(
         replica.entity_census.departed(),
         original.entity_census.departed()

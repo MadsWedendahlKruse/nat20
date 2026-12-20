@@ -13,7 +13,7 @@ use nat20_core::{
         registry::LoadPolicy,
     },
     systems::{self, inventory::ItemLocation},
-    test_utils::scenario::Scenario,
+    test_utils::{players::GUEST, scenario::Scenario},
 };
 
 /// The entity can disappear between the client sending the command and the server
@@ -45,7 +45,7 @@ fn commands_for_a_despawned_entity_are_rejected() {
         }),
         Command::Character(CharacterCommand::TransferControl {
             entity,
-            player: PlayerId(1),
+            player: GUEST,
         }),
     ];
     for command in commands {
@@ -57,7 +57,7 @@ fn commands_for_a_despawned_entity_are_rejected() {
     }
 
     assert!(matches!(
-        assign(entity, Some(PlayerId(1))).apply(&mut scenario.engine_state),
+        assign(entity, Some(GUEST)).apply(&mut scenario.engine_state),
         Err(CommandError::Host(HostCommandError::EntityNotFound(missing))) if missing == entity
     ));
 }
@@ -67,7 +67,7 @@ fn assigned_owner_survives_a_save_and_can_be_taken_away() {
     let mut scenario = Scenario::new();
     scenario.spawn_hero("hero", "hero.fighter").spawn();
     let entity = scenario.entity("hero");
-    let player = PlayerId(1);
+    let player = GUEST;
     assert_ne!(
         systems::control::owner(&scenario.engine_state.world, entity),
         Some(player)

@@ -1,5 +1,4 @@
 use std::{
-    collections::HashMap,
     io::{self, ErrorKind},
     mem,
     net::{TcpListener, TcpStream},
@@ -13,19 +12,19 @@ use nat20_core::{
     engine::{
         command::{Command, CommandError, CommandOutcome, HostCommand, Permission, PlayerId},
         engine_state::EngineState,
+        session::Session,
     },
     registry::registry::REGISTRIES,
     replication::Replicator,
     systems,
 };
 use tracing::{info, warn};
-use uuid::Uuid;
 
 use crate::{
     connection::Connection,
     debug_info::{DebugSection, debug_info},
     protocol::{
-        ClientMessage, CommandId, PROTOCOL_VERSION, RejoinToken, ServerConnection, ServerMessage,
+        ClientMessage, CommandId, PROTOCOL_VERSION, PlayerKey, ServerConnection, ServerMessage,
     },
 };
 
@@ -38,8 +37,6 @@ pub(crate) const REPLICATION_INTERVAL: u64 = 3;
 /// How often clients hear about changes
 pub const UPDATE_PERIOD: Duration =
     Duration::from_nanos(TICK_DURATION.as_nanos() as u64 * REPLICATION_INTERVAL);
-
-const HOST: PlayerId = PlayerId::HOST;
 
 pub struct Server {
     engine_state: EngineState,
@@ -54,10 +51,8 @@ pub struct Server {
     /// Connected, but we don't know who they are until they say `Hello`
     newcomers: Vec<Newcomer>,
     players: Vec<Player>,
-    /// Everyone who may come back, so including those who are still here. Not the
-    /// host, since the server doesn't outlive their connection.
-    rejoin_tokens: HashMap<RejoinToken, PlayerId>,
-    next_player_id: PlayerId,
+    /// `None` until they've said `Hello`
+    host: Option<PlayerId>,
 }
 
 impl Server {
@@ -75,8 +70,7 @@ impl Server {
                 is_host: true,
             }],
             players: Vec::new(),
-            rejoin_tokens: HashMap::new(),
-            next_player_id: HOST.next(),
+            host: None,
         }
     }
 
@@ -116,9 +110,9 @@ impl Server {
 
                 ClientMessage::Command { id, command } => self.handle_command(player, id, command),
 
-                ClientMessage::SetPaused(paused) if player == HOST => self.paused = paused,
+                ClientMessage::SetPaused(paused) if self.is_host(player) => self.paused = paused,
 
-                ClientMessage::SetDebugging(debugging) if player == HOST => {
+                ClientMessage::SetDebugging(debugging) if self.is_host(player) => {
                     self.debugging = debugging;
                     self.sent_debug_info = None;
                 }
@@ -129,7 +123,7 @@ impl Server {
             }
         }
 
-        if left.contains(&HOST) {
+        if left.iter().any(|player| self.is_host(*player)) {
             info!("The host left, stopping the server");
             return ControlFlow::Break(());
         }
@@ -180,9 +174,12 @@ impl Server {
         if !self.debugging || !self.tick.is_multiple_of(REPLICATION_INTERVAL) {
             return;
         }
+        let Some(host) = self.host else {
+            return;
+        };
         let debug_info = debug_info(&self.engine_state);
         if self.sent_debug_info.as_ref() != Some(&debug_info) {
-            self.send(HOST, ServerMessage::DebugInfo(debug_info.clone()));
+            self.send(host, ServerMessage::DebugInfo(debug_info.clone()));
             self.sent_debug_info = Some(debug_info);
         }
     }
@@ -244,8 +241,11 @@ impl Server {
     }
 
     fn has_host(&self) -> bool {
-        self.newcomers.iter().any(|newcomer| newcomer.is_host)
-            || self.players.iter().any(|player| player.id == HOST)
+        self.host.is_some() || self.newcomers.iter().any(|newcomer| newcomer.is_host)
+    }
+
+    fn is_host(&self, player: PlayerId) -> bool {
+        self.host == Some(player)
     }
 
     /// Only reads the `Hello`: anything sent after it is for `receive`, once they're
@@ -257,9 +257,9 @@ impl Server {
                     protocol_version,
                     content_hash,
                     name,
-                    rejoin_token,
+                    player_key,
                 }) => match check_compatibility(protocol_version, content_hash) {
-                    Ok(()) => self.welcome(newcomer, name, rejoin_token),
+                    Ok(()) => self.welcome(newcomer, name, player_key),
                     Err(reason) => newcomer.refuse(reason),
                 },
 
@@ -276,12 +276,18 @@ impl Server {
         }
     }
 
-    fn welcome(&mut self, newcomer: Newcomer, name: String, rejoin_token: Option<RejoinToken>) {
-        let (id, rejoin_token) = if newcomer.is_host {
-            (HOST, RejoinToken(Uuid::new_v4()))
-        } else {
-            self.identify(rejoin_token)
-        };
+    fn welcome(&mut self, newcomer: Newcomer, name: String, player_key: PlayerKey) {
+        let id = player_key.player_id();
+        if newcomer.is_host {
+            self.host = Some(id);
+        } else if self.is_host(id) {
+            // Replacing their connection, as below, would stop the server
+            newcomer.refuse(
+                "You're already playing as the host. Use a different profile to join your own game"
+                    .to_string(),
+            );
+            return;
+        }
 
         // We may not have noticed yet that their old connection is gone
         if self.players.iter().any(|player| player.id == id) {
@@ -295,39 +301,29 @@ impl Server {
             name,
             has_world: false,
         };
-        player.send(ServerMessage::Welcome {
-            player: id,
-            rejoin_token,
-        });
+        player.send(ServerMessage::Welcome { player: id });
         for other in &self.players {
             other.send(player.joined_message());
             player.send(other.joined_message());
         }
         self.players.push(player);
+        self.update_session();
     }
 
-    /// Tokens are only valid for as long as the server runs. Someone with an unknown
-    /// one joins as a new player, which they can tell from the `Welcome`.
-    fn identify(&mut self, rejoin_token: Option<RejoinToken>) -> (PlayerId, RejoinToken) {
-        if let Some(token) = rejoin_token
-            && let Some(id) = self.rejoin_tokens.get(&token)
-        {
-            return (*id, token);
-        }
-
-        let id = self.next_player_id;
-        self.next_player_id = id.next();
-
-        let token = RejoinToken(Uuid::new_v4());
-        self.rejoin_tokens.insert(token, id);
-        (id, token)
+    /// The engine needs to know too, since it's about who controls what
+    fn update_session(&mut self) {
+        self.engine_state.session = Session {
+            host: self.host,
+            players: self.players.iter().map(|player| player.id).collect(),
+        };
     }
 
-    /// Their creatures still belong to them, in case they come back
-    // TODO: Until then no one can end their turn, so an encounter gets stuck on it
+    /// Their creatures still belong to them, in case they come back. Until then the
+    /// host controls them.
     fn leave(&mut self, id: PlayerId) {
         info!("{id:?} left");
         self.players.retain(|player| player.id != id);
+        self.update_session();
         for player in &self.players {
             player.send(ServerMessage::PlayerLeft { player: id });
         }
@@ -353,10 +349,10 @@ impl Server {
             .permissions()
             .iter()
             .all(|permission| match permission {
-                Permission::Host => player == HOST,
+                Permission::Host => self.is_host(player),
 
                 Permission::Control(entity) => {
-                    systems::control::controller(&self.engine_state.world, *entity) == Some(player)
+                    systems::control::controller(&self.engine_state, *entity) == Some(player)
                 }
             })
     }
@@ -376,6 +372,7 @@ impl Server {
 
             CommandOutcome::LoadedWorld => {
                 self.replicator = Replicator::default();
+                self.update_session();
                 for player in &mut self.players {
                     player.has_world = false;
                 }
@@ -466,15 +463,24 @@ mod tests {
             common::SpawnTemplate,
             creature::{CharacterTemplate, MonsterTemplate},
         },
+        persistence::{
+            engine::{SaveFileTarget, load_engine_state, save_engine_state},
+            registry::LoadPolicy,
+        },
         systems::{entities::EntityKind, geometry::Pose},
-        test_utils::{fixtures::creatures::heroes, scenario::Scenario},
+        test_utils::{
+            fixtures::creatures::heroes,
+            players::{GUEST, HOST},
+            scenario::Scenario,
+        },
     };
 
-    use crate::protocol::ClientConnection;
+    use crate::protocol::{
+        ClientConnection,
+        test_keys::{GUEST_KEY, HOST_KEY},
+    };
 
     use super::*;
-
-    const GUEST: PlayerId = PlayerId(1);
 
     /// A server that the host and one guest have joined
     fn server_with_guest(
@@ -482,10 +488,10 @@ mod tests {
     ) -> (Server, ClientConnection, ClientConnection) {
         let (host, host_end) = Connection::in_memory_pair();
         let mut server = Server::new(engine_state, host_end);
-        host.send(ClientMessage::hello("Host", None)).unwrap();
-        let guest = connect(&mut server, ClientMessage::hello("Guest", None));
-        assert_eq!(welcome(&host).0, HOST);
-        assert_eq!(welcome(&guest).0, GUEST);
+        host.send(ClientMessage::hello("Host", HOST_KEY)).unwrap();
+        let guest = connect(&mut server, ClientMessage::hello("Guest", GUEST_KEY));
+        assert_eq!(welcome(&host), HOST);
+        assert_eq!(welcome(&guest), GUEST);
         received(&host);
         received(&guest);
         (server, host, guest)
@@ -504,12 +510,9 @@ mod tests {
     }
 
     /// The `Welcome` has to be the first message
-    fn welcome(client: &ClientConnection) -> (PlayerId, RejoinToken) {
+    fn welcome(client: &ClientConnection) -> PlayerId {
         match client.try_recv() {
-            Ok(ServerMessage::Welcome {
-                player,
-                rejoin_token,
-            }) => (player, rejoin_token),
+            Ok(ServerMessage::Welcome { player }) => player,
             other => panic!("Expected a Welcome, got {other:?}"),
         }
     }
@@ -579,7 +582,7 @@ mod tests {
             assert!(server.tick().is_continue());
             (
                 rejected_commands(client).is_empty(),
-                systems::control::controller(&server.engine_state.world, entity),
+                systems::control::controller(&server.engine_state, entity),
             )
         };
 
@@ -588,6 +591,46 @@ mod tests {
         // Not even the host can take it back like this
         assert_eq!(transfer(&host, HOST), (false, Some(GUEST)));
         assert_eq!(transfer(&guest, HOST), (true, Some(HOST)));
+    }
+
+    #[test]
+    fn host_stands_in_for_a_player_who_left() {
+        let mut scenario = Scenario::new();
+        scenario
+            .spawn_hero("hero", "hero.fighter")
+            .owner(Some(GUEST))
+            .spawn();
+        scenario
+            .spawn_monster("goblin", "monster.goblin_warrior")
+            .spawn();
+        let hero = scenario.entity("hero");
+        let goblin = scenario.entity("goblin");
+        let (host, host_end) = Connection::in_memory_pair();
+        let mut server = Server::new(scenario.engine_state, host_end);
+        host.send(ClientMessage::hello("Host", HOST_KEY)).unwrap();
+        let guest = connect(&mut server, ClientMessage::hello("Guest", GUEST_KEY));
+        assert_eq!(welcome(&guest), GUEST);
+
+        let end_turn = Command::Action(ActionCommand::EndTurn { entity: hero });
+        let permitted =
+            |server: &Server| [HOST, GUEST].map(|player| server.is_permitted(player, &end_turn));
+        assert_eq!(permitted(&server), [false, true]);
+
+        drop(guest);
+        assert!(server.tick().is_continue());
+        assert_eq!(permitted(&server), [true, false]);
+        assert_eq!(
+            systems::control::owner(&server.engine_state.world, hero),
+            Some(GUEST)
+        );
+        // Still the AI's
+        assert_eq!(
+            systems::control::controller(&server.engine_state, goblin),
+            None
+        );
+
+        let _guest = connect(&mut server, ClientMessage::hello("Guest", GUEST_KEY));
+        assert_eq!(permitted(&server), [false, true]);
     }
 
     #[test]
@@ -636,7 +679,7 @@ mod tests {
             .iter()
             .map(|(_, (name, owned_by))| (name.to_string(), owned_by.0))
             .collect();
-        owners.sort_by_key(|(_, owner)| *owner);
+        owners.sort_by_key(|(_, owner)| *owner != HOST);
         assert_eq!(
             owners,
             vec![
@@ -677,7 +720,10 @@ mod tests {
                 EntityKind::Character => Some(HOST),
                 _ => None,
             };
-            assert_eq!(systems::control::controller(world, entity), expected);
+            assert_eq!(
+                systems::control::controller(&server.engine_state, entity),
+                expected
+            );
         }
         assert_eq!(world.query::<&EntityKind>().iter().count(), 2);
     }
@@ -701,7 +747,7 @@ mod tests {
         guest.send(assign_to_guest(7)).unwrap();
         assert!(server.tick().is_continue());
         assert_eq!(
-            systems::control::controller(&server.engine_state.world, entity),
+            systems::control::controller(&server.engine_state, entity),
             Some(HOST)
         );
         assert_eq!(rejected_commands(&guest), vec![CommandId(7)]);
@@ -710,7 +756,7 @@ mod tests {
         host.send(assign_to_guest(8)).unwrap();
         assert!(server.tick().is_continue());
         assert_eq!(
-            systems::control::controller(&server.engine_state.world, entity),
+            systems::control::controller(&server.engine_state, entity),
             Some(GUEST)
         );
         assert_eq!(rejected_commands(&guest), vec![]);
@@ -757,14 +803,49 @@ mod tests {
         );
     }
 
+    /// No matter who hosts it, or who joins first
     #[test]
-    fn ids_of_players_who_left_are_not_reused() {
-        let (mut server, _host, guest) = server_with_guest(Scenario::new().engine_state);
-        drop(guest);
-        assert!(server.tick().is_continue());
+    fn characters_in_a_save_only_go_to_their_owner() {
+        let mut scenario = Scenario::new();
+        scenario
+            .spawn_hero("hero", "hero.fighter")
+            .owner(Some(GUEST))
+            .spawn();
+        let hero = scenario.entity("hero");
+        let save = save_engine_state(&scenario.engine_state, SaveFileTarget::String).unwrap();
+        let loaded = load_engine_state(save, LoadPolicy::Strict).unwrap();
 
-        let newcomer = connect(&mut server, ClientMessage::hello("Newcomer", None));
-        assert_eq!(welcome(&newcomer).0, PlayerId(2));
+        let host_key = PlayerKey::generate();
+        let (host, host_end) = Connection::in_memory_pair();
+        let mut server = Server::new(loaded, host_end);
+        host.send(ClientMessage::hello("New host", host_key))
+            .unwrap();
+        let controller = |server: &Server| systems::control::controller(&server.engine_state, hero);
+
+        let _stranger = connect(
+            &mut server,
+            ClientMessage::hello("Stranger", PlayerKey::generate()),
+        );
+        assert_eq!(controller(&server), Some(host_key.player_id()));
+
+        let _guest = connect(&mut server, ClientMessage::hello("Guest", GUEST_KEY));
+        assert_eq!(controller(&server), Some(GUEST));
+    }
+
+    #[test]
+    fn guest_with_the_key_of_the_host_is_refused() {
+        let (mut server, host, _guest) = server_with_guest(Scenario::new().engine_state);
+        let same_player = connect(&mut server, ClientMessage::hello("Host", HOST_KEY));
+        assert!(matches!(
+            same_player.try_recv(),
+            Ok(ServerMessage::Refused { .. })
+        ));
+        assert!(server.tick().is_continue());
+        assert!(
+            !received(&host)
+                .iter()
+                .any(|message| matches!(message, ServerMessage::PlayerLeft { .. }))
+        );
     }
 
     #[test]
@@ -779,9 +860,12 @@ mod tests {
     #[test]
     fn everyone_learns_who_is_playing() {
         let (mut server, host, guest) = server_with_guest(Scenario::new().engine_state);
-        let newcomer = connect(&mut server, ClientMessage::hello("Newcomer", None));
+        let newcomer = connect(
+            &mut server,
+            ClientMessage::hello("Newcomer", PlayerKey::generate()),
+        );
 
-        let id = welcome(&newcomer).0;
+        let id = welcome(&newcomer);
         for client in [&host, &guest] {
             assert_eq!(joined(client), vec![(id, "Newcomer".to_string())]);
         }
@@ -796,12 +880,12 @@ mod tests {
     fn host_is_the_host_even_if_a_guest_says_hello_first() {
         let (host, host_end) = Connection::in_memory_pair();
         let mut server = Server::new(Scenario::new().engine_state, host_end);
-        let guest = connect(&mut server, ClientMessage::hello("Guest", None));
-        assert_eq!(welcome(&guest).0, GUEST);
+        let guest = connect(&mut server, ClientMessage::hello("Guest", GUEST_KEY));
+        assert_eq!(welcome(&guest), GUEST);
 
-        host.send(ClientMessage::hello("Host", None)).unwrap();
+        host.send(ClientMessage::hello("Host", HOST_KEY)).unwrap();
         assert!(server.tick().is_continue());
-        assert_eq!(welcome(&host).0, HOST);
+        assert_eq!(welcome(&host), HOST);
     }
 
     #[test]
@@ -811,7 +895,7 @@ mod tests {
             protocol_version,
             content_hash,
             name: "Newcomer".to_string(),
-            rejoin_token: None,
+            player_key: PlayerKey::generate(),
         };
         let first_messages = [
             hello(PROTOCOL_VERSION + 1, REGISTRIES.content_hash),
@@ -837,7 +921,9 @@ mod tests {
     fn commands_right_after_hello_are_handled() {
         let (mut server, _host, _guest) = server_with_guest(Scenario::new().engine_state);
         let (client, client_end) = Connection::in_memory_pair();
-        client.send(ClientMessage::hello("Eager", None)).unwrap();
+        client
+            .send(ClientMessage::hello("Eager", PlayerKey::generate()))
+            .unwrap();
         // Not allowed for guests, so there's an answer to look for
         client
             .send(ClientMessage::Command {
@@ -854,25 +940,27 @@ mod tests {
 
     #[test]
     fn rejoining_gives_back_the_same_player() {
+        let key = PlayerKey::generate();
         let (mut server, _host, _guest) = server_with_guest(Scenario::new().engine_state);
-        let client = connect(&mut server, ClientMessage::hello("Player", None));
-        let (id, token) = welcome(&client);
+        let client = connect(&mut server, ClientMessage::hello("Player", key));
+        let id = welcome(&client);
         drop(client);
         assert!(server.tick().is_continue());
 
-        let client = connect(&mut server, ClientMessage::hello("Player", Some(token)));
-        assert_eq!(welcome(&client), (id, token));
+        let client = connect(&mut server, ClientMessage::hello("Player", key));
+        assert_eq!(welcome(&client), id);
     }
 
     #[test]
     fn rejoining_replaces_a_connection_that_is_still_open() {
+        let key = PlayerKey::generate();
         let (mut server, host, _guest) = server_with_guest(Scenario::new().engine_state);
-        let old = connect(&mut server, ClientMessage::hello("Player", None));
-        let (id, token) = welcome(&old);
+        let old = connect(&mut server, ClientMessage::hello("Player", key));
+        let id = welcome(&old);
         received(&old);
 
-        let new = connect(&mut server, ClientMessage::hello("Player", Some(token)));
-        assert_eq!(welcome(&new), (id, token));
+        let new = connect(&mut server, ClientMessage::hello("Player", key));
+        assert_eq!(welcome(&new), id);
         assert!(matches!(old.try_recv(), Err(TryRecvError::Disconnected)));
 
         // Still works after the server has had a chance to notice the old one
@@ -883,19 +971,11 @@ mod tests {
     }
 
     #[test]
-    fn unknown_rejoin_token_joins_as_a_new_player() {
-        let (mut server, _host, _guest) = server_with_guest(Scenario::new().engine_state);
-        let unknown = RejoinToken(Uuid::new_v4());
-        let client = connect(&mut server, ClientMessage::hello("Player", Some(unknown)));
-        let (id, token) = welcome(&client);
-        assert_eq!(id, PlayerId(2));
-        assert_ne!(token, unknown);
-    }
-
-    #[test]
     fn saying_hello_again_changes_nothing() {
         let (mut server, host, guest) = server_with_guest(Scenario::new().engine_state);
-        guest.send(ClientMessage::hello("Other", None)).unwrap();
+        guest
+            .send(ClientMessage::hello("Other", PlayerKey::generate()))
+            .unwrap();
         assert!(server.tick().is_continue());
         assert!(received(&guest).is_empty());
         assert!(received(&host).is_empty());

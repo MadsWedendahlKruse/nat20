@@ -10,7 +10,7 @@ use crate::{connection::Connection, debug_info::DebugSection};
 
 /// Increase this whenever the messages change shape. `Hello` and `Refused` should
 /// keep theirs, or an outdated client can't be told that it's outdated.
-pub const PROTOCOL_VERSION: u32 = 4;
+pub const PROTOCOL_VERSION: u32 = 6;
 
 pub type ClientConnection = Connection<ClientMessage, ServerMessage>;
 pub type ServerConnection = Connection<ServerMessage, ClientMessage>;
@@ -19,10 +19,24 @@ pub type ServerConnection = Connection<ServerMessage, ClientMessage>;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct CommandId(pub u64);
 
-/// Proves that someone reconnecting is the player they say they are, so it should
-/// never be sent to anyone else
+/// Proves that someone is the player they say they are, so the server should never
+/// send it to anyone else. Players keep theirs, so they're the same player every time.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub struct RejoinToken(pub Uuid);
+pub struct PlayerKey(pub Uuid);
+
+impl PlayerKey {
+    /// Changing this makes everyone a different player
+    const NAMESPACE: Uuid = Uuid::from_u128(0x6f1c_1c0e_5b0b_4c38_9d55_0a3c_5a1c_7e20);
+
+    pub fn generate() -> Self {
+        Self(Uuid::new_v4())
+    }
+
+    /// Everyone gets to see the id, so it can't be turned back into the key
+    pub fn player_id(&self) -> PlayerId {
+        PlayerId(Uuid::new_v5(&Self::NAMESPACE, self.0.as_bytes()))
+    }
+}
 
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -34,8 +48,7 @@ pub enum ClientMessage {
         /// as the server
         content_hash: u64,
         name: String,
-        /// From the `Welcome` of an earlier connection, to get the same player back
-        rejoin_token: Option<RejoinToken>,
+        player_key: PlayerKey,
     },
     /// Doesn't say which player it's from, the server knows that from the connection
     Command { id: CommandId, command: Command },
@@ -47,12 +60,12 @@ pub enum ClientMessage {
 }
 
 impl ClientMessage {
-    pub fn hello(name: impl Into<String>, rejoin_token: Option<RejoinToken>) -> Self {
+    pub fn hello(name: impl Into<String>, player_key: PlayerKey) -> Self {
         Self::Hello {
             protocol_version: PROTOCOL_VERSION,
             content_hash: REGISTRIES.content_hash,
             name: name.into(),
-            rejoin_token,
+            player_key,
         }
     }
 }
@@ -62,7 +75,6 @@ impl ClientMessage {
 pub enum ServerMessage {
     Welcome {
         player: PlayerId,
-        rejoin_token: RejoinToken,
     },
     /// The answer to a `Hello` that can't be accepted, e.g. a version mismatch
     Refused {
@@ -92,6 +104,15 @@ pub enum ServerMessage {
     PlayerLeft {
         player: PlayerId,
     },
+}
+
+/// For the players of the same name in `nat20_core::test_utils::players`
+#[cfg(test)]
+pub(crate) mod test_keys {
+    use super::*;
+
+    pub const HOST_KEY: PlayerKey = PlayerKey(Uuid::from_u128(1));
+    pub const GUEST_KEY: PlayerKey = PlayerKey(Uuid::from_u128(2));
 }
 
 #[cfg(test)]
@@ -132,7 +153,7 @@ mod tests {
         systems::{
             geometry::Pose, inventory::ItemLocation, level_up::LevelUpDecision, time::RestKind,
         },
-        test_utils::scenario::Scenario,
+        test_utils::{players::GUEST, scenario::Scenario},
     };
     use serde::de::DeserializeOwned;
 
@@ -157,14 +178,12 @@ mod tests {
 
     #[test]
     fn hello_round_trips() {
-        for rejoin_token in [None, Some(RejoinToken(Uuid::new_v4()))] {
-            assert_round_trips(ClientMessage::Hello {
-                protocol_version: PROTOCOL_VERSION,
-                content_hash: u64::MAX,
-                name: "Player".to_string(),
-                rejoin_token,
-            });
-        }
+        assert_round_trips(ClientMessage::Hello {
+            protocol_version: PROTOCOL_VERSION,
+            content_hash: u64::MAX,
+            name: "Player".to_string(),
+            player_key: PlayerKey::generate(),
+        });
     }
 
     #[test]
@@ -218,7 +237,7 @@ mod tests {
             }),
             Command::Character(CharacterCommand::TransferControl {
                 entity,
-                player: PlayerId(1),
+                player: GUEST,
             }),
             Command::Host(HostCommand::Load {
                 source: SaveFileSource::Path("save_file.json".into()),
@@ -251,7 +270,7 @@ mod tests {
 
     #[test]
     fn server_messages_round_trip() {
-        let player = PlayerId(1);
+        let player = GUEST;
         let event = Event::new(EventKind::Encounter(EncounterEvent::NewRound(
             Uuid::new_v4(),
             2,
@@ -267,10 +286,7 @@ mod tests {
         let (_, snapshot) =
             Replicator::default().changes_and_snapshot(&Scenario::new().engine_state);
         let messages = [
-            ServerMessage::Welcome {
-                player,
-                rejoin_token: RejoinToken(Uuid::new_v4()),
-            },
+            ServerMessage::Welcome { player },
             ServerMessage::Refused {
                 reason: "Game is full".to_string(),
             },

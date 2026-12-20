@@ -1,14 +1,24 @@
 use hecs::{Entity, NoSuchEntity, World};
 
-use crate::{components::ownership::OwnedBy, engine::command::PlayerId};
+use crate::{
+    components::ownership::OwnedBy,
+    engine::{command::PlayerId, engine_state::EngineState},
+};
 
 /// The player who gets to command the entity right now. If there is none, it's up to
-/// the AI. This is worked out rather than stored, so there's nothing to restore when
-/// someone gets control of their creature back.
+/// the AI. The host stands in for an owner who isn't connected. This is worked out
+/// rather than stored, so there's nothing to restore when someone gets control of
+/// their creature back.
 // TODO: Effects that take control of a creature (e.g. Dominate Person) should take
 // precedence over the owner here
-pub fn controller(world: &World, entity: Entity) -> Option<PlayerId> {
-    owner(world, entity)
+pub fn controller(engine_state: &EngineState, entity: Entity) -> Option<PlayerId> {
+    let owner = owner(&engine_state.world, entity)?;
+    let session = &engine_state.session;
+    if session.players.contains(&owner) {
+        Some(owner)
+    } else {
+        Some(session.host.unwrap_or(owner))
+    }
 }
 
 /// The player the entity belongs to, no matter who controls it right now

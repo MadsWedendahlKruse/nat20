@@ -17,6 +17,7 @@ use crate::{
         event::{EventDispatcher, EventLog},
         geometry::{GeometrySourceError, WorldGeometry, WorldGeometrySource},
         prompt::PromptManager,
+        session::Session,
     },
     persistence::{
         self,
@@ -116,6 +117,7 @@ fn build_engine_state(save_file: SaveFile) -> Result<EngineState, EngineLoadBloc
         event_log: save_file.event_log,
         event_dispatcher: EventDispatcher::default(),
         entity_census: save_file.entity_directory,
+        session: Session::default(),
     })
 }
 

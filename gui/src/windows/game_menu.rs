@@ -122,10 +122,7 @@ impl GameMenu {
 
     fn render_main(&mut self, ui: &imgui::Ui, client: &Client) -> Option<MenuAction> {
         // Guests can't load, and the game goes on without them if they quit
-        let is_host = matches!(
-            client.status(),
-            ClientStatus::Joined { player } if player.is_host()
-        );
+        let is_host = client.is_host();
 
         let mut labels = vec!["Resume", "Save"];
         if is_host {

@@ -122,9 +122,7 @@ impl RenderableMutWithContext<(&EngineState, &mut Vec<Command>, PlayerId)> for R
                     let (mut button_clicked, mut entity, mut choice) = (false, None, None);
 
                     for (reactor, options) in options {
-                        if systems::control::controller(&engine_state.world, *reactor)
-                            != Some(player)
-                        {
+                        if systems::control::controller(engine_state, *reactor) != Some(player) {
                             continue;
                         }
 

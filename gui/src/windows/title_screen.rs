@@ -1,16 +1,14 @@
-use nat20_core::{
-    engine::geometry,
-    persistence::saves::{SaveEntry, SavesFolder},
-};
+use nat20_core::persistence::saves::{SaveEntry, SavesFolder};
 use tracing::warn;
 
 use crate::{
-    render::ui::utils::{render_button_disabled_conditionally, render_uniform_buttons},
+    render::ui::utils::render_button_disabled_conditionally,
     state::gui_state::GuiState,
     windows::{
         anchor::{self, AUTO_RESIZE},
         main_menu::{GameSetup, MenuAction},
         multiplayer::{MultiplayerAction, MultiplayerPage},
+        new_game::{NewGameAction, NewGamePage},
         save_load::{LoadGameAction, LoadGamePage, time_since},
     },
 };
@@ -19,7 +17,7 @@ pub const BUTTON_SIZE: [f32; 2] = [120.0, 23.0];
 
 enum TitlePage {
     Main { newest_save: Option<SaveEntry> },
-    NewGame { levels: Vec<String> },
+    NewGame(NewGamePage),
     LoadGame(LoadGamePage),
     Multiplayer(MultiplayerPage),
 }
@@ -90,21 +88,16 @@ impl TitleScreen {
                 self.render_main(ui, newest_save)
             }
 
-            TitlePage::NewGame { levels } => {
-                ui.separator_with_text("Level");
-                if let Some(index) = render_uniform_buttons(ui, &*levels) {
-                    let level = levels[index].clone();
-                    return Some(MenuAction::StartGame {
-                        setup: GameSetup::New { level },
-                        address: None,
-                    });
-                }
-                ui.separator();
-                if ui.button("Back") {
+            TitlePage::NewGame(page) => match page.render(ui)? {
+                NewGameAction::Start { level } => Some(MenuAction::StartGame {
+                    setup: GameSetup::New { level },
+                    address: None,
+                }),
+                NewGameAction::Back => {
                     self.back();
+                    None
                 }
-                None
-            }
+            },
 
             TitlePage::LoadGame(page) => match page.render(ui)? {
                 LoadGameAction::Load(save) => Some(MenuAction::StartGame {
@@ -118,8 +111,8 @@ impl TitleScreen {
             },
 
             TitlePage::Multiplayer(page) => match page.render(ui)? {
-                MultiplayerAction::Host { address, save } => Some(MenuAction::StartGame {
-                    setup: GameSetup::Load(save),
+                MultiplayerAction::Host { address, setup } => Some(MenuAction::StartGame {
+                    setup,
                     address: Some(address),
                 }),
                 MultiplayerAction::Join { address } => Some(MenuAction::JoinGame { address }),
@@ -164,10 +157,7 @@ impl TitleScreen {
             }
         }
         if render_button("New game", false) {
-            match geometry::cached_levels() {
-                Ok(levels) => self.open(TitlePage::NewGame { levels }),
-                Err(error) => self.message = Some(format!("Failed to find the levels: {error}")),
-            }
+            self.open(TitlePage::NewGame(NewGamePage::new()));
         }
         if render_button("Load game", no_saves) {
             self.open(TitlePage::LoadGame(LoadGamePage::new()));

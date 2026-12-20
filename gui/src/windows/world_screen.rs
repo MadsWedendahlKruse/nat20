@@ -219,9 +219,9 @@ impl WorldScreen {
         // Creatures can be despawned or change hands at any time, so check before
         // the render functions try to access them
         let is_gone = |entity| !engine_state.world.contains(entity);
-        gui_state.selected_entity = gui_state.selected_entity.filter(|entity| {
-            systems::control::controller(&engine_state.world, *entity) == Some(player)
-        });
+        gui_state.selected_entity = gui_state
+            .selected_entity
+            .filter(|entity| systems::control::controller(engine_state, *entity) == Some(player));
         creature_debug.take_if(|window| is_gone(window.creature));
         creature_right_click.take_if(|window| is_gone(window.entity));
 
@@ -374,7 +374,7 @@ impl WorldScreen {
                             }
 
                             if ui.is_mouse_clicked(MouseButton::Left)
-                                && systems::control::controller(&engine_state.world, *entity)
+                                && systems::control::controller(engine_state, *entity)
                                     == Some(player)
                             {
                                 if gui_state

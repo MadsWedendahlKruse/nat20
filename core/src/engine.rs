@@ -6,3 +6,4 @@ pub mod entity_census;
 pub mod event;
 pub mod geometry;
 pub mod prompt;
+pub mod session;

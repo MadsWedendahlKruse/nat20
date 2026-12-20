@@ -8,7 +8,7 @@ use tracing::{info, warn};
 
 use crate::{
     debug_info::DebugSection,
-    protocol::{ClientConnection, ClientMessage, CommandId, RejoinToken, ServerMessage},
+    protocol::{ClientConnection, ClientMessage, CommandId, PlayerKey, ServerMessage},
 };
 
 /// One player's side of the game. Knows nothing about how it's drawn, so it can be
@@ -18,7 +18,6 @@ pub struct Client {
     name: String,
     status: ClientStatus,
     replica: Option<EngineState>,
-    rejoin_token: Option<RejoinToken>,
     players: BTreeMap<PlayerId, String>,
     next_command_id: CommandId,
     paused: bool,
@@ -56,25 +55,25 @@ pub struct RejectedCommand {
 }
 
 impl Client {
-    /// Use the `rejoin_token` of an earlier client to get the same player back
+    /// The `player_key` decides which player we are, so using the same one again gets
+    /// our creatures back
     pub fn new(
         connection: ClientConnection,
         name: impl Into<String>,
-        rejoin_token: Option<RejoinToken>,
+        player_key: PlayerKey,
     ) -> Self {
         let client = Self {
             connection,
             name: name.into(),
             status: ClientStatus::Joining,
             replica: None,
-            rejoin_token,
             players: BTreeMap::new(),
             next_command_id: CommandId(0),
             paused: false,
             debugging: false,
             debug_info: Vec::new(),
         };
-        client.send_message(ClientMessage::hello(client.name.clone(), rejoin_token));
+        client.send_message(ClientMessage::hello(client.name.clone(), player_key));
         client
     }
 
@@ -94,13 +93,9 @@ impl Client {
 
     fn handle_message(&mut self, message: ServerMessage, update: &mut ClientUpdate) {
         match message {
-            ServerMessage::Welcome {
-                player,
-                rejoin_token,
-            } => {
+            ServerMessage::Welcome { player } => {
                 info!("Joined as {player:?}");
                 self.status = ClientStatus::Joined { player };
-                self.rejoin_token = Some(rejoin_token);
                 self.players.insert(player, self.name.clone());
             }
 
@@ -192,9 +187,14 @@ impl Client {
         self.replica.as_ref()
     }
 
-    /// Still available after a disconnect, since that's when it's needed
-    pub fn rejoin_token(&self) -> Option<RejoinToken> {
-        self.rejoin_token
+    /// Whether the server is ours. Only known once we have the world.
+    pub fn is_host(&self) -> bool {
+        match (&self.status, &self.replica) {
+            (ClientStatus::Joined { player }, Some(replica)) => {
+                replica.session.host == Some(*player)
+            }
+            _ => false,
+        }
     }
 
     /// Everyone who's playing, including ourselves
@@ -206,6 +206,7 @@ impl Client {
 #[cfg(test)]
 mod tests {
     use std::{
+        collections::BTreeSet,
         net::{TcpListener, TcpStream},
         thread,
         time::{Duration, Instant},
@@ -231,32 +232,35 @@ mod tests {
             engine::{SaveFileTarget, can_save, save_engine_state},
             registry::LoadPolicy,
         },
+        systems,
         test_utils::{
-            fixtures::creatures::heroes, replication::assert_replica_matches, scenario::Scenario,
+            fixtures::creatures::heroes,
+            players::{GUEST, HOST},
+            replication::assert_replica_matches,
+            scenario::Scenario,
         },
     };
-    use uuid::Uuid;
 
     use crate::{
         connection::Connection,
+        protocol::test_keys::{GUEST_KEY, HOST_KEY},
         server::{REPLICATION_INTERVAL, Server},
     };
 
     use super::*;
-
-    const HOST: PlayerId = PlayerId::HOST;
-    const GUEST: PlayerId = PlayerId(1);
 
     fn joined(player: PlayerId) -> ClientStatus {
         ClientStatus::Joined { player }
     }
 
     fn names(client: &Client) -> Vec<(PlayerId, &str)> {
-        client
+        let mut names: Vec<_> = client
             .players()
             .iter()
             .map(|(player, name)| (*player, name.as_str()))
-            .collect()
+            .collect();
+        names.sort_by_key(|(player, _)| *player != HOST);
+        names
     }
 
     /// Rejected for anyone but the host, and does nothing for them
@@ -271,13 +275,13 @@ mod tests {
     fn server_with_world(engine_state: EngineState) -> (Server, Client) {
         let (client_end, server_end) = Connection::in_memory_pair();
         let server = Server::new(engine_state, server_end);
-        (server, Client::new(client_end, "Host", None))
+        (server, Client::new(client_end, "Host", HOST_KEY))
     }
 
-    fn join(server: &mut Server, name: &str, rejoin_token: Option<RejoinToken>) -> Client {
+    fn join(server: &mut Server, name: &str, player_key: PlayerKey) -> Client {
         let (client_end, server_end) = Connection::in_memory_pair();
         server.join(server_end);
-        Client::new(client_end, name, rejoin_token)
+        Client::new(client_end, name, player_key)
     }
 
     /// Returns what got rejected, per client
@@ -315,7 +319,7 @@ mod tests {
     #[test]
     fn clients_join_and_see_each_other() {
         let (mut server, mut host) = server_with_host();
-        let mut guest = join(&mut server, "Guest", None);
+        let mut guest = join(&mut server, "Guest", GUEST_KEY);
         assert_eq!(*guest.status(), ClientStatus::Joining);
 
         tick(&mut server, &mut [&mut host, &mut guest]);
@@ -331,9 +335,39 @@ mod tests {
     }
 
     #[test]
+    fn everyone_sees_who_stands_in_for_a_player_who_left() {
+        let mut scenario = Scenario::new();
+        scenario
+            .spawn_hero("hero", "hero.fighter")
+            .owner(Some(GUEST))
+            .spawn();
+        let hero = scenario.entity("hero");
+        let controller =
+            |client: &Client| systems::control::controller(client.replica().unwrap(), hero);
+
+        let (mut server, mut host) = server_with_world(scenario.engine_state);
+        let mut guest = join(&mut server, "Guest", GUEST_KEY);
+        sync(&mut server, &mut [&mut host, &mut guest]);
+        assert_eq!(controller(&host), Some(GUEST));
+        assert_eq!(controller(&guest), Some(GUEST));
+
+        assert!(host.is_host());
+        assert!(!guest.is_host());
+
+        drop(guest);
+        sync(&mut server, &mut [&mut host]);
+        assert_eq!(controller(&host), Some(HOST));
+
+        let mut guest = join(&mut server, "Guest", GUEST_KEY);
+        sync(&mut server, &mut [&mut host, &mut guest]);
+        assert_eq!(controller(&host), Some(GUEST));
+        assert_eq!(controller(&guest), Some(GUEST));
+    }
+
+    #[test]
     fn rejected_commands_are_reported_by_id() {
         let (mut server, mut host) = server_with_host();
-        let mut guest = join(&mut server, "Guest", None);
+        let mut guest = join(&mut server, "Guest", GUEST_KEY);
 
         // Sent before joining, which shouldn't matter
         guest.send(Command::Character(CharacterCommand::Create {
@@ -349,12 +383,12 @@ mod tests {
     }
 
     #[test]
-    fn rejoining_with_the_token_gives_back_the_same_player() {
+    fn rejoining_with_the_same_key_gives_back_the_same_player() {
         let (mut server, mut host) = server_with_host();
-        let mut guest = join(&mut server, "Guest", None);
+        let mut guest = join(&mut server, "Guest", GUEST_KEY);
         tick(&mut server, &mut [&mut host, &mut guest]);
 
-        let mut guest = join(&mut server, "Guest", guest.rejoin_token());
+        let mut guest = join(&mut server, "Guest", GUEST_KEY);
         tick(&mut server, &mut [&mut host, &mut guest]);
         assert_eq!(*guest.status(), joined(GUEST));
         assert_eq!(names(&host), vec![(HOST, "Host"), (GUEST, "Guest")]);
@@ -372,7 +406,7 @@ mod tests {
         host.send(Command::Character(CharacterCommand::Create {
             template: heroes::wizard(1),
         }));
-        let mut guest = join(&mut server, "Guest", None);
+        let mut guest = join(&mut server, "Guest", GUEST_KEY);
         sync(&mut server, &mut [&mut host, &mut guest]);
 
         guest.send(Command::Character(CharacterCommand::Create {
@@ -392,7 +426,7 @@ mod tests {
         scenario.spawn_hero("hero", "hero.fighter").spawn();
         let hero = scenario.entity("hero");
         let (mut server, mut host) = server_with_world(scenario.engine_state);
-        let mut guest = join(&mut server, "Guest", None);
+        let mut guest = join(&mut server, "Guest", GUEST_KEY);
         sync(&mut server, &mut [&mut host, &mut guest]);
 
         let mut time_passes = |host: &mut Client, guest: &mut Client| {
@@ -426,7 +460,7 @@ mod tests {
         let mut scenario = Scenario::new();
         scenario.spawn_hero("hero", "hero.fighter").spawn();
         let (mut server, mut host) = server_with_world(scenario.engine_state);
-        let mut guest = join(&mut server, "Guest", None);
+        let mut guest = join(&mut server, "Guest", GUEST_KEY);
         sync(&mut server, &mut [&mut host, &mut guest]);
 
         // Any replica will do, it has everything that goes into a save
@@ -448,6 +482,8 @@ mod tests {
             let replica = client.replica().unwrap();
             assert_eq!(owned_by(replica, HOST), vec![hero]);
             assert_eq!(owned_by(replica, GUEST), vec![]);
+            assert_eq!(replica.session.host, Some(HOST));
+            assert_eq!(replica.session.players, BTreeSet::from([HOST, GUEST]));
         }
 
         // Changes to the new world arrive as well
@@ -491,7 +527,7 @@ mod tests {
 
         let (engine_state, defender) = waiting_for_a_reaction();
         let (mut server, mut host) = server_with_world(engine_state);
-        let mut guest = join(&mut server, "Guest", None);
+        let mut guest = join(&mut server, "Guest", GUEST_KEY);
         sync(&mut server, &mut [&mut host, &mut guest]);
         assert!(host.debug_info().is_empty());
 
@@ -523,11 +559,10 @@ mod tests {
         let (engine_state, defender) = waiting_for_a_reaction();
 
         let (mut server, mut host) = server_with_world(engine_state);
-        let mut guest = join(&mut server, "Guest", None);
+        let mut guest = join(&mut server, "Guest", GUEST_KEY);
         sync(&mut server, &mut [&mut host, &mut guest]);
         let before = reaction_to_shield(&guest, defender).expect("should be asked to react");
 
-        let token = guest.rejoin_token();
         drop(guest);
         for _ in 0..10 {
             sync(&mut server, &mut [&mut host]);
@@ -535,7 +570,7 @@ mod tests {
         assert_eq!(names(&host), vec![(HOST, "Host")]);
         assert!(can_save(server.engine_state()).is_err());
 
-        let mut guest = join(&mut server, "Guest", token);
+        let mut guest = join(&mut server, "Guest", GUEST_KEY);
         sync(&mut server, &mut [&mut host, &mut guest]);
         assert_eq!(*guest.status(), joined(GUEST));
         let decision = reaction_to_shield(&guest, defender).expect("should still be asked");
@@ -585,7 +620,7 @@ mod tests {
     #[test]
     fn refusal_keeps_its_reason() {
         let (client_end, server_end): (ClientConnection, _) = Connection::in_memory_pair();
-        let mut client = Client::new(client_end, "Guest", None);
+        let mut client = Client::new(client_end, "Guest", GUEST_KEY);
         server_end
             .send(ServerMessage::Refused {
                 reason: "Too late".to_string(),
@@ -604,15 +639,11 @@ mod tests {
     }
 
     #[test]
-    fn losing_the_server_keeps_the_rejoin_token() {
+    fn losing_the_server_is_a_disconnect() {
         let (client_end, server_end): (ClientConnection, _) = Connection::in_memory_pair();
-        let mut client = Client::new(client_end, "Guest", None);
-        let token = RejoinToken(Uuid::new_v4());
+        let mut client = Client::new(client_end, "Guest", GUEST_KEY);
         server_end
-            .send(ServerMessage::Welcome {
-                player: GUEST,
-                rejoin_token: token,
-            })
+            .send(ServerMessage::Welcome { player: GUEST })
             .unwrap();
         drop(server_end);
 
@@ -621,7 +652,6 @@ mod tests {
             *client.status(),
             ClientStatus::Disconnected { reason: None }
         );
-        assert_eq!(client.rejoin_token(), Some(token));
         client.send(host_only());
     }
 
@@ -648,12 +678,12 @@ mod tests {
             server.listen(listener).unwrap();
             server.run();
         });
-        let mut host = Client::new(host_end, "Host", None);
+        let mut host = Client::new(host_end, "Host", HOST_KEY);
         // So the guest joins a server that's already running
         update_until(&mut host, |host, _| *host.status() == joined(HOST));
 
         let guest_stream = TcpStream::connect(address).unwrap();
-        let mut guest = Client::new(Connection::tcp(guest_stream).unwrap(), "Guest", None);
+        let mut guest = Client::new(Connection::tcp(guest_stream).unwrap(), "Guest", GUEST_KEY);
 
         update_until(&mut host, |host, _| host.players().len() == 2);
         update_until(&mut guest, |guest, _| guest.players().len() == 2);

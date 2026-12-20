@@ -6,12 +6,14 @@ use nat20_core::{
         items::{equipment::weapon::WeaponKind, inventory::InventoryItemIdentifier},
         ownership::OwnedBy,
     },
-    engine::{action_prompt::ActionPromptKind, command::PlayerId, engine_state::EngineState},
+    engine::{action_prompt::ActionPromptKind, engine_state::EngineState},
     entities::projectile::ProjectileData,
     persistence::engine::can_save,
     replication::{Changes, Replicator, Snapshot},
     systems,
-    test_utils::{fixtures, replication::assert_replica_matches, scenario::Scenario},
+    test_utils::{
+        fixtures, players::GUEST, replication::assert_replica_matches, scenario::Scenario,
+    },
 };
 use rstest::rstest;
 use serde_json::Value;
@@ -162,10 +164,10 @@ fn removed_components_are_removed() {
     scenario
         .engine_state
         .world
-        .insert_one(entity, OwnedBy(PlayerId(1)))
+        .insert_one(entity, OwnedBy(GUEST))
         .unwrap();
     replica.sync_and_check(&scenario);
-    assert_eq!(owner(&replica), Some(PlayerId(1)));
+    assert_eq!(owner(&replica), Some(GUEST));
 
     scenario
         .engine_state

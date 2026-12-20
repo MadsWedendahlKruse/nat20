@@ -1,8 +1,11 @@
 use std::{
+    env,
     num::NonZeroU32,
+    process,
     time::{Instant, SystemTime, UNIX_EPOCH},
 };
 
+mod args;
 mod render;
 mod state;
 mod utils;
@@ -15,10 +18,16 @@ use tracing_subscriber::{
     fmt::{format::Writer, time::FormatTime},
 };
 
-use crate::{state::gui_state::GuiState, windows::main_menu::MainMenuWindow};
+use crate::{
+    args::Args,
+    state::{gui_state::GuiState, profile::Profile},
+    windows::main_menu::MainMenuWindow,
+};
 
 fn main() {
-    init_logging();
+    let args = Args::parse(env::args().skip(1)).unwrap_or_else(|error| exit_with(error));
+    init_logging(&args.log_level);
+    let profile = Profile::load(&args.profile).unwrap_or_else(|error| exit_with(error));
 
     let (event_loop, window, surface, context) = utils::create_window("Hello, triangle!", None);
     let (mut winit_platform, mut imgui_context) = utils::imgui_init(&window);
@@ -28,7 +37,7 @@ fn main() {
 
     let mut last_frame = Instant::now();
 
-    let mut main_menu = MainMenuWindow::new();
+    let mut main_menu = MainMenuWindow::new(profile.player_key);
 
     #[allow(deprecated)]
     event_loop
@@ -171,14 +180,12 @@ fn render_imgui_windows(gui_state: &mut GuiState, ui: &mut imgui::Ui) {
     }
 }
 
-const DEFAULT_LOG_LEVEL: &str = "info";
+fn exit_with(error: String) -> ! {
+    eprintln!("{error}");
+    process::exit(1);
+}
 
-fn init_logging() {
-    let mut log_level = DEFAULT_LOG_LEVEL;
-    let args: Vec<String> = std::env::args().collect();
-    if args.len() > 1 {
-        log_level = &args[1];
-    }
+fn init_logging(log_level: &str) {
     let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new(log_level));
 
     tracing_subscriber::fmt()

@@ -6,7 +6,9 @@ use std::{
 use nat20_core::engine::command::PlayerId;
 
 use crate::windows::{
-    save_load::{CheckedSave, LoadGameAction, LoadGamePage},
+    main_menu::GameSetup,
+    new_game::{NewGameAction, NewGamePage},
+    save_load::{LoadGameAction, LoadGamePage},
     title_screen::BUTTON_SIZE,
 };
 
@@ -28,11 +30,19 @@ impl HostReach {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum HostedGame {
+    New,
+    Saved,
+}
+
 pub struct HostPage {
     port: u16,
     reach: HostReach,
     /// `None` if we're not on a network
     lan_ip: Option<IpAddr>,
+    game: HostedGame,
+    new_page: NewGamePage,
     load_page: LoadGamePage,
 }
 
@@ -42,11 +52,13 @@ impl HostPage {
             port: DEFAULT_PORT,
             reach: HostReach::Network,
             lan_ip: lan_ip().ok(),
+            game: HostedGame::New,
+            new_page: NewGamePage::new(),
             load_page: LoadGamePage::new(),
         }
     }
 
-    fn render(&mut self, ui: &imgui::Ui) -> Option<LoadGameAction> {
+    fn render(&mut self, ui: &imgui::Ui) -> Option<MultiplayerAction> {
         ui.text("Who can join?");
         ui.radio_button(
             "Only this computer",
@@ -72,7 +84,25 @@ impl HostPage {
             None => ui.text("Couldn't find this computer's address on the network"),
         }
 
-        self.load_page.render(ui)
+        ui.separator();
+        ui.radio_button("New game", &mut self.game, HostedGame::New);
+        ui.same_line();
+        ui.radio_button("Load game", &mut self.game, HostedGame::Saved);
+
+        let setup = match self.game {
+            HostedGame::New => match self.new_page.render(ui)? {
+                NewGameAction::Start { level } => GameSetup::New { level },
+                NewGameAction::Back => return Some(MultiplayerAction::Back),
+            },
+            HostedGame::Saved => match self.load_page.render(ui)? {
+                LoadGameAction::Load(save) => GameSetup::Load(save),
+                LoadGameAction::Back => return Some(MultiplayerAction::Back),
+            },
+        };
+        Some(MultiplayerAction::Host {
+            address: self.listen_address(),
+            setup,
+        })
     }
 
     fn listen_address(&self) -> SocketAddr {
@@ -89,9 +119,10 @@ fn lan_ip() -> io::Result<IpAddr> {
     Ok(socket.local_addr()?.ip())
 }
 
-/// Names aren't unique, so the id is there to tell players apart
+/// Names aren't unique, so the start of the id is there to tell players apart
 pub fn player_label(player: PlayerId, name: &str) -> String {
-    format!("{name} ({})", player.0)
+    let id = player.0.simple().to_string();
+    format!("{name} ({})", &id[..4])
 }
 
 pub enum MultiplayerPage {
@@ -103,7 +134,7 @@ pub enum MultiplayerPage {
 pub enum MultiplayerAction {
     Host {
         address: SocketAddr,
-        save: CheckedSave,
+        setup: GameSetup,
     },
     Join {
         address: String,
@@ -138,14 +169,12 @@ impl MultiplayerPage {
             }
 
             MultiplayerPage::Host(page) => match page.render(ui)? {
-                LoadGameAction::Load(save) => Some(MultiplayerAction::Host {
-                    address: page.listen_address(),
-                    save,
-                }),
-                LoadGameAction::Back => {
+                // Only back to our own main page
+                MultiplayerAction::Back => {
                     *self = MultiplayerPage::Main;
                     None
                 }
+                action => Some(action),
             },
 
             MultiplayerPage::Join { address } => {

@@ -22,3 +22,5 @@ lcov.info
 
 # Written by the engine
 /saves/
+# Whoever has a player's key can play as them
+/profiles/

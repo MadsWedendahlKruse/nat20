@@ -28,6 +28,7 @@ use crate::{
         },
         geometry::WorldGeometry,
         prompt::{PendingEvent, PromptManager, PromptScope},
+        session::Session,
     },
     systems::{self, actions::ActionUsabilityError, combat::CombatState, movement::MovementError},
 };
@@ -42,6 +43,8 @@ pub struct EngineState {
     pub event_log: EventLog,
     pub event_dispatcher: EventDispatcher,
     pub entity_census: EntityCensus,
+
+    pub session: Session,
 }
 
 impl EngineState {
@@ -54,6 +57,7 @@ impl EngineState {
             event_log: EventLog::new(),
             event_dispatcher: EventDispatcher::new(),
             entity_census: EntityCensus::default(),
+            session: Session::default(),
         }
     }
 

@@ -41,6 +41,12 @@ There's currently no packaged release, however in the future the engine is inten
 cargo run -p nat20_gui <optional-log-level (e.g., trace, debug, info, warn, error)>
 ```
 
+Your characters belong to your player key, which is created in `profiles/` the first time you start the game. Keep it to yourself, since anyone who has it can play as you. To try multiplayer on one machine, start a second window as a different player:
+
+```bash
+cargo run -p nat20_gui -- --profile guest
+```
+
 The GUI is (hopefully) self-explanatory, but here are some quick tips:
 - **Mouse wheel scroll**: zoom in and out.
 - **Middle-click + drag**: rotate the camera.

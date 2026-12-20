@@ -61,7 +61,7 @@ impl
     ) {
         let others: Vec<_> = players.iter().filter(|(id, _)| **id != player).collect();
         let can_transfer = !others.is_empty()
-            && systems::control::controller(&engine_state.world, self.entity) == Some(player);
+            && systems::control::controller(engine_state, self.entity) == Some(player);
 
         match &mut self.state {
             CreatureRightClickState::MainMenu => {

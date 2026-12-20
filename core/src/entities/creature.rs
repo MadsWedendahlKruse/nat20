@@ -448,7 +448,7 @@ fn update_effects(engine_state: &mut EngineState, entity: Entity) {
 }
 
 fn handle_ai(engine_state: &mut EngineState, entity: Entity) {
-    if systems::control::controller(&engine_state.world, entity).is_none()
+    if systems::control::controller(engine_state, entity).is_none()
         && systems::helpers::get_component::<ActivityState>(&engine_state.world, entity).is_idle()
         && let Some(prompt) = engine_state.next_prompt_entity(entity).cloned()
         && prompt.kind.actors().contains(&entity)

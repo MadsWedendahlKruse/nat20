@@ -18,7 +18,7 @@ use crate::{
     },
     registry::registry::MonstersRegistry,
     systems,
-    test_utils::fixtures::creatures::heroes,
+    test_utils::{fixtures::creatures::heroes, players::HOST},
 };
 
 pub static HERO_TEMPLATES: LazyLock<BTreeMap<&'static str, CharacterTemplate>> =
@@ -50,7 +50,7 @@ impl CreatureBuilder<CharacterTemplate> {
                 .get(template)
                 .unwrap_or_else(|| panic!("No hero template with name {template}"))
                 .clone(),
-            Some(PlayerId::HOST),
+            Some(HOST),
         )
     }
 

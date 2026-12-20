@@ -34,27 +34,12 @@ use crate::{
 use hecs::Entity;
 use rerecast::Config;
 use serde::{Deserialize, Serialize};
+use uuid::Uuid;
 
-/// Someone playing the game, as opposed to the creatures they control
+/// Someone playing the game, as opposed to the creatures they control. Stays the same
+/// from one session to the next, so a save knows whose creatures are whose.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-pub struct PlayerId(pub u32);
-
-impl PlayerId {
-    /// The player whose machine the server is running on
-    pub const HOST: Self = PlayerId(0);
-
-    pub fn new(id: u32) -> Self {
-        PlayerId(id)
-    }
-
-    pub fn next(&self) -> Self {
-        PlayerId(self.0 + 1)
-    }
-
-    pub fn is_host(&self) -> bool {
-        *self == PlayerId::HOST
-    }
-}
+pub struct PlayerId(pub Uuid);
 
 /// Represents the possible commands that can be applied to the engine state.
 ///

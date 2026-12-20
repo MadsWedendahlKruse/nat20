@@ -19,6 +19,7 @@ use crate::{
         engine_state::EngineState,
         event::Event,
         prompt::PromptManager,
+        session::Session,
     },
     persistence::{
         self,
@@ -40,6 +41,7 @@ pub struct Changes {
     pub departed: Vec<(EntityUid, Name)>,
     pub encounters: Option<HashMap<EncounterId, Encounter>>,
     pub prompts: Option<PromptManager>,
+    pub session: Option<Session>,
     /// Without their `children`: the event log adds an event to its parent when it's
     /// pushed, so a replica ends up with the same ones
     pub events: Vec<Event>,
@@ -55,6 +57,7 @@ impl Changes {
             departed,
             encounters,
             prompts,
+            session,
             events,
         } = self;
         despawned.is_empty()
@@ -63,6 +66,7 @@ impl Changes {
             && departed.is_empty()
             && encounters.is_none()
             && prompts.is_none()
+            && session.is_none()
             && events.is_empty()
     }
 
@@ -107,6 +111,9 @@ impl Changes {
         if let Some(prompts) = self.prompts {
             replica.prompts = prompts;
         }
+        if let Some(session) = self.session {
+            replica.session = session;
+        }
         for event in self.events {
             replica.event_log.push(event);
         }
@@ -121,6 +128,7 @@ pub struct Replicator {
     departed: HashSet<EntityUid>,
     encounters: Option<u64>,
     prompts: Option<u64>,
+    session: Option<u64>,
     events: usize,
 }
 
@@ -180,6 +188,9 @@ impl Replicator {
         if has_changed(&mut self.prompts, &engine_state.prompts) {
             changes.prompts = Some(engine_state.prompts.clone());
         }
+        if has_changed(&mut self.session, &engine_state.session) {
+            changes.session = Some(engine_state.session.clone());
+        }
 
         let events = &engine_state.event_log.events;
         changes.events = events[self.events..]
@@ -202,20 +213,29 @@ impl Replicator {
     /// same moment.
     pub fn changes_and_snapshot(&mut self, engine_state: &EngineState) -> (Changes, Snapshot) {
         let changes = self.changes(engine_state);
-        let snapshot = persistence::engine::serialize_unchecked(engine_state)
-            .expect("everything in the engine state can be serialized");
-        (changes, Snapshot(snapshot))
+        let snapshot = Snapshot {
+            world: persistence::engine::serialize_unchecked(engine_state)
+                .expect("everything in the engine state can be serialized"),
+            session: engine_state.session.clone(),
+        };
+        (changes, snapshot)
     }
 }
 
 /// Everything there is at some moment, which can be in the middle of an action. That
 /// action can't be resumed, so this is not a save, but a replica doesn't have to.
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct Snapshot(String);
+pub struct Snapshot {
+    /// In the save format
+    world: String,
+    session: Session,
+}
 
 impl Snapshot {
     pub fn into_replica(self) -> Result<EngineState, EngineLoadBlocker> {
-        persistence::engine::load_unchecked(&self.0)
+        let mut replica = persistence::engine::load_unchecked(&self.world)?;
+        replica.session = self.session;
+        Ok(replica)
     }
 }
 
