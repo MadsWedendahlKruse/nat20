@@ -22,8 +22,7 @@ use crate::{
     },
     persistence::{
         self,
-        engine::{EngineLoadBlocker, SaveFileSource},
-        registry::LoadPolicy,
+        engine::EngineLoadBlocker,
         world::{SavedComponent, SavedComponentKey, transient_components},
     },
     systems::entities::EntityKind,
@@ -216,7 +215,7 @@ pub struct Snapshot(String);
 
 impl Snapshot {
     pub fn into_replica(self) -> Result<EngineState, EngineLoadBlocker> {
-        persistence::engine::load_engine_state(SaveFileSource::String(self.0), LoadPolicy::Strict)
+        persistence::engine::load_unchecked(&self.0)
     }
 }
 

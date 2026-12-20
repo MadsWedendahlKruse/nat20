@@ -7,7 +7,7 @@ use nat20_core::{
         d20::{D20CheckKind, D20CheckOutcome},
         damage::AttackSource,
         id::{EffectId, EntityIdentifier, ItemId, ResourceId, SpeciesId},
-        items::inventory::InventoryItemIdentifier,
+        items::{equipment::slots::EquipmentSlot, inventory::InventoryItemIdentifier},
         modifier::ModifierSource,
         resource::{ResourceBudget, ResourceBudgetKind, ResourceMap, ResourceMergePolicy},
         saving_throw::SavingThrowKind,
@@ -19,9 +19,11 @@ use nat20_core::{
         registry::LoadPolicy,
         world::{should_save, snapshot},
     },
+    replication::Replicator,
     systems::{self, inventory::ItemLocation},
-    test_utils::scenario::Scenario,
+    test_utils::{replication::assert_replica_matches, scenario::Scenario},
 };
+use rstest::rstest;
 
 /// A little sanity check to make sure we didn't forget to save any creature components.
 /// Checks the live entities rather than the bundles, since components can be added
@@ -354,6 +356,41 @@ fn load_drops_missing_world_item() {
     scenario
         .assert_world_item("missing", None)
         .assert_world_item("kept", Some("item.dagger"));
+}
+
+/// Also has to undo the item's effects, and the event log still mentions it, which
+/// mustn't stop anyone from joining
+#[rstest]
+#[case::only_the_item(&["item.chain_mail"])]
+#[case::and_its_effect(&["item.chain_mail", "effect.item.armor_stealth_disadvantage"])]
+fn load_drops_missing_equipment(#[case] missing: &[&str]) {
+    let mut scenario = Scenario::new();
+    scenario.spawn_hero("fighter", "hero.fighter").spawn();
+    scenario
+        .probe("fighter")
+        .assert_equipped(&EquipmentSlot::Armor, Some("item.chain_mail"))
+        .assert_effect("effect.item.armor_stealth_disadvantage");
+
+    let Ok(SaveFileSource::String(json)) = scenario.save_to_target(SaveFileTarget::String) else {
+        panic!("Expected save file to be a string");
+    };
+    let json = missing.iter().fold(json, |json, id| {
+        json.replace(id, &format!("{id}_is_missing"))
+    });
+
+    let mut load =
+        |policy| scenario.load_from_source(SaveFileSource::String(json.clone()), policy, false);
+    assert!(load(LoadPolicy::Strict).is_err());
+    load(LoadPolicy::DropDroppable).unwrap();
+
+    scenario
+        .probe("fighter")
+        .assert_equipped(&EquipmentSlot::Armor, None)
+        .assert_no_effect("effect.item.armor_stealth_disadvantage")
+        .assert_no_effect("effect.item.armor_stealth_disadvantage_is_missing");
+
+    let (_, snapshot) = Replicator::default().changes_and_snapshot(&scenario.engine_state);
+    assert_replica_matches(&snapshot.into_replica().unwrap(), &scenario.engine_state);
 }
 
 fn spawn_entity_and_save(scenario: &mut Scenario) -> (SaveFile, Entity) {

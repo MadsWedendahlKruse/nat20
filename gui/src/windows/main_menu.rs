@@ -1,16 +1,19 @@
 use std::{ops::ControlFlow, thread};
 
 use imgui::Key;
-use nat20_core::engine::{
-    engine_state::EngineState,
-    geometry::{WorldGeometry, WorldGeometrySource},
+use nat20_core::{
+    engine::{
+        engine_state::EngineState,
+        geometry::{WorldGeometry, WorldGeometrySource},
+    },
+    persistence,
 };
 use nat20_net::{client::Client, connection::Connection, protocol::ServerMessage, server::Server};
 
 use crate::{
     render::ui::utils::ImguiRenderableMut,
     state::gui_state::GuiState,
-    windows::{title_screen::TitleScreen, world_screen::WorldScreen},
+    windows::{save_load::CheckedSave, title_screen::TitleScreen, world_screen::WorldScreen},
 };
 
 enum MainMenuState {
@@ -20,15 +23,18 @@ enum MainMenuState {
 
 /// What a screen can't do by itself, usually because it replaces the screen
 pub enum MenuAction {
-    NewGame {
-        level: String,
-    },
+    StartGame(GameSetup),
     OpenSettings,
     ToTitle {
         /// Why we're back, if it wasn't the player's choice
         message: Option<String>,
     },
     Quit,
+}
+
+pub enum GameSetup {
+    New { level: String },
+    Load(CheckedSave),
 }
 
 pub struct MainMenuWindow {
@@ -57,8 +63,12 @@ impl MainMenuWindow {
         };
 
         match action {
-            Some(MenuAction::NewGame { level }) => {
-                self.state = MainMenuState::World(WorldScreen::new(host_game(level)));
+            Some(MenuAction::StartGame(setup)) => {
+                let loaded = match &setup {
+                    GameSetup::New { .. } => None,
+                    GameSetup::Load(save) => Some(save.name.clone()),
+                };
+                self.state = MainMenuState::World(WorldScreen::new(host_game(setup), loaded));
             }
             Some(MenuAction::OpenSettings) => self.settings_open = true,
             // Dropping the client also stops the server, if it was ours
@@ -78,7 +88,7 @@ impl MainMenuWindow {
         }
         match &mut self.state {
             MainMenuState::Title(title) => title.back(),
-            MainMenuState::World(world) => world.toggle_game_menu(),
+            MainMenuState::World(world) => world.handle_escape(),
         }
     }
 
@@ -100,21 +110,34 @@ impl MainMenuWindow {
     }
 }
 
-/// Starts a server for a new game and joins it. Nobody else can, so for now this is
+impl GameSetup {
+    /// The error is for the player
+    fn build(self) -> Result<EngineState, String> {
+        match self {
+            GameSetup::New { level } => {
+                WorldGeometry::try_from(WorldGeometrySource::Cached { identifier: level })
+                    .map(EngineState::new)
+                    .map_err(|error| format!("Failed to load the level: {error:?}"))
+            }
+            GameSetup::Load(save) => {
+                persistence::engine::load_engine_state(save.save_file, save.policy)
+                    .map_err(|error| format!("Failed to load {}: {error:?}", save.name))
+            }
+        }
+    }
+}
+
+/// Starts a server for a game and joins it. Nobody else can, so for now this is
 /// always single player. The server stops once the client is gone.
-fn host_game(level: String) -> Client {
+fn host_game(setup: GameSetup) -> Client {
     let (client_end, server_end) = Connection::in_memory_pair();
     thread::Builder::new()
         .name("server".to_string())
-        .spawn(move || {
-            let source = WorldGeometrySource::Cached { identifier: level };
-            match WorldGeometry::try_from(source) {
-                Ok(geometry) => Server::new(EngineState::new(geometry), server_end).run(),
-                Err(error) => {
-                    let reason = format!("Failed to load the level: {error:?}");
-                    // The player can have left already
-                    let _ = server_end.send(ServerMessage::Refused { reason });
-                }
+        .spawn(move || match setup.build() {
+            Ok(engine_state) => Server::new(engine_state, server_end).run(),
+            Err(reason) => {
+                // The player can have left already
+                let _ = server_end.send(ServerMessage::Refused { reason });
             }
         })
         .expect("failed to start the server thread");
@@ -125,7 +148,10 @@ fn host_game(level: String) -> Client {
 mod tests {
     use std::time::{Duration, Instant};
 
-    use nat20_core::engine::geometry;
+    use nat20_core::{
+        engine::geometry,
+        persistence::{engine::SaveFileTarget, registry::LoadPolicy},
+    };
     use nat20_net::client::ClientStatus;
 
     use super::*;
@@ -144,7 +170,9 @@ mod tests {
         let levels = geometry::cached_levels().unwrap();
         assert!(!levels.is_empty());
         for level in levels {
-            let mut client = host_game(level.clone());
+            let mut client = host_game(GameSetup::New {
+                level: level.clone(),
+            });
             update_until(&mut client, |client| {
                 client.replica().is_some()
                     || matches!(client.status(), ClientStatus::Disconnected { .. })
@@ -154,8 +182,30 @@ mod tests {
     }
 
     #[test]
+    fn a_save_can_be_played() {
+        let level = "test_terrain".to_string();
+        let engine_state = GameSetup::New { level }.build().unwrap();
+        let source =
+            persistence::engine::save_engine_state(&engine_state, SaveFileTarget::String).unwrap();
+        let policy = LoadPolicy::Strict;
+        let mut client = host_game(GameSetup::Load(CheckedSave {
+            name: "Test".to_string(),
+            save_file: persistence::engine::read_save_file(source, policy).unwrap(),
+            policy,
+        }));
+        update_until(&mut client, |client| {
+            client.replica().is_some()
+                || matches!(client.status(), ClientStatus::Disconnected { .. })
+        });
+        let replica = client.replica().expect("the save should have loaded");
+        assert_eq!(replica.geometry.identifier, "test_terrain");
+    }
+
+    #[test]
     fn player_is_told_why_a_level_does_not_load() {
-        let mut client = host_game("no_such_level".to_string());
+        let mut client = host_game(GameSetup::New {
+            level: "no_such_level".to_string(),
+        });
         update_until(&mut client, |client| {
             matches!(client.status(), ClientStatus::Disconnected { .. })
         });

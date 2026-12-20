@@ -19,6 +19,7 @@ use crate::{
             equipment::{
                 armor::{ArmorTrainingMap, ArmorType},
                 loadout::Loadout,
+                slots::EquipmentSlot,
                 weapon::{WeaponCategory, WeaponKind, WeaponProficiencyMap},
             },
             inventory::{Inventory, InventoryItemIdentifier, ItemIdFilter},
@@ -30,12 +31,14 @@ use crate::{
         speed::Speed,
         spells::spellbook::{GrantedSpellSource, SpellSource, Spellbook},
     },
+    engine::engine_state::EngineState,
     entities::item::WorldItem,
     persistence::engine::{SaveFile, SaveFileSource},
     registry::{
         registry::{REGISTRIES, RegistryError},
-        registry_reference::RegistryReference,
+        registry_reference::{ReferenceMap, RegistryReference},
     },
+    systems,
 };
 
 pub enum RegistryLoadBlocker {
@@ -99,83 +102,81 @@ pub enum LoadPolicy {
     DropDroppable,
 }
 
+/// Only checks, it's [`drop_missing_references`] that changes anything
 pub fn validate_registry_references(
-    mut save_file: SaveFile,
+    save_file: SaveFile,
     policy: LoadPolicy,
 ) -> Result<SaveFile, RegistryLoadBlocker> {
-    let mut errors = Vec::new();
-    REGISTRIES.validate_registry_references(&mut errors, &save_file.references);
-
+    let errors = registry_errors(&save_file.references);
     if errors.is_empty() {
         return Ok(save_file);
     }
 
-    let missing_references = errors
-        .iter()
-        .map(|error| match error {
-            RegistryError::MissingRegistryEntry { reference, .. } => reference.clone(),
-            _ => panic!("Unexpected registry error: {:?}", error),
-        })
-        .collect::<Vec<_>>();
+    let (fatal, droppable): (Vec<_>, Vec<_>) = missing_references(&errors)
+        .into_iter()
+        .partition(|reference| matches!(missing_policy(reference), MissingPolicy::Fatal));
 
     error!(
         "Registry validation errors: {}",
         RegistryError::Many(errors)
     );
 
-    let reference_policies = missing_references
-        .iter()
-        .map(|reference| (reference, missing_policy(reference)))
-        .collect::<Vec<_>>();
-
-    let (fatal, droppable): (Vec<_>, Vec<_>) = reference_policies
-        .into_iter()
-        .partition(|(_, policy)| matches!(policy, MissingPolicy::Fatal));
-
     if !fatal.is_empty() {
-        return Err(RegistryLoadBlocker::MissingFatalReferences {
-            references: fatal
-                .into_iter()
-                .map(|(reference, _)| reference.clone())
-                .collect(),
-        });
+        return Err(RegistryLoadBlocker::MissingFatalReferences { references: fatal });
     }
 
     match policy {
-        LoadPolicy::Strict => {
-            if !droppable.is_empty() {
-                return Err(RegistryLoadBlocker::MissingDroppableReferences {
-                    save_file: Some(save_file),
-                    references: droppable
-                        .into_iter()
-                        .map(|(reference, _)| reference.clone())
-                        .collect(),
-                });
-            }
-        }
+        LoadPolicy::Strict => Err(RegistryLoadBlocker::MissingDroppableReferences {
+            save_file: Some(save_file),
+            references: droppable,
+        }),
+        LoadPolicy::DropDroppable => Ok(save_file),
+    }
+}
 
-        LoadPolicy::DropDroppable => {
-            for (reference, policy) in droppable {
-                if let MissingPolicy::Droppable(drop_fn) = policy {
-                    info!("Dropping missing reference: {}", reference);
-                    drop_fn(&mut save_file);
+/// Has to happen before anything else is done with the engine state, since that could
+/// look up the missing content. `references` are the ones of the save file it's from.
+pub(crate) fn drop_missing_references(engine_state: &mut EngineState, references: &ReferenceMap) {
+    let mut missing = missing_references(&registry_errors(references));
+    // Unequipping an item looks up its effects, so any missing ones have to be gone
+    missing.sort_by_key(|reference| matches!(reference, RegistryReference::Item(_)));
 
-                    if let Ok(modifier) = reference.clone().try_into() {
-                        remove_modifier(&mut save_file.world, &modifier);
-                    }
-                } else {
-                    panic!("Unexpected missing policy: {}", reference);
-                }
-            }
+    for reference in missing {
+        let MissingPolicy::Droppable(drop_fn) = missing_policy(&reference) else {
+            panic!("Fatal reference should have been rejected: {}", reference);
+        };
+        info!("Dropping missing reference: {}", reference);
+        drop_fn(engine_state);
+
+        if let Ok(modifier) = reference.try_into() {
+            remove_modifier(&mut engine_state.world, &modifier);
         }
     }
+}
 
-    Ok(save_file)
+fn registry_errors(references: &ReferenceMap) -> Vec<RegistryError> {
+    let mut errors = Vec::new();
+    REGISTRIES.validate_registry_references(&mut errors, references);
+    errors
+}
+
+/// Without duplicates, even if a reference is missing in several places
+fn missing_references(errors: &[RegistryError]) -> Vec<RegistryReference> {
+    let mut missing = Vec::new();
+    for error in errors {
+        let RegistryError::MissingRegistryEntry { reference, .. } = error else {
+            panic!("Unexpected registry error: {:?}", error);
+        };
+        if !missing.contains(reference) {
+            missing.push(reference.clone());
+        }
+    }
+    missing
 }
 
 enum MissingPolicy {
     Fatal,
-    Droppable(Box<dyn Fn(&mut SaveFile)>),
+    Droppable(Box<dyn Fn(&mut EngineState)>),
 }
 
 fn missing_policy(reference: &RegistryReference) -> MissingPolicy {
@@ -188,8 +189,8 @@ fn missing_policy(reference: &RegistryReference) -> MissingPolicy {
 
         RegistryReference::Action(action_id) => MissingPolicy::Droppable(Box::new({
             let action_id = action_id.clone();
-            move |save_file| {
-                for (_entity, action_manager) in save_file.world.query_mut::<&mut ActionMap>() {
+            move |engine_state| {
+                for (_entity, action_manager) in engine_state.world.query_mut::<&mut ActionMap>() {
                     action_manager.remove(&action_id);
                 }
             }
@@ -204,8 +205,10 @@ fn missing_policy(reference: &RegistryReference) -> MissingPolicy {
 
         RegistryReference::Effect(effect_id) => MissingPolicy::Droppable(Box::new({
             let effect_id = effect_id.clone();
-            move |save_file| {
-                for (_entity, effect_manager) in save_file.world.query_mut::<&mut EffectManager>() {
+            move |engine_state| {
+                for (_entity, effect_manager) in
+                    engine_state.world.query_mut::<&mut EffectManager>()
+                {
                     let mut all_instances_to_remove = HashSet::new();
 
                     for (id, _) in effect_manager
@@ -234,8 +237,8 @@ fn missing_policy(reference: &RegistryReference) -> MissingPolicy {
 
         RegistryReference::Faction(faction_id) => MissingPolicy::Droppable(Box::new({
             let faction_id = faction_id.clone();
-            move |save_file| {
-                for (_entity, factions) in save_file.world.query_mut::<&mut FactionSet>() {
+            move |engine_state| {
+                for (_entity, factions) in engine_state.world.query_mut::<&mut FactionSet>() {
                     factions.remove(&faction_id);
                 }
             }
@@ -243,8 +246,8 @@ fn missing_policy(reference: &RegistryReference) -> MissingPolicy {
 
         RegistryReference::Feat(feat_id) => MissingPolicy::Droppable(Box::new({
             let feat_id = feat_id.clone();
-            move |save_file| {
-                for (_entity, feats) in save_file.world.query_mut::<&mut Vec<FeatId>>() {
+            move |engine_state| {
+                for (_entity, feats) in engine_state.world.query_mut::<&mut Vec<FeatId>>() {
                     feats.retain(|id| id != &feat_id);
                 }
             }
@@ -252,15 +255,27 @@ fn missing_policy(reference: &RegistryReference) -> MissingPolicy {
 
         RegistryReference::Item(item_id) => MissingPolicy::Droppable(Box::new({
             let item_id = item_id.clone();
-            move |save_file| {
-                for (_entity, inventory) in save_file.world.query_mut::<&mut Inventory>() {
+            move |engine_state| {
+                for (_entity, inventory) in engine_state.world.query_mut::<&mut Inventory>() {
                     inventory.remove_item(InventoryItemIdentifier::Id {
                         id: item_id.clone(),
                         filter: ItemIdFilter::All,
                     });
                 }
 
-                let world_items = save_file
+                let mut equipped = Vec::new();
+                for (entity, loadout) in engine_state.world.query::<&Loadout>().iter() {
+                    for slot in EquipmentSlot::iter() {
+                        if loadout.item_in_slot(&slot) == Some(&item_id) {
+                            equipped.push((entity, slot));
+                        }
+                    }
+                }
+                for (entity, slot) in equipped {
+                    systems::loadout::unequip(engine_state, entity, &slot);
+                }
+
+                let world_items = engine_state
                     .world
                     .query::<&WorldItem>()
                     .iter()
@@ -268,7 +283,7 @@ fn missing_policy(reference: &RegistryReference) -> MissingPolicy {
                     .map(|(entity, _)| entity)
                     .collect::<Vec<_>>();
                 for entity in world_items {
-                    save_file
+                    engine_state
                         .world
                         .despawn(entity)
                         .expect("World item was just queried");
@@ -285,8 +300,8 @@ fn missing_policy(reference: &RegistryReference) -> MissingPolicy {
 
         RegistryReference::Resource(resource_id) => MissingPolicy::Droppable(Box::new({
             let resource_id = resource_id.clone();
-            move |save_file| {
-                for (_entity, resource_map) in save_file.world.query_mut::<&mut ResourceMap>() {
+            move |engine_state| {
+                for (_entity, resource_map) in engine_state.world.query_mut::<&mut ResourceMap>() {
                     resource_map.remove(&resource_id);
                 }
             }
@@ -301,8 +316,8 @@ fn missing_policy(reference: &RegistryReference) -> MissingPolicy {
 
         RegistryReference::Spell(spell_id) => MissingPolicy::Droppable(Box::new({
             let spell_id = spell_id.clone();
-            move |save_file| {
-                for (_entity, spellbook) in save_file.world.query_mut::<&mut Spellbook>() {
+            move |engine_state| {
+                for (_entity, spellbook) in engine_state.world.query_mut::<&mut Spellbook>() {
                     let classes = spellbook.class_states().keys().cloned().collect::<Vec<_>>();
                     for class in classes {
                         spellbook

@@ -51,6 +51,10 @@ impl PlayerId {
     pub fn next(&self) -> Self {
         PlayerId(self.0 + 1)
     }
+
+    pub fn is_host(&self) -> bool {
+        *self == PlayerId::HOST
+    }
 }
 
 /// Represents the possible commands that can be applied to the engine state.

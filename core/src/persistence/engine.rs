@@ -1,6 +1,7 @@
 use std::{
     collections::HashMap,
     fs::File,
+    mem,
     path::{Path, PathBuf},
 };
 
@@ -68,7 +69,7 @@ pub(crate) fn serialize_unchecked(engine_state: &EngineState) -> serde_json::Res
 }
 
 /// Everything about loading a save that the player may have to decide on, without
-/// actually loading it. The result can still be loaded with either policy.
+/// actually loading it. Nothing is dropped yet, so load the result with the same policy.
 pub fn read_save_file(
     save_file_source: impl Into<SaveFileSource>,
     policy: LoadPolicy,
@@ -86,9 +87,26 @@ pub fn load_engine_state(
     save_file_source: impl Into<SaveFileSource>,
     policy: LoadPolicy,
 ) -> Result<EngineState, EngineLoadBlocker> {
-    let save_file = read_save_file(save_file_source, policy)?;
+    let mut save_file = read_save_file(save_file_source, policy)?;
+    let references = mem::take(&mut save_file.references);
 
-    let mut engine_state = EngineState {
+    let mut engine_state = build_engine_state(save_file)?;
+    if policy == LoadPolicy::DropDroppable {
+        persistence::registry::drop_missing_references(&mut engine_state, &references);
+    }
+    register_end_conditions(&mut engine_state);
+    Ok(engine_state)
+}
+
+/// The counterpart of [`serialize_unchecked`]. Whoever made the original has already
+/// decided what to do about missing content, and a replica has to show the same world.
+/// It's never updated, so it doesn't need any listeners either.
+pub(crate) fn load_unchecked(json: &str) -> Result<EngineState, EngineLoadBlocker> {
+    build_engine_state(serde_json::from_str(json)?)
+}
+
+fn build_engine_state(save_file: SaveFile) -> Result<EngineState, EngineLoadBlocker> {
+    Ok(EngineState {
         world: save_file.world,
         geometry: WorldGeometry::try_from(WorldGeometrySource::Cached {
             identifier: save_file.geometry.clone(),
@@ -98,9 +116,11 @@ pub fn load_engine_state(
         event_log: save_file.event_log,
         event_dispatcher: EventDispatcher::default(),
         entity_census: save_file.entity_directory,
-    };
+    })
+}
 
-    // End condition listeners are closures, so the dispatcher can't be saved
+/// The listeners are closures, so the dispatcher can't be saved
+fn register_end_conditions(engine_state: &mut EngineState) {
     let entities: Vec<_> = engine_state
         .world
         .query::<&EffectManager>()
@@ -108,10 +128,8 @@ pub fn load_engine_state(
         .map(|(entity, _)| entity)
         .collect();
     for entity in entities {
-        systems::effects::register_all_end_conditions(&mut engine_state, entity);
+        systems::effects::register_all_end_conditions(engine_state, entity);
     }
-
-    Ok(engine_state)
 }
 
 /// A reference to the current engine state for serialization purposes.

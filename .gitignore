@@ -19,3 +19,6 @@ lcov.info
 /.local
 /.idea
 /.claude
+
+# Written by the engine
+/saves/

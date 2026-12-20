@@ -37,8 +37,7 @@ use crate::{
             text::item_rarity_color,
             utils::{
                 ImguiRenderable, ImguiRenderableMutWithContext, ImguiRenderableWithContext,
-                render_button_disabled_conditionally, render_uniform_buttons,
-                render_uniform_buttons_with_padding,
+                render_button_disabled_conditionally, render_uniform_buttons_with_padding,
             },
         },
         world::{
@@ -54,12 +53,12 @@ use crate::{
         creature_right_click::CreatureRightClickWindow,
         encounter::EncounterWindow,
         engine_state_debug::EngineStateDebugWindow,
+        game_menu::GameMenu,
         level_up::LevelUpWindow,
         line_of_sight_debug::LineOfSightDebugWindow,
         main_menu::MenuAction,
         navigation_debug::NavigationDebugWindow,
         reactions::ReactionsWindow,
-        save_load::SaveLoadWindow,
         spawn_predefined::SpawnPredefinedWindow,
         world_item_right_click::WorldItemRightClickWindow,
     },
@@ -69,7 +68,7 @@ use crate::{
 pub struct WorldScreen {
     /// The game itself runs on a server, this only knows what it told us
     client: Client,
-    game_menu_open: bool,
+    game_menu: GameMenu,
     auto_scroll_event_log: bool,
     log_level: LogLevel,
     log_source: usize,
@@ -84,11 +83,11 @@ pub struct WorldScreen {
     navigation_debug: NavigationDebugWindow,
     line_of_sight_debug: LineOfSightDebugWindow,
     engine_state_debug: EngineStateDebugWindow,
-    save_load: Option<SaveLoadWindow>,
 }
 
 impl WorldScreen {
-    pub fn new(client: Client) -> Self {
+    /// Takes the name of the save that the game was started from, if any
+    pub fn new(client: Client, loaded: Option<String>) -> Self {
         // TODO: I guess we should save/load this from/to a config file
         let mut initial_config = rerecast::ConfigBuilder::default();
         initial_config.agent_radius = 0.5;
@@ -98,7 +97,7 @@ impl WorldScreen {
 
         Self {
             client,
-            game_menu_open: false,
+            game_menu: GameMenu::new(loaded),
             auto_scroll_event_log: true,
             log_level: LogLevel::Info,
             log_source: 0,
@@ -113,12 +112,11 @@ impl WorldScreen {
             navigation_debug: NavigationDebugWindow::new(&initial_config),
             line_of_sight_debug: LineOfSightDebugWindow::new(),
             engine_state_debug: EngineStateDebugWindow::new(),
-            save_load: None,
         }
     }
 
-    pub fn toggle_game_menu(&mut self) {
-        self.game_menu_open = !self.game_menu_open;
+    pub fn handle_escape(&mut self) {
+        self.game_menu.handle_escape();
     }
 
     pub fn render(&mut self, ui: &imgui::Ui, gui_state: &mut GuiState) -> Option<MenuAction> {
@@ -132,7 +130,7 @@ impl WorldScreen {
         }
 
         self.render_game(ui, gui_state);
-        self.render_game_menu(ui, gui_state)
+        self.game_menu.render(ui, gui_state, &mut self.client)
     }
 
     fn update_client(&mut self, gui_state: &mut GuiState) {
@@ -163,32 +161,10 @@ impl WorldScreen {
             self.world_item_right_click = None;
             self.action_bar = None;
             self.reactions = ReactionsWindow::new();
-            self.save_load = None;
             // It can be on a different level
             gui_state.mesh_cache.remove("world");
             gui_state.mesh_cache.remove("navmesh");
         }
-    }
-
-    fn render_game_menu(&mut self, ui: &imgui::Ui, gui_state: &mut GuiState) -> Option<MenuAction> {
-        let mut clicked = None;
-        gui_state.window_manager.render_window(
-            ui,
-            "Menu",
-            &anchor::CENTER,
-            AUTO_RESIZE,
-            &mut self.game_menu_open,
-            || clicked = render_uniform_buttons(ui, ["Resume", "Settings", "Quit to title"]),
-        );
-
-        let action = match clicked? {
-            0 => None,
-            1 => Some(MenuAction::OpenSettings),
-            2 => Some(MenuAction::ToTitle { message: None }),
-            _ => unreachable!(),
-        };
-        self.game_menu_open = false;
-        action
     }
 
     fn render_game(&mut self, ui: &imgui::Ui, gui_state: &mut GuiState) {
@@ -208,8 +184,7 @@ impl WorldScreen {
             navigation_debug,
             line_of_sight_debug,
             engine_state_debug,
-            save_load,
-            game_menu_open: _,
+            game_menu: _,
         } = self;
 
         let (ClientStatus::Joined { player }, Some(engine_state)) =
@@ -296,7 +271,6 @@ impl WorldScreen {
                     spawn_predefined,
                     encounter,
                     creature_debug,
-                    save_load,
                     log_source,
                     &mut commands,
                 );
@@ -453,7 +427,6 @@ impl WorldScreen {
         spawn_predefined_window: &mut Option<SpawnPredefinedWindow>,
         encounter: &mut Option<EncounterWindow>,
         debug_window: &mut Option<CreatureDebugWindow>,
-        save_load: &mut Option<SaveLoadWindow>,
         log_source: &mut usize,
         commands: &mut Vec<Command>,
     ) {
@@ -532,19 +505,6 @@ impl WorldScreen {
                     if encounter_id.is_some() {
                         *log_source = engine_state.encounters.len();
                     }
-                }
-
-                // TEMP
-                ui.separator();
-
-                if ui.button("Save & Load") {
-                    ui.open_popup("Save & Load");
-                    save_load.replace(SaveLoadWindow::new());
-                }
-                if let Some(save_load) = save_load {
-                    ui.popup("Save & Load", || {
-                        save_load.render_mut_with_context(ui, (engine_state, commands));
-                    });
                 }
             });
     }
