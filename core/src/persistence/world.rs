@@ -6,10 +6,9 @@ use hecs::{
 };
 use serde::{
     Deserialize, Deserializer, Serialize, Serializer,
-    de::{IgnoredAny, MapAccess},
+    de::{Error, MapAccess},
     ser::SerializeMap,
 };
-use tracing::warn;
 
 use crate::{
     components::{
@@ -90,8 +89,9 @@ macro_rules! saved_components {
                                 );
                             })*
                             other => {
-                                warn!("Entity has unknown field: {}", other);
-                                let _: IgnoredAny = map.next_value()?;
+                                return Err(M::Error::custom(format!(
+                                    "unknown component `{other}`"
+                                )));
                             }
                         }
                     }

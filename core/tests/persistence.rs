@@ -15,7 +15,7 @@ use nat20_core::{
     engine::event::{EventKindTag, ListenerSource},
     entities::{self, item::WorldItem},
     persistence::{
-        engine::{EngineLoadBlocker, SaveFile, SaveFileSource, SaveFileTarget},
+        engine::{EngineLoadBlocker, SaveFile, SaveFileSource, SaveFileTarget, load_engine_state},
         registry::LoadPolicy,
         world::{should_save, snapshot},
     },
@@ -395,4 +395,25 @@ fn custom_modifier_source_keeps_its_case() {
         serde_json::from_str::<ModifierSource>(&json).unwrap(),
         source
     );
+}
+
+/// E.g. from before a component was renamed. Skipping it would quietly lose whatever
+/// was stored in it.
+#[test]
+fn load_blocked_by_unknown_component() {
+    let mut scenario = Scenario::new();
+    scenario.spawn_hero("hero", "hero.fighter").spawn();
+    let Ok(SaveFileSource::String(json)) = scenario.save_to_target(SaveFileTarget::String) else {
+        panic!("Expected save file to be a string");
+    };
+    assert!(json.contains("\"owned_by\""));
+    let json = json.replace("\"owned_by\"", "\"controlled_by\"");
+
+    match load_engine_state(SaveFileSource::String(json), LoadPolicy::DropDroppable) {
+        Err(EngineLoadBlocker::SerdeJson(error)) => {
+            assert!(error.to_string().contains("controlled_by"), "{error}")
+        }
+        Err(other) => panic!("Expected an unknown component, got {other:?}"),
+        Ok(_) => panic!("Expected the unknown component to be rejected"),
+    }
 }
