@@ -1,4 +1,9 @@
-use std::{fs::File, io::BufReader, path::PathBuf, sync::LazyLock};
+use std::{
+    fs::{self, File},
+    io::{self, BufReader},
+    path::PathBuf,
+    sync::LazyLock,
+};
 
 use glam::{UVec3, Vec2, Vec3A};
 use obj::{Obj, ObjError};
@@ -22,6 +27,23 @@ pub static GEOMETRY_ROOT: LazyLock<PathBuf> = LazyLock::new(|| {
 });
 
 pub static CACHE_PATH: LazyLock<PathBuf> = LazyLock::new(|| GEOMETRY_ROOT.join(CACHE_FOLDER));
+
+/// The identifiers of every level that can be loaded with [`WorldGeometrySource::Cached`]
+pub fn cached_levels() -> io::Result<Vec<String>> {
+    let mut levels = Vec::new();
+    for entry in fs::read_dir(&*CACHE_PATH)? {
+        let path = entry?.path();
+        if path
+            .extension()
+            .is_some_and(|extension| extension == "json")
+            && let Some(level) = path.file_stem()
+        {
+            levels.push(level.to_string_lossy().into_owned());
+        }
+    }
+    levels.sort();
+    Ok(levels)
+}
 
 #[derive(Serialize, Deserialize)]
 pub struct WorldGeometry {
