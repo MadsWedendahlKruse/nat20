@@ -6,5 +6,10 @@ members = [
 [patch.crates-io]
 polyanya = { git = "https://github.com/MadsWedendahlKruse/polyanya", branch = "fix-path-with-height-oob" }
 
+# Line numbers are enough for readable backtraces, and full debug info makes builds slower
+[profile.dev]
+debug = "line-tables-only"
+
 [profile.dev.package."*"]
 opt-level = 3
+debug = false
