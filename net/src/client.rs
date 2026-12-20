@@ -1,17 +1,20 @@
 use std::{collections::BTreeMap, sync::mpsc::TryRecvError};
 
-use nat20_core::engine::command::{Command, PlayerId};
+use nat20_core::engine::{
+    command::{Command, PlayerId},
+    engine_state::EngineState,
+};
 use tracing::{info, warn};
 
 use crate::protocol::{ClientConnection, ClientMessage, CommandId, RejoinToken, ServerMessage};
 
 /// One player's side of the game. Knows nothing about how it's drawn, so it can be
 /// tested without a window.
-// TODO: Needs a replica of the server's `EngineState` once replication exists
 pub struct Client {
     connection: ClientConnection,
     name: String,
     status: ClientStatus,
+    replica: Option<EngineState>,
     rejoin_token: Option<RejoinToken>,
     players: BTreeMap<PlayerId, String>,
     next_command_id: CommandId,
@@ -48,6 +51,7 @@ impl Client {
             connection,
             name: name.into(),
             status: ClientStatus::Joining,
+            replica: None,
             rejoin_token,
             players: BTreeMap::new(),
             next_command_id: CommandId(0),
@@ -84,8 +88,20 @@ impl Client {
 
             ServerMessage::Refused { reason } => self.disconnected(Some(reason)),
 
-            // TODO: Apply to the replica
-            ServerMessage::Tick { .. } => {}
+            ServerMessage::World(snapshot) => match snapshot.into_replica() {
+                Ok(replica) => self.replica = Some(replica),
+                Err(error) => {
+                    self.disconnected(Some(format!("Failed to load the world: {error:?}")))
+                }
+            },
+
+            ServerMessage::Tick { changes, .. } => {
+                let replica = self
+                    .replica
+                    .as_mut()
+                    .expect("the server always sends the world first");
+                changes.apply(replica);
+            }
 
             ServerMessage::CommandRejected { id, reason } => {
                 return Some(RejectedCommand { id, reason });
@@ -125,6 +141,12 @@ impl Client {
         &self.status
     }
 
+    /// The world as the server last told us about it, or `None` if it hasn't yet. Only
+    /// the server can change it, so use `send` for that.
+    pub fn replica(&self) -> Option<&EngineState> {
+        self.replica.as_ref()
+    }
+
     /// Still available after a disconnect, since that's when it's needed
     pub fn rejoin_token(&self) -> Option<RejoinToken> {
         self.rejoin_token
@@ -144,13 +166,35 @@ mod tests {
         time::{Duration, Instant},
     };
 
+    use hecs::Entity;
     use nat20_core::{
-        engine::command::{CharacterCommand, DebugCommand},
-        test_utils::{fixtures::creatures::heroes, scenario::Scenario},
+        components::{
+            activity::Activity,
+            d20::{D20CheckKind, D20CheckOutcome},
+            damage::AttackSource,
+            id::ActionId,
+            items::equipment::weapon::WeaponKind,
+            ownership::OwnedBy,
+        },
+        engine::{
+            action_prompt::{ActionData, ActionDecision, ActionDecisionKind, ActionPromptKind},
+            command::{ActionCommand, CharacterCommand, DebugCommand, HostCommand},
+            event::EventKind,
+        },
+        persistence::{
+            engine::{SaveFileTarget, can_save, save_engine_state},
+            registry::LoadPolicy,
+        },
+        test_utils::{
+            fixtures::creatures::heroes, replication::assert_replica_matches, scenario::Scenario,
+        },
     };
     use uuid::Uuid;
 
-    use crate::{connection::Connection, server::Server};
+    use crate::{
+        connection::Connection,
+        server::{REPLICATION_INTERVAL, Server},
+    };
 
     use super::*;
 
@@ -175,8 +219,12 @@ mod tests {
     }
 
     fn server_with_host() -> (Server, Client) {
+        server_with_world(Scenario::new().engine_state)
+    }
+
+    fn server_with_world(engine_state: EngineState) -> (Server, Client) {
         let (client_end, server_end) = Connection::in_memory_pair();
-        let server = Server::new(Scenario::new().engine_state, server_end);
+        let server = Server::new(engine_state, server_end);
         (server, Client::new(client_end, "Host", None))
     }
 
@@ -192,6 +240,29 @@ mod tests {
         clients
             .iter_mut()
             .map(|client| client.update().into_iter().map(|r| r.id).collect())
+            .collect()
+    }
+
+    /// Ticks until the changes have been sent, and checks that everyone has the same
+    /// world as the server. Only lines up if it's the only thing that ticks the server.
+    #[track_caller]
+    fn sync(server: &mut Server, clients: &mut [&mut Client]) {
+        for _ in 0..REPLICATION_INTERVAL {
+            let rejected = tick(server, clients);
+            assert!(rejected.iter().all(Vec::is_empty), "{rejected:?}");
+        }
+        for client in clients {
+            assert_replica_matches(client.replica().unwrap(), server.engine_state());
+        }
+    }
+
+    fn owned_by(engine_state: &EngineState, player: PlayerId) -> Vec<Entity> {
+        engine_state
+            .world
+            .query::<&OwnedBy>()
+            .iter()
+            .filter(|(_, owned_by)| owned_by.0 == player)
+            .map(|(entity, _)| entity)
             .collect()
     }
 
@@ -241,6 +312,148 @@ mod tests {
         tick(&mut server, &mut [&mut host, &mut guest]);
         assert_eq!(*guest.status(), joined(GUEST));
         assert_eq!(names(&host), vec![(HOST, "Host"), (GUEST, "Guest")]);
+    }
+
+    #[test]
+    fn replicas_follow_the_server() {
+        let mut scenario = Scenario::new();
+        scenario.spawn_hero("hero", "hero.fighter").spawn();
+        let (mut server, mut host) = server_with_world(scenario.engine_state);
+        assert!(host.replica().is_none());
+        sync(&mut server, &mut [&mut host]);
+
+        // Changed right before someone joins, so it's only in their `World`
+        host.send(Command::Character(CharacterCommand::Create {
+            template: heroes::wizard(1),
+        }));
+        let mut guest = join(&mut server, "Guest", None);
+        sync(&mut server, &mut [&mut host, &mut guest]);
+
+        guest.send(Command::Character(CharacterCommand::Create {
+            template: heroes::barbarian(1),
+        }));
+        sync(&mut server, &mut [&mut host, &mut guest]);
+        for client in [&host, &guest] {
+            let replica = client.replica().unwrap();
+            assert_eq!(owned_by(replica, HOST).len(), 2);
+            assert_eq!(owned_by(replica, GUEST).len(), 1);
+        }
+    }
+
+    #[test]
+    fn loading_a_save_replaces_everyones_world() {
+        let mut scenario = Scenario::new();
+        scenario.spawn_hero("hero", "hero.fighter").spawn();
+        let (mut server, mut host) = server_with_world(scenario.engine_state);
+        let mut guest = join(&mut server, "Guest", None);
+        sync(&mut server, &mut [&mut host, &mut guest]);
+
+        // Any replica will do, it has everything that goes into a save
+        let save = save_engine_state(host.replica().unwrap(), SaveFileTarget::String).unwrap();
+        let hero = owned_by(host.replica().unwrap(), HOST)[0];
+        host.send(Command::Debug(DebugCommand::Despawn { entity: hero }));
+        guest.send(Command::Character(CharacterCommand::Create {
+            template: heroes::wizard(1),
+        }));
+        sync(&mut server, &mut [&mut host, &mut guest]);
+        assert!(!guest.replica().unwrap().world.contains(hero));
+
+        host.send(Command::Host(HostCommand::Load {
+            source: save,
+            policy: LoadPolicy::Strict,
+        }));
+        sync(&mut server, &mut [&mut host, &mut guest]);
+        for client in [&host, &guest] {
+            let replica = client.replica().unwrap();
+            assert_eq!(owned_by(replica, HOST), vec![hero]);
+            assert_eq!(owned_by(replica, GUEST), vec![]);
+        }
+
+        // Changes to the new world arrive as well
+        host.send(Command::Debug(DebugCommand::Despawn { entity: hero }));
+        sync(&mut server, &mut [&mut host, &mut guest]);
+    }
+
+    /// The game waits for their reaction while they're gone, and they can still
+    /// answer it once they're back
+    #[test]
+    fn rejoining_during_your_own_reaction() {
+        let mut scenario = Scenario::new();
+        scenario.spawn_hero("attacker", "hero.fighter").spawn();
+        scenario
+            .spawn_hero("defender", "hero.wizard")
+            .level(2)
+            .owner(Some(GUEST))
+            .position([1.0, 0.0, 0.0], false)
+            .spawn();
+        scenario.probe("attacker").d20_force_outcome(
+            D20CheckKind::AttackRoll(AttackSource::Weapon(WeaponKind::Melee)),
+            D20CheckOutcome::Success,
+        );
+        scenario
+            .act("attacker", "action.melee_attack")
+            .target_entity("defender")
+            .perform();
+        let defender = scenario.entity("defender");
+
+        let (mut server, mut host) = server_with_world(scenario.engine_state);
+        let mut guest = join(&mut server, "Guest", None);
+        sync(&mut server, &mut [&mut host, &mut guest]);
+        let before = reaction_to_shield(&guest, defender).expect("should be asked to react");
+
+        let token = guest.rejoin_token();
+        drop(guest);
+        for _ in 0..10 {
+            sync(&mut server, &mut [&mut host]);
+        }
+        assert_eq!(names(&host), vec![(HOST, "Host")]);
+        assert!(can_save(server.engine_state()).is_err());
+
+        let mut guest = join(&mut server, "Guest", token);
+        sync(&mut server, &mut [&mut host, &mut guest]);
+        assert_eq!(*guest.status(), joined(GUEST));
+        let decision = reaction_to_shield(&guest, defender).expect("should still be asked");
+        assert_eq!(decision, before);
+
+        guest.send(Command::Action(ActionCommand::Activity(Activity::Act {
+            action: decision,
+        })));
+        let mut syncs = 0;
+        while can_save(server.engine_state()).is_err() {
+            sync(&mut server, &mut [&mut host, &mut guest]);
+            syncs += 1;
+            assert!(syncs < 200, "the attack should have finished");
+        }
+        sync(&mut server, &mut [&mut host, &mut guest]);
+        for client in [&host, &guest] {
+            let replica = client.replica().unwrap();
+            assert!(reaction_to_shield(client, defender).is_none());
+            assert!(replica.event_log.events.iter().any(|event| matches!(
+                &event.kind,
+                EventKind::ActionRequested { action } if is_shield(action)
+            )));
+        }
+    }
+
+    fn is_shield(action: &ActionData) -> bool {
+        action.action_id == ActionId::new("nat20_core", "action.shield")
+    }
+
+    /// Built from what the client knows, as the GUI would
+    fn reaction_to_shield(client: &Client, reactor: Entity) -> Option<ActionDecision> {
+        let prompt = client.replica()?.next_prompt_entity(reactor)?;
+        let ActionPromptKind::Reactions { event, options } = &prompt.kind else {
+            return None;
+        };
+        let shield = options[&reactor].iter().find(|option| is_shield(option));
+        Some(ActionDecision {
+            response_to: prompt.id,
+            kind: ActionDecisionKind::Reaction {
+                event: event.id,
+                reactor,
+                choice: Some(shield.expect("Shield should be an option").clone()),
+            },
+        })
     }
 
     #[test]
@@ -319,6 +532,17 @@ mod tests {
         update_until(&mut host, |host, _| host.players().len() == 2);
         update_until(&mut guest, |guest, _| guest.players().len() == 2);
         assert_eq!(*guest.status(), joined(GUEST));
+
+        guest.send(Command::Character(CharacterCommand::Create {
+            template: heroes::fighter(1),
+        }));
+        for client in [&mut guest, &mut host] {
+            update_until(client, |client, _| {
+                client
+                    .replica()
+                    .is_some_and(|replica| owned_by(replica, GUEST).len() == 1)
+            });
+        }
 
         let id = guest.send(host_only());
         update_until(&mut guest, |_, rejected| {

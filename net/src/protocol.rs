@@ -1,10 +1,7 @@
 use nat20_core::{
-    engine::{
-        action_prompt::ActionPrompt,
-        command::{Command, PlayerId},
-        event::Event,
-    },
+    engine::command::{Command, PlayerId},
     registry::registry::REGISTRIES,
+    replication::{Changes, Snapshot},
 };
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -13,7 +10,7 @@ use crate::connection::Connection;
 
 /// Increase this whenever the messages change shape. `Hello` and `Refused` should
 /// keep theirs, or an outdated client can't be told that it's outdated.
-pub const PROTOCOL_VERSION: u32 = 1;
+pub const PROTOCOL_VERSION: u32 = 2;
 
 pub type ClientConnection = Connection<ClientMessage, ServerMessage>;
 pub type ServerConnection = Connection<ServerMessage, ClientMessage>;
@@ -58,7 +55,6 @@ impl ClientMessage {
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ServerMessage {
-    // TODO: Needs the full state of the world once replication exists
     Welcome {
         player: PlayerId,
         rejoin_token: RejoinToken,
@@ -67,11 +63,13 @@ pub enum ServerMessage {
     Refused {
         reason: String,
     },
-    // TODO: Needs the changes to the world once replication exists
+    /// The whole world, to start a replica from. Always sent before the first `Tick`,
+    /// and again whenever the server switches to a different world.
+    World(Snapshot),
+    /// What changed since the previous `World` or `Tick`. Skipped if nothing did.
     Tick {
         tick: u64,
-        events: Vec<Event>,
-        prompts: Vec<ActionPrompt>,
+        changes: Changes,
     },
     /// There's no counterpart for accepted commands, their effects just show up in
     /// a `Tick`
@@ -107,12 +105,12 @@ mod tests {
             time::{TimeStep, TurnBoundary},
         },
         engine::{
-            action_prompt::{ActionDecision, ActionDecisionKind, ActionPromptKind},
+            action_prompt::{ActionDecision, ActionDecisionKind, ActionPrompt, ActionPromptKind},
             command::{
                 ActionCommand, CharacterCommand, DebugCommand, HostCommand, InventoryCommand,
             },
             entity_census::EntityCensus,
-            event::{EncounterEvent, EventKind, EventLog},
+            event::{EncounterEvent, Event, EventKind, EventLog, EventScope},
             prompt::PromptManager,
         },
         entities::{
@@ -123,9 +121,11 @@ mod tests {
             engine::{SaveFile, SaveFileSource},
             registry::LoadPolicy,
         },
+        replication::Replicator,
         systems::{
             geometry::Pose, inventory::ItemLocation, level_up::LevelUpDecision, time::RestKind,
         },
+        test_utils::scenario::Scenario,
     };
     use serde::de::DeserializeOwned;
 
@@ -237,6 +237,16 @@ mod tests {
             Uuid::new_v4(),
             2,
         )));
+        let mut prompts = PromptManager::default();
+        prompts.scope_mut(EventScope::Global).queue_prompt(
+            ActionPrompt::new(ActionPromptKind::Reactions {
+                event: event.clone(),
+                options: HashMap::from([(hecs::Entity::DANGLING, vec![])]),
+            }),
+            false,
+        );
+        let (_, snapshot) =
+            Replicator::default().changes_and_snapshot(&Scenario::new().engine_state);
         let messages = [
             ServerMessage::Welcome {
                 player,
@@ -245,13 +255,14 @@ mod tests {
             ServerMessage::Refused {
                 reason: "Game is full".to_string(),
             },
+            ServerMessage::World(snapshot),
             ServerMessage::Tick {
                 tick: 42,
-                events: vec![event.clone()],
-                prompts: vec![ActionPrompt::new(ActionPromptKind::Reactions {
-                    event,
-                    options: HashMap::from([(hecs::Entity::DANGLING, vec![])]),
-                })],
+                changes: Changes {
+                    prompts: Some(prompts),
+                    events: vec![event],
+                    ..Changes::default()
+                },
             },
             ServerMessage::CommandRejected {
                 id: CommandId(7),

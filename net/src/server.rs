@@ -15,6 +15,7 @@ use nat20_core::{
         engine_state::EngineState,
     },
     registry::registry::REGISTRIES,
+    replication::Replicator,
     systems,
 };
 use tracing::{info, warn};
@@ -30,10 +31,15 @@ use crate::{
 const TICK_RATE: u32 = 60; // ticks per second
 const TICK_DURATION: Duration = Duration::from_nanos(1_000_000_000 / TICK_RATE as u64);
 
+/// In ticks. Looking for changes takes pretty long, so we don't do it every tick.
+pub(crate) const REPLICATION_INTERVAL: u64 = 3;
+
 const HOST: PlayerId = PlayerId::HOST;
 
 pub struct Server {
     engine_state: EngineState,
+    replicator: Replicator,
+    tick: u64,
     /// None in singleplayer
     listener: Option<TcpListener>,
     /// Connected, but we don't know who they are until they say `Hello`
@@ -49,6 +55,8 @@ impl Server {
     pub fn new(engine_state: EngineState, host: ServerConnection) -> Self {
         Self {
             engine_state,
+            replicator: Replicator::default(),
+            tick: 0,
             listener: None,
             newcomers: vec![Newcomer {
                 client: host,
@@ -107,8 +115,38 @@ impl Server {
         }
 
         self.engine_state.update(TICK_DURATION.as_secs_f32());
+        self.tick += 1;
+        self.replicate();
 
         ControlFlow::Continue(())
+    }
+
+    /// Keeps everyone's replica up to date
+    fn replicate(&mut self) {
+        let changes = if self.players.iter().any(|player| !player.has_world) {
+            // The others need their changes now too, even if it's a bit early
+            let (changes, snapshot) = self.replicator.changes_and_snapshot(&self.engine_state);
+            for player in &mut self.players {
+                if !player.has_world {
+                    player.send(ServerMessage::World(snapshot.clone()));
+                }
+            }
+            changes
+        } else if self.tick.is_multiple_of(REPLICATION_INTERVAL) {
+            self.replicator.changes(&self.engine_state)
+        } else {
+            return;
+        };
+
+        for player in &mut self.players {
+            if player.has_world && !changes.is_empty() {
+                player.send(ServerMessage::Tick {
+                    tick: self.tick,
+                    changes: changes.clone(),
+                });
+            }
+            player.has_world = true;
+        }
     }
 
     /// Everything that arrived since the last tick, and the players who left
@@ -215,6 +253,7 @@ impl Server {
             client: newcomer.client,
             id,
             name,
+            has_world: false,
         };
         player.send(ServerMessage::Welcome {
             player: id,
@@ -294,6 +333,13 @@ impl Server {
                 })
                 .apply(&mut self.engine_state)?;
             }
+
+            CommandOutcome::LoadedWorld => {
+                self.replicator = Replicator::default();
+                for player in &mut self.players {
+                    player.has_world = false;
+                }
+            }
         }
         Ok(())
     }
@@ -302,6 +348,13 @@ impl Server {
         if let Some(player) = self.players.iter().find(|player| player.id == id) {
             player.send(message);
         }
+    }
+}
+
+#[cfg(test)]
+impl Server {
+    pub(crate) fn engine_state(&self) -> &EngineState {
+        &self.engine_state
     }
 }
 
@@ -341,6 +394,8 @@ struct Player {
     client: ServerConnection,
     id: PlayerId,
     name: String,
+    /// Whether they have a replica that can be updated, or still need a `World`
+    has_world: bool,
 }
 
 impl Player {
@@ -625,7 +680,11 @@ mod tests {
 
         // It's only announced once
         assert!(server.tick().is_continue());
-        assert!(matches!(host.try_recv(), Err(TryRecvError::Empty)));
+        assert!(
+            !received(&host)
+                .iter()
+                .any(|message| matches!(message, ServerMessage::PlayerLeft { .. }))
+        );
     }
 
     #[test]

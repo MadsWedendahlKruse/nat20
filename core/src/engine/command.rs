@@ -108,9 +108,9 @@ impl Command {
                     .apply(engine_state)
                     .map_err(CommandError::Character);
             }
-            Command::Host(host_command) => host_command
-                .apply(engine_state)
-                .map_err(CommandError::Host)?,
+            Command::Host(host_command) => {
+                return host_command.apply(engine_state).map_err(CommandError::Host);
+            }
             Command::Debug(debug_command) => {
                 return debug_command
                     .apply(engine_state)
@@ -129,6 +129,9 @@ pub enum CommandOutcome {
     Applied,
     /// The new character doesn't belong to anyone yet
     CharacterCreated(Entity),
+    /// This is a different world now, so nothing that was known about the old one
+    /// still holds
+    LoadedWorld,
 }
 
 #[derive(Debug)]
@@ -339,13 +342,13 @@ pub enum HostCommand {
 }
 
 impl HostCommand {
-    fn apply(self, engine_state: &mut EngineState) -> Result<(), HostCommandError> {
+    fn apply(self, engine_state: &mut EngineState) -> Result<CommandOutcome, HostCommandError> {
         match self {
             HostCommand::Load { source, policy } => {
                 let loaded = persistence::engine::load_engine_state(source, policy)
                     .map_err(HostCommandError::LoadError)?;
                 *engine_state = loaded;
-                Ok(())
+                Ok(CommandOutcome::LoadedWorld)
             }
 
             HostCommand::AssignOwner { entity, player } => {
@@ -358,7 +361,7 @@ impl HostCommand {
                     // Fails if no one owned it, which is fine
                     None => world.remove_one::<OwnedBy>(entity).map(|_| ()).ok(),
                 };
-                Ok(())
+                Ok(CommandOutcome::Applied)
             }
         }
     }

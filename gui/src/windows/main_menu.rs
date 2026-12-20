@@ -379,7 +379,7 @@ impl MainMenuWindow {
 
                 for command in commands {
                     match command.apply(engine_state) {
-                        Ok(CommandOutcome::Applied) => {}
+                        Ok(CommandOutcome::Applied | CommandOutcome::LoadedWorld) => {}
 
                         // TODO: The server does this once the GUI is connected to one
                         Ok(CommandOutcome::CharacterCreated(entity)) => {

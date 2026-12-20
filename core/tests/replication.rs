@@ -1,4 +1,3 @@
-use hecs::World;
 use nat20_core::{
     components::{
         d20::{D20CheckKind, D20CheckOutcome},
@@ -9,14 +8,13 @@ use nat20_core::{
     },
     engine::{action_prompt::ActionPromptKind, command::PlayerId, engine_state::EngineState},
     entities::projectile::ProjectileData,
-    persistence::{engine::can_save, world::SavedComponentKey},
+    persistence::engine::can_save,
     replication::{Changes, Replicator, Snapshot},
     systems,
-    test_utils::{fixtures, scenario::Scenario},
+    test_utils::{fixtures, replication::assert_replica_matches, scenario::Scenario},
 };
 use rstest::rstest;
-use serde::Serialize;
-use serde_json::{Value, json};
+use serde_json::Value;
 
 /// A replica that gets its changes the way a client would
 struct Replica {
@@ -60,27 +58,7 @@ impl Replica {
 
     #[track_caller]
     fn assert_matches(&self, scenario: &Scenario) {
-        let (expected, actual) = (&scenario.engine_state, &self.engine_state);
-        assert_same("world", &world(&actual.world), &world(&expected.world));
-        assert_same(
-            "encounters",
-            &value(&actual.encounters),
-            &value(&expected.encounters),
-        );
-        assert_same(
-            "prompts",
-            &value(&actual.prompts),
-            &value(&expected.prompts),
-        );
-        assert_same(
-            "events",
-            &value(&actual.event_log.events),
-            &value(&expected.event_log.events),
-        );
-        assert_eq!(
-            actual.entity_census.departed(),
-            expected.entity_census.departed()
-        );
+        assert_replica_matches(&self.engine_state, &scenario.engine_state);
     }
 
     #[track_caller]
@@ -89,57 +67,6 @@ impl Replica {
         self.assert_matches(scenario);
         changes
     }
-}
-
-fn world(world: &World) -> Value {
-    let mut entities: Vec<_> = world.iter().collect();
-    entities.sort_by_key(|entity| entity.entity());
-    entities
-        .into_iter()
-        .map(|entity| {
-            let components: Vec<_> = SavedComponentKey::ALL
-                .iter()
-                .filter_map(|key| key.get(entity))
-                .map(|component| value(&component))
-                .collect();
-            json!([entity.entity().to_bits().get(), components])
-        })
-        .collect()
-}
-
-/// Points at what's different, since the values are far too big to read
-#[track_caller]
-fn assert_same(path: &str, actual: &Value, expected: &Value) {
-    match (actual, expected) {
-        (Value::Array(a), Value::Array(b)) if a.len() == b.len() => {
-            for (i, (a, b)) in a.iter().zip(b).enumerate() {
-                assert_same(&format!("{path}[{i}]"), a, b);
-            }
-        }
-        (Value::Object(a), Value::Object(b)) if a.keys().eq(b.keys()) => {
-            for (key, a) in a {
-                assert_same(&format!("{path}.{key}"), a, &b[key]);
-            }
-        }
-        _ => assert_eq!(actual, expected, "at {path}"),
-    }
-}
-
-/// Sets have a random order, so arrays are compared without it
-fn value(value: &impl Serialize) -> Value {
-    fn sort(value: &mut Value) {
-        match value {
-            Value::Array(values) => {
-                values.iter_mut().for_each(sort);
-                values.sort_by_key(Value::to_string);
-            }
-            Value::Object(map) => map.values_mut().for_each(sort),
-            _ => {}
-        }
-    }
-    let mut value = serde_json::to_value(value).unwrap();
-    sort(&mut value);
-    value
 }
 
 fn keys(changes: &Changes) -> Vec<String> {
@@ -179,11 +106,7 @@ fn only_changes_are_sent() {
     assert_eq!(everything.updated.len(), 2);
 
     let nothing = replica.sync_and_check(&scenario);
-    assert!(nothing.updated.is_empty());
-    assert!(nothing.removed.is_empty());
-    assert!(nothing.encounters.is_none());
-    assert!(nothing.prompts.is_none());
-    assert!(nothing.events.is_empty());
+    assert!(nothing.is_empty());
 
     scenario.probe("fighter").teleport([5.0, 0.0, 1.0]);
     let moved = replica.sync_and_check(&scenario);
@@ -376,13 +299,14 @@ fn snapshot_in_the_middle_of_a_cast() {
     assert!(can_save(&scenario.engine_state).is_ok());
 }
 
-/// The prompt has to be in the snapshot, or no one who joins now could answer it.
-/// An attack is already in progress when Shield can be used against it, so this
-/// also has to work when the game can't be saved.
+/// The prompt has to be in the snapshot, or someone who lost their connection while
+/// we're waiting for them could never answer it. An attack is already in progress
+/// when Shield can be used against it, so this also has to work when the game can't
+/// be saved.
 #[rstest]
 #[case::before_the_action_starts("hero.wizard", "action.magic_missile", 3, true)]
 #[case::in_the_middle_of_it("hero.fighter", "action.melee_attack", 1, false)]
-fn joining_during_a_reaction(
+fn snapshot_during_a_reaction(
     #[case] attacker: &str,
     #[case] action: &str,
     #[case] targets: usize,

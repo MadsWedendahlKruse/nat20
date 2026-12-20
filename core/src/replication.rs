@@ -47,6 +47,26 @@ pub struct Changes {
 }
 
 impl Changes {
+    pub fn is_empty(&self) -> bool {
+        // So a new field can't be forgotten here
+        let Self {
+            despawned,
+            updated,
+            removed,
+            departed,
+            encounters,
+            prompts,
+            events,
+        } = self;
+        despawned.is_empty()
+            && updated.is_empty()
+            && removed.is_empty()
+            && departed.is_empty()
+            && encounters.is_none()
+            && prompts.is_none()
+            && events.is_empty()
+    }
+
     /// Has to be called on every `Changes` in the order they were made, starting from
     /// an empty engine state or the `Snapshot` that was taken with the previous one
     pub fn apply(self, replica: &mut EngineState) {
