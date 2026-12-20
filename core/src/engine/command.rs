@@ -9,7 +9,6 @@ use crate::{
         id::{ItemId, Name},
         items::{equipment::slots::EquipmentSlot, inventory::InventoryItemIdentifier},
         level::CharacterLevels,
-        ownership::OwnedBy,
         resource::RechargeRule,
         time::TimeStep,
     },
@@ -295,17 +294,23 @@ pub enum InventoryCommandError {
     DropError(TakeItemError),
 }
 
-/// Commands for creating characters and building them up
+/// Commands for creating characters, building them up and handing them over
 #[derive(Debug, Serialize, Deserialize)]
 pub enum CharacterCommand {
     /// The decisions are drafted on the client and replayed here, level by level
     Create { template: CharacterTemplate },
+    /// Give the entity to another player for good. Unlike `HostCommand::AssignOwner`
+    /// this is up to whoever controls it, so they can't take it back themselves.
+    TransferControl { entity: Entity, player: PlayerId },
 }
 
 impl CharacterCommand {
     fn permissions(&self) -> Vec<Permission> {
         match self {
             CharacterCommand::Create { .. } => vec![],
+            CharacterCommand::TransferControl { entity, .. } => {
+                vec![Permission::Control(*entity)]
+            }
         }
     }
 
@@ -318,6 +323,12 @@ impl CharacterCommand {
                 .spawn(engine_state, None)
                 .map(CommandOutcome::CharacterCreated)
                 .map_err(CharacterCommandError::CreateFailed),
+
+            CharacterCommand::TransferControl { entity, player } => {
+                systems::control::set_owner(&mut engine_state.world, entity, Some(player))
+                    .map(|_| CommandOutcome::Applied)
+                    .map_err(|_| CharacterCommandError::EntityNotFound(entity))
+            }
         }
     }
 }
@@ -325,6 +336,7 @@ impl CharacterCommand {
 #[derive(Debug)]
 pub enum CharacterCommandError {
     CreateFailed(ApplyLevelUpError),
+    EntityNotFound(Entity),
 }
 
 /// Commands restricted to the host of the game
@@ -356,16 +368,9 @@ impl HostCommand {
             }
 
             HostCommand::AssignOwner { entity, player } => {
-                let world = &mut engine_state.world;
-                if !world.contains(entity) {
-                    return Err(HostCommandError::EntityNotFound(entity));
-                }
-                match player {
-                    Some(player) => world.insert_one(entity, OwnedBy(player)).ok(),
-                    // Fails if no one owned it, which is fine
-                    None => world.remove_one::<OwnedBy>(entity).map(|_| ()).ok(),
-                };
-                Ok(CommandOutcome::Applied)
+                systems::control::set_owner(&mut engine_state.world, entity, player)
+                    .map(|_| CommandOutcome::Applied)
+                    .map_err(|_| HostCommandError::EntityNotFound(entity))
             }
         }
     }

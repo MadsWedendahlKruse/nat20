@@ -1,3 +1,5 @@
+use std::collections::BTreeMap;
+
 use imgui::{ChildFlags, MouseButton};
 use nat20_core::{
     components::{
@@ -8,7 +10,7 @@ use nat20_core::{
     },
     engine::{
         action_prompt::ActionPromptKind,
-        command::{Command, DebugCommand},
+        command::{Command, DebugCommand, PlayerId},
         engine_state::EngineState,
         event::EventScope,
     },
@@ -273,6 +275,7 @@ impl WorldScreen {
                     creature_debug,
                     log_source,
                     &mut commands,
+                    client.players(),
                 );
             },
         );
@@ -400,7 +403,10 @@ impl WorldScreen {
 
         if let Some(creature_right_click) = creature_right_click {
             ui.popup("CreatureRightClick", || {
-                creature_right_click.render_mut_with_context(ui, (engine_state, &mut commands));
+                creature_right_click.render_mut_with_context(
+                    ui,
+                    (engine_state, &mut commands, client.players(), player),
+                );
             });
         }
 
@@ -429,6 +435,7 @@ impl WorldScreen {
         debug_window: &mut Option<CreatureDebugWindow>,
         log_source: &mut usize,
         commands: &mut Vec<Command>,
+        players: &BTreeMap<PlayerId, String>,
     ) {
         ui.child_window("Creatures")
             .child_flags(
@@ -465,7 +472,7 @@ impl WorldScreen {
 
                 if let Some(debug_gui) = debug_window {
                     ui.popup("Debug", || {
-                        debug_gui.render_mut_with_context(ui, (engine_state, commands));
+                        debug_gui.render_mut_with_context(ui, (engine_state, commands, players));
                     });
                 }
 

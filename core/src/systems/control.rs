@@ -1,4 +1,4 @@
-use hecs::{Entity, World};
+use hecs::{Entity, NoSuchEntity, World};
 
 use crate::{components::ownership::OwnedBy, engine::command::PlayerId};
 
@@ -17,4 +17,20 @@ pub fn owner(world: &World, entity: Entity) -> Option<PlayerId> {
         .get::<&OwnedBy>(entity)
         .ok()
         .map(|owned_by| owned_by.0)
+}
+
+/// Without an owner the entity is left to the AI
+pub fn set_owner(
+    world: &mut World,
+    entity: Entity,
+    player: Option<PlayerId>,
+) -> Result<(), NoSuchEntity> {
+    match player {
+        Some(player) => world.insert_one(entity, OwnedBy(player)),
+        None => {
+            // Only fails if no one owned it, which is fine
+            let _ = world.remove_one::<OwnedBy>(entity);
+            world.entity(entity).map(|_| ())
+        }
+    }
 }

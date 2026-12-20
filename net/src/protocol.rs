@@ -10,7 +10,7 @@ use crate::{connection::Connection, debug_info::DebugSection};
 
 /// Increase this whenever the messages change shape. `Hello` and `Refused` should
 /// keep theirs, or an outdated client can't be told that it's outdated.
-pub const PROTOCOL_VERSION: u32 = 3;
+pub const PROTOCOL_VERSION: u32 = 4;
 
 pub type ClientConnection = Connection<ClientMessage, ServerMessage>;
 pub type ServerConnection = Connection<ServerMessage, ClientMessage>;
@@ -215,6 +215,10 @@ mod tests {
                         LevelUpDecision::SkillProficiency(HashSet::from([Skill::Stealth])),
                     ],
                 },
+            }),
+            Command::Character(CharacterCommand::TransferControl {
+                entity,
+                player: PlayerId(1),
             }),
             Command::Host(HostCommand::Load {
                 source: SaveFileSource::Path("save_file.json".into()),

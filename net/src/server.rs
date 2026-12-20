@@ -561,6 +561,36 @@ mod tests {
     }
 
     #[test]
+    fn control_can_only_be_transferred_by_whoever_has_it() {
+        let mut scenario = Scenario::new();
+        scenario.spawn_hero("hero", "hero.fighter").spawn();
+        let entity = scenario.entity("hero");
+        let (mut server, host, guest) = server_with_guest(scenario.engine_state);
+        let mut transfer = |client: &ClientConnection, player| {
+            client
+                .send(ClientMessage::Command {
+                    id: CommandId(1),
+                    command: Command::Character(CharacterCommand::TransferControl {
+                        entity,
+                        player,
+                    }),
+                })
+                .unwrap();
+            assert!(server.tick().is_continue());
+            (
+                rejected_commands(client).is_empty(),
+                systems::control::controller(&server.engine_state.world, entity),
+            )
+        };
+
+        assert_eq!(transfer(&guest, GUEST), (false, Some(HOST)));
+        assert_eq!(transfer(&host, GUEST), (true, Some(GUEST)));
+        // Not even the host can take it back like this
+        assert_eq!(transfer(&host, HOST), (false, Some(GUEST)));
+        assert_eq!(transfer(&guest, HOST), (true, Some(HOST)));
+    }
+
+    #[test]
     fn host_commands_are_only_for_the_host() {
         let (server, _host, _guest) = server_with_guest(Scenario::new().engine_state);
         let update = Command::Debug(DebugCommand::Update { delta_time: 0.0 });

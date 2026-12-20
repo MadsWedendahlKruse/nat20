@@ -3,6 +3,8 @@ use std::{
     net::{IpAddr, Ipv4Addr, SocketAddr, UdpSocket},
 };
 
+use nat20_core::engine::command::PlayerId;
+
 use crate::windows::{
     save_load::{CheckedSave, LoadGameAction, LoadGamePage},
     title_screen::BUTTON_SIZE,
@@ -85,6 +87,11 @@ fn lan_ip() -> io::Result<IpAddr> {
     // is one reserved for documentation.
     socket.connect((Ipv4Addr::new(192, 0, 2, 1), 9))?;
     Ok(socket.local_addr()?.ip())
+}
+
+/// Names aren't unique, so the id is there to tell players apart
+pub fn player_label(player: PlayerId, name: &str) -> String {
+    format!("{name} ({})", player.0)
 }
 
 pub enum MultiplayerPage {

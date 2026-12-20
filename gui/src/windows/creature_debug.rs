@@ -1,4 +1,4 @@
-use std::u32;
+use std::{collections::BTreeMap, iter, u32};
 
 use hecs::Entity;
 use nat20_core::{
@@ -20,8 +20,9 @@ use nat20_core::{
 use parry3d::na::UnitQuaternion;
 use strum::IntoEnumIterator;
 
-use crate::render::ui::utils::{
-    ImguiRenderableMutWithContext, render_uniform_buttons_with_padding,
+use crate::{
+    render::ui::utils::{ImguiRenderableMutWithContext, render_uniform_buttons_with_padding},
+    windows::multiplayer::player_label,
 };
 
 pub enum CreatureDebugState {
@@ -64,11 +65,17 @@ impl CreatureDebugWindow {
     }
 }
 
-impl ImguiRenderableMutWithContext<(&EngineState, &mut Vec<Command>)> for CreatureDebugWindow {
+impl ImguiRenderableMutWithContext<(&EngineState, &mut Vec<Command>, &BTreeMap<PlayerId, String>)>
+    for CreatureDebugWindow
+{
     fn render_mut_with_context(
         &mut self,
         ui: &imgui::Ui,
-        (engine_state, commands): (&EngineState, &mut Vec<Command>),
+        (engine_state, commands, players): (
+            &EngineState,
+            &mut Vec<Command>,
+            &BTreeMap<PlayerId, String>,
+        ),
     ) {
         match &mut self.state {
             CreatureDebugState::MainMenu => {
@@ -304,14 +311,16 @@ impl ImguiRenderableMutWithContext<(&EngineState, &mut Vec<Command>)> for Creatu
             }
 
             CreatureDebugState::AssignOwner => {
-                if let Some(index) = render_uniform_buttons_with_padding(
-                    ui,
-                    ["Give to me", "Give to the AI"],
-                    [20.0, 5.0],
-                ) {
+                let labels: Vec<_> = players
+                    .iter()
+                    .map(|(id, name)| player_label(*id, name))
+                    .chain(iter::once("The AI".to_string()))
+                    .collect();
+                if let Some(index) = render_uniform_buttons_with_padding(ui, &labels, [20.0, 5.0]) {
                     commands.push(Command::Host(HostCommand::AssignOwner {
                         entity: self.creature,
-                        player: (index == 0).then_some(PlayerId::HOST),
+                        // The AI comes after the players
+                        player: players.keys().nth(index).copied(),
                     }));
 
                     ui.close_current_popup();

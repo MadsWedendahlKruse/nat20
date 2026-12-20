@@ -5,8 +5,8 @@ use nat20_core::{
         items::{equipment::slots::EquipmentSlot, inventory::InventoryItemIdentifier},
     },
     engine::command::{
-        ActionCommand, Command, CommandError, HostCommand, HostCommandError, InventoryCommand,
-        Permission, PlayerId,
+        ActionCommand, CharacterCommand, Command, CommandError, HostCommand, HostCommandError,
+        InventoryCommand, Permission, PlayerId,
     },
     persistence::{
         engine::{SaveFileSource, SaveFileTarget},
@@ -42,6 +42,10 @@ fn commands_for_a_despawned_entity_are_rejected() {
             entity,
             item: ItemLocation::Equipped(EquipmentSlot::MeleeMainHand),
             expected,
+        }),
+        Command::Character(CharacterCommand::TransferControl {
+            entity,
+            player: PlayerId(1),
         }),
     ];
     for command in commands {
