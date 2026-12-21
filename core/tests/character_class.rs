@@ -12,14 +12,14 @@ mod tests {
                 SubspeciesId,
             },
             level::CharacterLevels,
-            level_up::ChoiceItem,
+            level_up::{ChoiceItem, LevelUpDecision},
             proficiency::ProficiencyLevel,
             saving_throw::{SavingThrowKind, SavingThrowSet},
             skill::{Skill, SkillSet},
         },
         entities::{self, creature::Character},
         registry::registry::ClassesRegistry,
-        systems::{self, level_up::LevelUpDecision},
+        systems,
         test_utils::fixtures,
     };
 
@@ -29,7 +29,7 @@ mod tests {
         let character =
             entities::common::spawn_bundle(&mut engine_state, Character::default(), None);
 
-        systems::level_up::apply_level_up_decision(
+        systems::level_up::session::apply_level_up_decision(
             &mut engine_state,
             character,
             3,

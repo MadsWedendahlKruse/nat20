@@ -3,8 +3,10 @@ pub mod creatures {
     use hecs::{Entity, World};
 
     use crate::{
-        components::{ability::Ability, modifier::ModifierSource, skill::Skill},
-        systems::{self, level_up::LevelUpDecision},
+        components::{
+            ability::Ability, level_up::LevelUpDecision, modifier::ModifierSource, skill::Skill,
+        },
+        systems,
     };
 
     pub mod heroes {

@@ -8,7 +8,7 @@ use crate::{
         creature::{CharacterTemplate, MonsterTemplate, MonsterTemplateError},
         item::WorldItemTemplate,
     },
-    systems::{self, geometry::Pose, level_up::ApplyLevelUpError, time::RestKind},
+    systems::{self, geometry::Pose, level_up::session::ApplyLevelUpError, time::RestKind},
 };
 
 pub trait EntityUpdater {

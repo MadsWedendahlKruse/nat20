@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     components::{
-        ability::Ability,
+        ability::{Ability, AbilityScoreDistribution},
         class::ClassAndSubclass,
         id::{
             ActionId, BackgroundId, ClassId, EffectId, FeatId, ItemId, SpeciesId, SpellId,
@@ -163,7 +163,10 @@ impl ChoiceSpec {
 #[serde(rename_all = "snake_case")]
 pub enum LevelUpPrompt {
     Choice(ChoiceSpec),
-    AbilityScores(HashMap<u8, u8>, u8),
+    AbilityScores {
+        costs: HashMap<u8, u8>,
+        budget: u8,
+    },
     AbilityScoreImprovement {
         feat: FeatId,
         budget: u8,
@@ -186,7 +189,7 @@ impl LevelUpPrompt {
     pub fn priority(&self) -> u8 {
         match self {
             LevelUpPrompt::Choice(spec) => spec.priority(),
-            LevelUpPrompt::AbilityScores(_, _) => 4,
+            LevelUpPrompt::AbilityScores { .. } => 4,
             LevelUpPrompt::SkillProficiency { .. } => 5,
             LevelUpPrompt::ReplaceSpells { .. } => 7,
             LevelUpPrompt::AbilityScoreImprovement { .. } => 8,
@@ -194,7 +197,10 @@ impl LevelUpPrompt {
     }
 
     pub fn ability_scores() -> Self {
-        LevelUpPrompt::AbilityScores(ABILITY_SCORE_POINT_COST.clone(), ABILITY_SCORE_POINTS)
+        LevelUpPrompt::AbilityScores {
+            costs: ABILITY_SCORE_POINT_COST.clone(),
+            budget: ABILITY_SCORE_POINTS,
+        }
     }
 
     pub fn background() -> Self {
@@ -339,7 +345,7 @@ impl Display for LevelUpPrompt {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             LevelUpPrompt::Choice(spec) => write!(f, "{}", spec.label),
-            LevelUpPrompt::AbilityScores(_, _) => write!(f, "Ability Scores"),
+            LevelUpPrompt::AbilityScores { .. } => write!(f, "Ability Scores"),
             LevelUpPrompt::AbilityScoreImprovement { .. } => {
                 write!(f, "Ability Score Improvement")
             }
@@ -350,5 +356,70 @@ impl Display for LevelUpPrompt {
                 write!(f, "Replace Spells")
             }
         }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum LevelUpDecision {
+    Choice {
+        id: String,
+        selected: Vec<ChoiceItem>,
+    },
+    AbilityScores(AbilityScoreDistribution),
+    AbilityScoreImprovement(HashMap<Ability, u8>),
+    SkillProficiency(HashSet<Skill>),
+    ReplaceSpells {
+        // Old spell, new spell
+        spells: Vec<(SpellId, SpellId)>,
+    },
+}
+
+impl LevelUpDecision {
+    pub fn matches(&self, prompt: &LevelUpPrompt) -> bool {
+        match (self, prompt) {
+            (LevelUpDecision::Choice { id, .. }, LevelUpPrompt::Choice(spec)) => id == &spec.id,
+            (LevelUpDecision::AbilityScores(_), LevelUpPrompt::AbilityScores { .. }) => true,
+            (
+                LevelUpDecision::AbilityScoreImprovement(_),
+                LevelUpPrompt::AbilityScoreImprovement { .. },
+            ) => true,
+            (LevelUpDecision::SkillProficiency(_), LevelUpPrompt::SkillProficiency { .. }) => true,
+            (LevelUpDecision::ReplaceSpells { .. }, LevelUpPrompt::ReplaceSpells { .. }) => true,
+            _ => false,
+        }
+    }
+
+    pub fn from_choice(id: impl Into<String>, selected: Vec<ChoiceItem>) -> Self {
+        LevelUpDecision::Choice {
+            id: id.into(),
+            selected,
+        }
+    }
+
+    pub fn single_choice_with_id(id: impl Into<String>, selected: ChoiceItem) -> Self {
+        LevelUpDecision::from_choice(id, vec![selected])
+    }
+
+    pub fn single_choice(selected: ChoiceItem) -> Self {
+        LevelUpDecision::single_choice_with_id(selected.id(), selected)
+    }
+
+    pub fn spells(
+        id: &str,
+        class: &ClassId,
+        subclass: &Option<SubclassId>,
+        selected: Vec<SpellId>,
+    ) -> Self {
+        let source = SpellSource::Class(ClassAndSubclass {
+            class: class.clone(),
+            subclass: subclass.clone(),
+        });
+        LevelUpDecision::from_choice(
+            id.to_string(),
+            selected
+                .into_iter()
+                .map(|spell_id| ChoiceItem::Spell(spell_id, source.clone()))
+                .collect(),
+        )
     }
 }

@@ -27,7 +27,7 @@ use crate::{
         combat::EndTurnError,
         geometry::Pose,
         inventory::{InventoryEquipError, InventoryUnequipError, ItemLocation, TakeItemError},
-        level_up::ApplyLevelUpError,
+        level_up::session::ApplyLevelUpError,
         time::RestKind,
     },
 };

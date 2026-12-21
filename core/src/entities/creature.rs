@@ -33,6 +33,7 @@ use crate::{
             inventory::{Inventory, InventoryItemIdentifier, ItemInstance},
         },
         level::{ChallengeRating, CharacterLevels},
+        level_up::LevelUpDecision,
         modifier::{KeyedModifiable, ModifierSource},
         proficiency::{Proficiency, ProficiencyLevel},
         resource::ResourceMap,
@@ -58,7 +59,7 @@ use crate::{
         combat::CombatState,
         entities::EntityKind,
         geometry::Pose,
-        level_up::{ApplyLevelUpError, LevelUpDecision},
+        level_up::session::ApplyLevelUpError,
         movement::{MOVEMENT_SPEED, MoveMode},
         time::RestKind,
     },
@@ -185,7 +186,7 @@ impl EntityTemplate for CharacterTemplate {
     ) -> Result<Entity, Self::TemplateError> {
         let character = Character::new(self.name.clone());
         let entity = entities::common::spawn_bundle(engine_state, character, id);
-        if let Err(error) = systems::level_up::apply_level_up_decision(
+        if let Err(error) = systems::level_up::session::apply_level_up_decision(
             engine_state,
             entity,
             self.levels,

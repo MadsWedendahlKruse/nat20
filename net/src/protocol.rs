@@ -127,7 +127,7 @@ mod tests {
             activity::Activity,
             id::{ItemId, MonsterId, Name, SpeciesId},
             items::{equipment::slots::EquipmentSlot, inventory::InventoryItemIdentifier},
-            level_up::ChoiceItem,
+            level_up::{ChoiceItem, LevelUpDecision},
             resource::RechargeRule,
             skill::Skill,
             time::{TimeStep, TurnBoundary},
@@ -150,9 +150,7 @@ mod tests {
             registry::LoadPolicy,
         },
         replication::Replicator,
-        systems::{
-            geometry::Pose, inventory::ItemLocation, level_up::LevelUpDecision, time::RestKind,
-        },
+        systems::{geometry::Pose, inventory::ItemLocation, time::RestKind},
         test_utils::{players::GUEST, scenario::Scenario},
     };
     use serde::de::DeserializeOwned;
