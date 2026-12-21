@@ -253,6 +253,7 @@ pub fn update_spellbook(
         }
         if let Some(replacement_model) = replacement_model
             && matches!(replacement_model, SpellReplacementModel::LevelUp)
+            && level > 1
         {
             prompts.push(LevelUpPrompt::spell_replacement(
                 world,
