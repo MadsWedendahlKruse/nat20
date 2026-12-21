@@ -44,13 +44,12 @@ impl RenderableMutWithContext<(&EngineState, &[DebugSection], &mut Vec<Command>)
             return;
         }
 
-        gui_state.window_manager.render_window(
-            ui,
-            "Engine State Debug",
-            &anchor::TOP_RIGHT,
-            [0.0, 500.0],
-            &mut engine_state_debug_open,
-            || {
+        gui_state
+            .window_manager
+            .window("Engine State Debug", &anchor::TOP_RIGHT)
+            .size([0.0, 500.0])
+            .opened(&mut engine_state_debug_open)
+            .build(ui, || {
                 ui.checkbox(
                     "Update Engine State",
                     gui_state
@@ -80,8 +79,7 @@ impl RenderableMutWithContext<(&EngineState, &[DebugSection], &mut Vec<Command>)
                 for section in debug_info {
                     render_debug_section(ui, section);
                 }
-            },
-        );
+            });
     }
 }
 

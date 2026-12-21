@@ -1,3 +1,4 @@
+use hecs::Entity;
 use nat20_core::{
     engine::engine_state::EngineState,
     systems::{self, geometry::RaycastFilter},
@@ -13,16 +14,29 @@ use winit::{
 
 use crate::{
     render::ui::utils::ImguiRenderableMutWithContext,
-    windows::anchor::{self, AUTO_RESIZE, WindowManager},
+    windows::anchor::{self, WindowManager},
 };
 
 // Initial camera parameters
-static TARGET_X: f32 = 0.0;
-static TARGET_Y: f32 = 0.0;
-static TARGET_Z: f32 = 0.0;
-static DISTANCE: f32 = 30.0;
-static YAW: f32 = (-135.0f32).to_radians();
-static PITCH: f32 = (-45.0f32).to_radians();
+const TARGET_X: f32 = 0.0;
+const TARGET_Y: f32 = 0.0;
+const TARGET_Z: f32 = 0.0;
+const DISTANCE: f32 = 30.0;
+const YAW: f32 = (-135.0f32).to_radians();
+const PITCH: f32 = (-45.0f32).to_radians();
+
+/// How long it takes to fly over to a creature, in seconds
+const FOCUS_DURATION: f32 = 0.6;
+
+/// Flying from where the camera was looking towards a creature, which may be moving
+struct FocusTransition {
+    from: Point3<f32>,
+    elapsed: f32,
+}
+
+fn ease_out_cubic(t: f32) -> f32 {
+    1.0 - (1.0 - t).powi(3)
+}
 
 pub struct OrbitCamera {
     pub target: Point3<f32>,
@@ -40,6 +54,10 @@ pub struct OrbitCamera {
     last_cursor: Option<(f32, f32)>,
     last_viewport: Option<(f32, f32)>,
     last_proj: Option<Perspective3<f32>>,
+
+    /// Keep looking at this creature until the player pans away
+    following: Option<Entity>,
+    transition: Option<FocusTransition>,
 }
 
 impl OrbitCamera {
@@ -57,7 +75,52 @@ impl OrbitCamera {
             last_cursor: None,
             last_viewport: None,
             last_proj: None,
+            following: None,
+            transition: None,
         }
+    }
+
+    /// Flies over to the entity and keeps following it
+    pub fn focus_on(&mut self, entity: Entity) {
+        if self.following == Some(entity) {
+            return;
+        }
+        self.following = Some(entity);
+        self.transition = Some(FocusTransition {
+            from: self.target,
+            elapsed: 0.0,
+        });
+    }
+
+    pub fn following(&self) -> Option<Entity> {
+        self.following
+    }
+
+    pub fn stop_following(&mut self) {
+        self.following = None;
+        self.transition = None;
+    }
+
+    /// Should be called once per frame, with where the followed entity is drawn,
+    /// or `None` if it's gone
+    pub fn update(&mut self, delta_time: f32, followed_position: Option<Point3<f32>>) {
+        let Some(goal) = followed_position else {
+            self.stop_following();
+            return;
+        };
+
+        self.target = match &mut self.transition {
+            Some(transition) => {
+                transition.elapsed += delta_time;
+                let t = (transition.elapsed / FOCUS_DURATION).min(1.0);
+                let target = transition.from + (goal - transition.from) * ease_out_cubic(t);
+                if t >= 1.0 {
+                    self.transition = None;
+                }
+                target
+            }
+            None => goal,
+        };
     }
 
     pub fn view(&self) -> Isometry3<f32> {
@@ -185,6 +248,7 @@ impl OrbitCamera {
                             let right = Vector3::new(dir.z, 0.0, -dir.x).normalize(); // Y-up right
                             let up = Vector3::y();
                             let scale = self.radius * self.pan_sens;
+                            self.stop_following();
                             self.target += right * dx * scale;
                             self.target += up * dy * scale;
                         } else {
@@ -221,19 +285,16 @@ impl OrbitCamera {
     }
 }
 
-impl ImguiRenderableMutWithContext<(&EngineState, &mut bool, &mut WindowManager)> for OrbitCamera {
+impl ImguiRenderableMutWithContext<(&EngineState, &mut bool, &WindowManager)> for OrbitCamera {
     fn render_mut_with_context(
         &mut self,
         ui: &imgui::Ui,
-        (engine_state, opened, window_manager): (&EngineState, &mut bool, &mut WindowManager),
+        (engine_state, opened, window_manager): (&EngineState, &mut bool, &WindowManager),
     ) {
-        window_manager.render_window(
-            ui,
-            "Camera",
-            &anchor::TOP_RIGHT,
-            AUTO_RESIZE,
-            opened,
-            || {
+        window_manager
+            .window("Camera", &anchor::TOP_RIGHT)
+            .opened(opened)
+            .build(ui, || {
                 if ui.button("Reset") {
                     *self = Self::new();
                 }
@@ -282,7 +343,6 @@ impl ImguiRenderableMutWithContext<(&EngineState, &mut bool, &mut WindowManager)
                         ui.text("(no cursor ray)");
                     }
                 }
-            },
-        );
+            });
     }
 }

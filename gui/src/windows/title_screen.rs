@@ -5,7 +5,7 @@ use crate::{
     render::ui::utils::render_button_disabled_conditionally,
     state::{gui_state::GuiState, profile::Profile},
     windows::{
-        anchor::{self, AUTO_RESIZE},
+        anchor,
         main_menu::{GameSetup, MenuAction},
         multiplayer::{MultiplayerAction, MultiplayerPage},
         new_game::{NewGameAction, NewGamePage},
@@ -69,20 +69,16 @@ impl TitleScreen {
         profile: &mut Profile,
     ) -> Option<MenuAction> {
         let mut action = None;
-        gui_state.window_manager.render_window(
-            ui,
-            "nat20",
-            &anchor::CENTER,
-            AUTO_RESIZE,
-            &mut true,
-            || {
+        gui_state
+            .window_manager
+            .window("nat20", &anchor::CENTER)
+            .build(ui, || {
                 if let Some(message) = &self.message {
                     ui.text(message);
                     ui.separator();
                 }
                 action = self.render_page(ui, profile);
-            },
-        );
+            });
         action
     }
 

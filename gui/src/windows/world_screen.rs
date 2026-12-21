@@ -1,5 +1,6 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 
+use hecs::Entity;
 use imgui::{ChildFlags, MouseButton};
 use nat20_core::{
     components::{
@@ -11,6 +12,7 @@ use nat20_core::{
     engine::{
         action_prompt::ActionPromptKind,
         command::{Command, DebugCommand, PlayerId},
+        encounter::EncounterId,
         engine_state::EngineState,
         event::EventScope,
     },
@@ -49,8 +51,8 @@ use crate::{
     },
     state::{self, gui_state::GuiState, smooth_poses::SmoothPoses},
     windows::{
-        action_bar::action_bar::ActionBarWindow,
-        anchor::{self, AUTO_RESIZE, WindowManager},
+        action_bar::action_bar::{self, ActionBarWindow},
+        anchor::{self, WindowManager},
         creature_debug::CreatureDebugWindow,
         creature_right_click::CreatureRightClickWindow,
         encounter::EncounterWindow,
@@ -87,6 +89,9 @@ pub struct WorldScreen {
     navigation_debug: NavigationDebugWindow,
     line_of_sight_debug: LineOfSightDebugWindow,
     engine_state_debug: EngineStateDebugWindow,
+    /// The last turn we've seen in each encounter (round and whose turn it is), to
+    /// notice when a new one starts
+    seen_turns: HashMap<EncounterId, (usize, Entity)>,
 }
 
 impl WorldScreen {
@@ -117,6 +122,7 @@ impl WorldScreen {
             navigation_debug: NavigationDebugWindow::new(&initial_config),
             line_of_sight_debug: LineOfSightDebugWindow::new(),
             engine_state_debug: EngineStateDebugWindow::new(),
+            seen_turns: HashMap::new(),
         }
     }
 
@@ -167,6 +173,8 @@ impl WorldScreen {
             self.world_item_right_click = None;
             self.action_bar = None;
             self.reactions = ReactionsWindow::new();
+            self.seen_turns.clear();
+            gui_state.camera.stop_following();
             // It can be on a different level
             gui_state.mesh_cache.remove("world");
             gui_state.mesh_cache.remove("navmesh");
@@ -190,6 +198,7 @@ impl WorldScreen {
             navigation_debug,
             line_of_sight_debug,
             engine_state_debug,
+            seen_turns,
             game_menu: _,
             rejections: _,
         } = self;
@@ -197,14 +206,10 @@ impl WorldScreen {
         let (ClientStatus::Joined { player }, Some(engine_state)) =
             (client.status(), client.replica())
         else {
-            gui_state.window_manager.render_window(
-                ui,
-                "Loading",
-                &anchor::CENTER,
-                AUTO_RESIZE,
-                &mut true,
-                || ui.text("Loading the world..."),
-            );
+            gui_state
+                .window_manager
+                .window("Loading", &anchor::CENTER)
+                .build(ui, || ui.text("Loading the world..."));
             return;
         };
         let player = *player;
@@ -230,6 +235,15 @@ impl WorldScreen {
         creature_debug.take_if(|window| is_gone(window.creature));
         creature_right_click.take_if(|window| is_gone(window.entity));
 
+        Self::handle_new_turns(gui_state, engine_state, player, seen_turns);
+        if let Some(entity) = gui_state.camera.following() {
+            let position = gui_state
+                .smooth_poses
+                .get_shape(&engine_state.world, entity)
+                .map(|shape| shape.position());
+            gui_state.camera.update(ui.io().delta_time, position);
+        }
+
         navigation_debug.render_mut_with_context(ui, gui_state, (engine_state, &mut commands));
         line_of_sight_debug.render_mut_with_context(ui, gui_state, engine_state);
 
@@ -240,7 +254,7 @@ impl WorldScreen {
                 gui_state
                     .settings
                     .get_mut::<bool>(state::parameters::RENDER_CAMERA_DEBUG),
-                &mut gui_state.window_manager,
+                &gui_state.window_manager,
             ),
         );
 
@@ -260,16 +274,10 @@ impl WorldScreen {
             None
         };
 
-        let window_manager_ptr =
-            unsafe { &mut *(&mut gui_state.window_manager as *mut WindowManager) };
-
-        window_manager_ptr.render_window(
-            ui,
-            "World",
-            &anchor::TOP_LEFT,
-            AUTO_RESIZE,
-            &mut true,
-            || {
+        gui_state
+            .window_manager
+            .window("World", &anchor::TOP_LEFT)
+            .build(ui, || {
                 Self::render_world_menu(
                     ui,
                     gui_state,
@@ -282,29 +290,19 @@ impl WorldScreen {
                     &mut commands,
                     client.players(),
                 );
-            },
-        );
+            });
 
-        if let Some(entity) = gui_state.selected_entity {
-            if (action_bar.is_some() && action_bar.as_ref().unwrap().actor() != entity)
-                || action_bar.is_none()
-            {
-                action_bar.replace(ActionBarWindow::new(engine_state, entity));
-            }
-
-            if !reactions.is_active()
-                && let Some(prompt) = engine_state.next_prompt_entity(entity)
-                && let ActionPromptKind::Reactions { event, options } = &prompt.kind
-            {
-                reactions.activate(prompt.id, event, options);
-            }
-        } else {
-            *action_bar = None;
+        if let Some(entity) = gui_state.selected_entity
+            && !reactions.is_active()
+            && let Some(prompt) = engine_state.next_prompt_entity(entity)
+            && let ActionPromptKind::Reactions { event, options } = &prompt.kind
+        {
+            reactions.activate(prompt.id, event, options);
         }
 
         Self::render_event_log(
             ui,
-            &mut gui_state.window_manager,
+            &gui_state.window_manager,
             engine_state,
             auto_scroll_event_log,
             log_level,
@@ -313,28 +311,27 @@ impl WorldScreen {
 
         let mut ended_encounter = None;
         for (id, encounter) in &engine_state.encounters {
-            gui_state.window_manager.render_window(
-                ui,
-                &format!("Encounter {:?}", id),
-                &anchor::CENTER_LEFT,
-                AUTO_RESIZE,
-                &mut true,
-                || {
+            gui_state
+                .window_manager
+                .window(&format!("Encounter {:?}", id), &anchor::CENTER_LEFT)
+                .build(ui, || {
                     encounter.render_with_context(ui, engine_state);
 
                     if ui.button("End Encounter") {
                         ended_encounter = Some(*id);
                     }
-                },
-            );
+                });
         }
         if let Some(id) = ended_encounter {
             commands.push(Command::Debug(DebugCommand::EndEncounter { id }));
         }
 
-        if let Some(action_bar) = action_bar {
-            action_bar.render_mut_with_context(ui, gui_state, (engine_state, &mut commands));
-        }
+        action_bar::render_action_bar(
+            action_bar,
+            ui,
+            gui_state,
+            (engine_state, &mut commands, player),
+        );
         reactions.render_mut_with_context(ui, gui_state, (engine_state, &mut commands, player));
 
         let mut take_ray_result = false;
@@ -378,10 +375,15 @@ impl WorldScreen {
                                     .replace(CreatureRightClickWindow::new(*entity));
                             }
 
-                            if ui.is_mouse_clicked(MouseButton::Left)
-                                && systems::control::controller(engine_state, *entity)
-                                    == Some(player)
-                            {
+                            let controlled =
+                                systems::control::controller(engine_state, *entity) == Some(player);
+                            // The first click of a double click has already selected it
+                            if ui.is_mouse_double_clicked(MouseButton::Left) {
+                                gui_state.camera.focus_on(*entity);
+                                if controlled {
+                                    gui_state.selected_entity.replace(*entity);
+                                }
+                            } else if ui.is_mouse_clicked(MouseButton::Left) && controlled {
                                 if gui_state
                                     .selected_entity
                                     .map(|selected| selected == *entity)
@@ -427,6 +429,38 @@ impl WorldScreen {
 
         for command in commands {
             client.send(command);
+        }
+    }
+
+    fn handle_new_turns(
+        gui_state: &mut GuiState,
+        engine_state: &EngineState,
+        player: PlayerId,
+        seen_turns: &mut HashMap<EncounterId, (usize, Entity)>,
+    ) {
+        seen_turns.retain(|id, _| engine_state.encounters.contains_key(id));
+
+        for (id, encounter) in &engine_state.encounters {
+            let turn = (encounter.round(), encounter.current_entity());
+            if seen_turns.insert(*id, turn) == Some(turn) {
+                continue;
+            }
+            let (_, entity) = turn;
+
+            if *gui_state
+                .settings
+                .get::<bool>(state::parameters::TURN_FOLLOW_WITH_CAMERA)
+            {
+                gui_state.camera.focus_on(entity);
+            }
+
+            if *gui_state
+                .settings
+                .get::<bool>(state::parameters::TURN_SELECT_OWN_CHARACTER)
+                && systems::control::controller(engine_state, entity) == Some(player)
+            {
+                gui_state.selected_entity = Some(entity);
+            }
         }
     }
 
@@ -562,19 +596,15 @@ impl WorldScreen {
 
     fn render_event_log(
         ui: &imgui::Ui,
-        window_manager: &mut WindowManager,
+        window_manager: &WindowManager,
         engine_state: &EngineState,
         auto_scroll_event_log: &mut bool,
         log_level: &mut LogLevel,
         log_source: &mut usize,
     ) {
-        window_manager.render_window(
-            ui,
-            "Event Log",
-            &anchor::BOTTOM_RIGHT,
-            AUTO_RESIZE,
-            &mut true,
-            || {
+        window_manager
+            .window("Event Log", &anchor::BOTTOM_RIGHT)
+            .build(ui, || {
                 let mut log_sources = vec!["Global".to_string()];
                 log_sources.extend(
                     engine_state
@@ -633,8 +663,7 @@ impl WorldScreen {
                     *log_level = current_log_level.into();
                 }
                 width_token.end();
-            },
-        );
+            });
     }
 
     fn render_world(ui: &imgui::Ui, gui_state: &mut GuiState, engine_state: &EngineState) {

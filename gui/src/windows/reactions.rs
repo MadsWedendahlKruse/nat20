@@ -22,7 +22,7 @@ use crate::{
         },
     },
     state::gui_state::GuiState,
-    windows::anchor::{AUTO_RESIZE, CENTER},
+    windows::anchor::CENTER,
 };
 
 pub enum ReactionWindowState {
@@ -79,13 +79,10 @@ impl RenderableMutWithContext<(&EngineState, &mut Vec<Command>, PlayerId)> for R
                 prompt_id,
                 event,
                 options,
-            } => gui_state.window_manager.render_window(
-                ui,
-                "Reactions",
-                &CENTER,
-                AUTO_RESIZE,
-                &mut true,
-                || {
+            } => gui_state
+                .window_manager
+                .window("Reactions", &CENTER)
+                .build(ui, || {
                     if options.is_empty() {
                         error!(
                             "No reactions available for the current prompt: {:?}",
@@ -199,9 +196,8 @@ impl RenderableMutWithContext<(&EngineState, &mut Vec<Command>, PlayerId)> for R
                             },
                         })));
                     }
-                },
-            ),
-        }
+                }),
+        };
 
         if let Some(state) = new_state {
             self.state = state;

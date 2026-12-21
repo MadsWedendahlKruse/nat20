@@ -243,6 +243,14 @@ impl Default for GuiSettings {
                 state::parameters::UPDATE_ENGINE_STATE.to_string(),
                 ScratchValue::Bool(true),
             ),
+            (
+                state::parameters::TURN_FOLLOW_WITH_CAMERA.to_string(),
+                ScratchValue::Bool(true),
+            ),
+            (
+                state::parameters::TURN_SELECT_OWN_CHARACTER.to_string(),
+                ScratchValue::Bool(true),
+            ),
         ]))
     }
 }

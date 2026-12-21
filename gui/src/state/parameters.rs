@@ -10,3 +10,8 @@ pub static RENDER_NAVIGATION_DEBUG: &str = "render.ui.navigation.debug_window";
 pub static RENDER_NAVIGATION_NAVMESH: &str = "render.ui.navigation.render_navmesh";
 
 pub static UPDATE_ENGINE_STATE: &str = "engine_state.update";
+
+/// Point the camera at whoever's turn it is
+pub static TURN_FOLLOW_WITH_CAMERA: &str = "turn.follow_with_camera";
+/// Select your character when its turn starts
+pub static TURN_SELECT_OWN_CHARACTER: &str = "turn.select_own_character";

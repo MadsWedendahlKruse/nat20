@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use hecs::Entity;
-use imgui::{ChildFlags, HoveredFlags, MouseButton};
+use imgui::{ChildFlags, HoveredFlags, MouseButton, WindowFlags};
 use nat20_core::{
     components::{
         actions::{
@@ -15,7 +15,7 @@ use nat20_core::{
         },
         activity::{Activity, ActivityState},
         d20::{AdvantageType, D20Check, D20CheckDC, D20CheckOutcome, RollMode},
-        id::{ActionId, ActionVariantId},
+        id::{ActionId, ActionVariantId, EntityIdentifier},
         modifier::{FlatModifiable, Modifiable, ModifierSource},
         range::Range,
         resource::{ResourceAmountMap, ResourceMap},
@@ -23,7 +23,7 @@ use nat20_core::{
     },
     engine::{
         action_prompt::{ActionData, ActionPromptKind},
-        command::{ActionCommand, Command},
+        command::{ActionCommand, Command, PlayerId},
         engine_state::EngineState,
         event::{Event, EventKind},
     },
@@ -43,7 +43,7 @@ use crate::{
     render::{
         common::{
             colors::Color,
-            utils::{Renderable, RenderableMutWithContext, RenderableWithContext},
+            utils::{Renderable, RenderableWithContext},
         },
         ui::{
             modifier::ModifierRenderMode,
@@ -56,10 +56,7 @@ use crate::{
         world::{mesh::MeshRenderMode, shapes::get_mesh_key},
     },
     state::gui_state::GuiState,
-    windows::{
-        action_bar::movement_preview::MovementPreview,
-        anchor::{AUTO_RESIZE, BOTTOM_CENTER, WindowManager},
-    },
+    windows::{action_bar::movement_preview::MovementPreview, anchor::BOTTOM_CENTER},
 };
 
 /// Max number of actions (including variants) to show in the action bar before
@@ -76,102 +73,66 @@ pub struct ActionBarWindow {
     seen_events: usize,
 }
 
-impl RenderableMutWithContext<(&EngineState, &mut Vec<Command>)> for ActionBarWindow {
-    fn render_mut_with_context(
-        &mut self,
-        ui: &imgui::Ui,
-        gui_state: &mut GuiState,
-        (engine_state, commands): (&EngineState, &mut Vec<Command>),
-    ) {
-        let disabled_token = ui.begin_disabled(self.is_disabled(engine_state));
-
-        let window_manager_ptr =
-            unsafe { &mut *(&mut gui_state.window_manager as *mut WindowManager) };
-
-        let mut opened = true;
-
-        if matches!(self.builder.state(), Ok(ActionBuilderState::Action { .. }))
-            && self.invalidated(engine_state)
-        {
-            self.builder = ActionBuilder::all(engine_state, self.actor());
+/// Bottom center: what you can do right now. Shows the selected creature's actions,
+/// with a shortcut on top to whichever of your creatures has the turn, if it isn't
+/// the selected one.
+pub fn render_action_bar(
+    action_bar: &mut Option<ActionBarWindow>,
+    ui: &imgui::Ui,
+    gui_state: &mut GuiState,
+    (engine_state, commands, player): (&EngineState, &mut Vec<Command>, PlayerId),
+) {
+    match gui_state.selected_entity {
+        Some(entity) if action_bar.as_ref().map(ActionBarWindow::actor) != Some(entity) => {
+            *action_bar = Some(ActionBarWindow::new(engine_state, entity));
         }
+        Some(_) => {}
+        None => *action_bar = None,
+    }
 
-        window_manager_ptr.render_window(
-            ui,
-            &engine_state.entity_name(&self.builder.actor()).to_string(),
-            &BOTTOM_CENTER,
-            AUTO_RESIZE,
-            &mut opened,
-            || {
-                let mut move_on_click = true;
+    let your_turn = engine_state
+        .encounters
+        .values()
+        .map(|encounter| encounter.current_entity())
+        .find(|entity| {
+            gui_state.selected_entity != Some(*entity)
+                && systems::control::controller(engine_state, *entity) == Some(player)
+        });
 
-                match self.builder.state() {
-                    Ok(state) => match state {
-                        ActionBuilderState::Action { .. } => {
-                            self.render_actions(ui, engine_state);
-                            ui.same_line();
-                            self.render_resources(ui, engine_state);
-                            ui.separator();
-                            self.render_end_turn(ui, engine_state, commands);
-                            self.movement_preview
-                                .update(ui, gui_state, engine_state, None);
-                            self.movement_preview
-                                .render_with_context(ui, gui_state, engine_state);
-                        }
+    let mut opened = true;
+    if let Some(bar) = action_bar {
+        let title = engine_state.entity_name(&bar.builder.actor()).to_string();
+        gui_state
+            .window_manager
+            .window(format!("{title}###action_bar"), &BOTTOM_CENTER)
+            .opened(&mut opened)
+            .build(ui, || {
+                bar.render_contents(ui, gui_state, engine_state, commands)
+            });
+    }
+    if !opened {
+        gui_state.selected_entity.take();
+    }
 
-                        ActionBuilderState::Variant { .. } => {
-                            self.render_variants(ui, engine_state);
-                            ui.separator();
-                            self.right_click_cancel(ui, gui_state, engine_state);
-                            self.movement_preview
-                                .update(ui, gui_state, engine_state, None);
-                            self.movement_preview
-                                .render_with_context(ui, gui_state, engine_state);
-                        }
-
-                        ActionBuilderState::Context { .. } => {
-                            self.render_context_selection(ui, gui_state, engine_state);
-                            self.movement_preview
-                                .update(ui, gui_state, engine_state, None);
-                            self.movement_preview
-                                .render_with_context(ui, gui_state, engine_state);
-                        }
-
-                        ActionBuilderState::Targets { .. } => {
-                            move_on_click = false;
-                            self.render_target_selection(ui, gui_state, engine_state, commands);
-                        }
-                    },
-
-                    Err(error) => {
-                        // TODO: Would be cool if this was a pop up?
-                        error!("Error building action: {:#?}", error);
-                        self.builder = ActionBuilder::all(engine_state, self.builder.actor().id());
-                    }
+    if let Some(entity) = your_turn {
+        let name = engine_state
+            .entity_name(&EntityIdentifier::from_world(&engine_state.world, entity))
+            .to_string();
+        gui_state
+            .window_manager
+            .window("###your_turn", &BOTTOM_CENTER)
+            .flags(
+                WindowFlags::NO_DECORATION
+                    | WindowFlags::NO_FOCUS_ON_APPEARING
+                    | WindowFlags::NO_SAVED_SETTINGS,
+            )
+            .stack_order(1)
+            .build(ui, || {
+                if render_button_with_padding(ui, &format!("Jump to {name}'s turn"), [20.0, 5.0]) {
+                    gui_state.selected_entity = Some(entity);
+                    gui_state.camera.focus_on(entity);
                 }
-
-                if move_on_click
-                    && ui.is_mouse_clicked(MouseButton::Left)
-                    && let Some(cursor_ray_result) = &gui_state.cursor_ray_result
-                    && let Some(closest) = cursor_ray_result.closest()
-                    && closest.kind == RaycastHitKind::World
-                {
-                    debug!("Moving entity {:?} to {:?}", self.actor(), closest.poi);
-                    commands.push(Command::Action(ActionCommand::Activity(Activity::Move {
-                        entity: self.actor(),
-                        goal: closest.poi,
-                    })));
-
-                    gui_state.cursor_ray_result.take();
-                }
-            },
-        );
-
-        disabled_token.end();
-
-        if !opened {
-            gui_state.selected_entity.take();
-        }
+            });
     }
 }
 
@@ -182,6 +143,85 @@ impl ActionBarWindow {
             movement_preview: MovementPreview::new(entity),
             seen_events: engine_state.event_log.events.len(),
         }
+    }
+
+    fn render_contents(
+        &mut self,
+        ui: &imgui::Ui,
+        gui_state: &mut GuiState,
+        engine_state: &EngineState,
+        commands: &mut Vec<Command>,
+    ) {
+        let disabled_token = ui.begin_disabled(self.is_disabled(engine_state));
+
+        if matches!(self.builder.state(), Ok(ActionBuilderState::Action { .. }))
+            && self.invalidated(engine_state)
+        {
+            self.builder = ActionBuilder::all(engine_state, self.actor());
+        }
+
+        let mut move_on_click = true;
+
+        match self.builder.state() {
+            Ok(state) => match state {
+                ActionBuilderState::Action { .. } => {
+                    self.render_actions(ui, engine_state);
+                    ui.same_line();
+                    self.render_resources(ui, engine_state);
+                    ui.separator();
+                    self.render_end_turn(ui, engine_state, commands);
+                    self.movement_preview
+                        .update(ui, gui_state, engine_state, None);
+                    self.movement_preview
+                        .render_with_context(ui, gui_state, engine_state);
+                }
+
+                ActionBuilderState::Variant { .. } => {
+                    self.render_variants(ui, engine_state);
+                    ui.separator();
+                    self.right_click_cancel(ui, gui_state, engine_state);
+                    self.movement_preview
+                        .update(ui, gui_state, engine_state, None);
+                    self.movement_preview
+                        .render_with_context(ui, gui_state, engine_state);
+                }
+
+                ActionBuilderState::Context { .. } => {
+                    self.render_context_selection(ui, gui_state, engine_state);
+                    self.movement_preview
+                        .update(ui, gui_state, engine_state, None);
+                    self.movement_preview
+                        .render_with_context(ui, gui_state, engine_state);
+                }
+
+                ActionBuilderState::Targets { .. } => {
+                    move_on_click = false;
+                    self.render_target_selection(ui, gui_state, engine_state, commands);
+                }
+            },
+
+            Err(error) => {
+                // TODO: Would be cool if this was a pop up?
+                error!("Error building action: {:#?}", error);
+                self.builder = ActionBuilder::all(engine_state, self.builder.actor().id());
+            }
+        }
+
+        if move_on_click
+            && ui.is_mouse_clicked(MouseButton::Left)
+            && let Some(cursor_ray_result) = &gui_state.cursor_ray_result
+            && let Some(closest) = cursor_ray_result.closest()
+            && closest.kind == RaycastHitKind::World
+        {
+            debug!("Moving entity {:?} to {:?}", self.actor(), closest.poi);
+            commands.push(Command::Action(ActionCommand::Activity(Activity::Move {
+                entity: self.actor(),
+                goal: closest.poi,
+            })));
+
+            gui_state.cursor_ray_result.take();
+        }
+        disabled_token.end();
     }
 
     fn invalidated(&mut self, engine_state: &EngineState) -> bool {

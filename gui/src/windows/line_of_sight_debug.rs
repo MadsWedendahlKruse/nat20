@@ -17,7 +17,7 @@ use crate::{
         utils::{Renderable, RenderableMutWithContext},
     },
     state::{self, gui_state::GuiState},
-    windows::anchor::{self, AUTO_RESIZE, WindowManager},
+    windows::anchor,
 };
 
 #[derive(Debug, Clone, PartialEq, PartialOrd)]
@@ -134,16 +134,11 @@ impl RenderableMutWithContext<&EngineState> for LineOfSightDebugWindow {
             return;
         }
 
-        let window_manager_ptr =
-            unsafe { &mut *(&mut gui_state.window_manager as *mut WindowManager) };
-
-        window_manager_ptr.render_window(
-            ui,
-            "Line of Sight Debug",
-            &anchor::CENTER_RIGHT,
-            AUTO_RESIZE,
-            &mut los_debug_open,
-            || {
+        gui_state
+            .window_manager
+            .window("Line of Sight Debug", &anchor::CENTER_RIGHT)
+            .opened(&mut los_debug_open)
+            .build(ui, || {
                 ui.separator_with_text("From");
 
                 let width_token = ui.push_item_width(200.0);
@@ -252,8 +247,7 @@ impl RenderableMutWithContext<&EngineState> for LineOfSightDebugWindow {
                         result.render(ui, gui_state);
                     }
                 }
-            },
-        );
+            });
     }
 }
 

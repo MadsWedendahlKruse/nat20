@@ -10,13 +10,13 @@ use nat20_core::{
         saves::{self, SavesFolder},
     },
 };
-use nat20_net::client::{Client, ClientStatus};
+use nat20_net::client::Client;
 
 use crate::{
     render::ui::utils::{render_button_disabled_conditionally, render_uniform_buttons},
     state::gui_state::GuiState,
     windows::{
-        anchor::{self, AUTO_RESIZE},
+        anchor,
         main_menu::MenuAction,
         save_load::{LoadGameAction, LoadGamePage, time_since},
     },
@@ -77,14 +77,11 @@ impl GameMenu {
         // The window's own close button
         let mut stay_open = true;
         let mut action = None;
-        gui_state.window_manager.render_window(
-            ui,
-            "Menu",
-            &anchor::CENTER,
-            AUTO_RESIZE,
-            &mut stay_open,
-            || action = self.render_page(ui, client),
-        );
+        gui_state
+            .window_manager
+            .window("Menu", &anchor::CENTER)
+            .opened(&mut stay_open)
+            .build(ui, || action = self.render_page(ui, client));
         if !stay_open {
             self.close();
         }

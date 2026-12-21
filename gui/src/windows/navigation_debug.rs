@@ -62,13 +62,12 @@ impl RenderableMutWithContext<(&EngineState, &mut Vec<Command>)> for NavigationD
             return;
         }
 
-        gui_state.window_manager.render_window(
-            ui,
-            "Navigation Debug",
-            &anchor::CENTER_RIGHT,
-            [0.0, 500.0],
-            &mut nav_debug_open,
-            || {
+        gui_state
+            .window_manager
+            .window("Navigation Debug", &anchor::CENTER_RIGHT)
+            .size([0.0, 500.0])
+            .opened(&mut nav_debug_open)
+            .build(ui, || {
                 if ui.collapsing_header("Navmesh", TreeNodeFlags::DEFAULT_OPEN) {
                     let mut render_navmesh = *gui_state
                         .settings
@@ -167,8 +166,7 @@ impl RenderableMutWithContext<(&EngineState, &mut Vec<Command>)> for NavigationD
                         });
                     }
                 }
-            },
-        );
+            });
 
         gui_state
             .settings

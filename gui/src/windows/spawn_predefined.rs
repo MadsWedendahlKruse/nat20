@@ -26,7 +26,7 @@ use crate::{
         world::mesh::MeshRenderMode,
     },
     state::{gui_state::GuiState, scratch::scratch_engine_state},
-    windows::anchor::{AUTO_RESIZE, TOP_LEFT},
+    windows::anchor::TOP_LEFT,
 };
 
 struct Spawner {
@@ -216,13 +216,11 @@ impl RenderableMutWithContext<(&EngineState, &mut Vec<Command>)> for SpawnPredef
             return;
         }
 
-        gui_state.window_manager.render_window(
-            ui,
-            "Spawn",
-            &TOP_LEFT,
-            AUTO_RESIZE,
-            &mut opened,
-            || {
+        gui_state
+            .window_manager
+            .window("Spawn", &TOP_LEFT)
+            .opened(&mut opened)
+            .build(ui, || {
                 for (index, spawner) in self.spawners.iter_mut().enumerate() {
                     if let Some(entity) = spawner.preview
                         && ui.collapsing_header(
@@ -281,8 +279,7 @@ impl RenderableMutWithContext<(&EngineState, &mut Vec<Command>)> for SpawnPredef
                 if ui.button_with_size("Done", [100.0, 30.0]) {
                     self.spawning_completed = true;
                 }
-            },
-        );
+            });
 
         self.spawning_completed |= !opened;
 
