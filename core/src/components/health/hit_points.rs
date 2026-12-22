@@ -78,9 +78,14 @@ impl HitPoints {
         self.temp.as_ref()
     }
 
+    /// The current hit points go up and down with the max, so gaining and losing the
+    /// same bonus isn't free healing. That never knocks anyone out or wakes them up.
     pub fn update_max(&mut self, new_max: u32) {
-        if new_max < self.current {
-            self.current = new_max;
+        if self.current > 0 {
+            self.current = (self.current + new_max)
+                .saturating_sub(self.max)
+                .max(1)
+                .min(new_max);
         }
         self.max = new_max;
     }
@@ -188,6 +193,22 @@ mod tests {
         assert_eq!(hp.current(), 5);
         assert_eq!(hp.max(), 10);
         assert_eq!(hp.temp().unwrap().amount(), 7);
+    }
+
+    #[test]
+    fn current_follows_max() {
+        for (current, new_max, expected) in [
+            (10, 20, 20),
+            (4, 20, 14),
+            (4, 8, 2),
+            // Neither knocked out nor woken up
+            (4, 5, 1),
+            (0, 20, 0),
+        ] {
+            let mut hp = HitPoints::with_current(current, 10);
+            hp.update_max(new_max);
+            assert_eq!((hp.current(), hp.max()), (expected, new_max));
+        }
     }
 
     #[test]

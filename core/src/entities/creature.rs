@@ -206,6 +206,8 @@ impl EntityTemplate for CharacterTemplate {
                     .unwrap_or(0),
             );
 
+        systems::time::on_rest_end(engine_state, &[entity], &RestKind::Long, None);
+
         Ok(entity)
     }
 }

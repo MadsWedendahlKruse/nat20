@@ -91,9 +91,9 @@ fn place_creature(engine_state: &mut EngineState, entity: Entity, pose: &Pose) {
     systems::time::on_rest_end(engine_state, &[entity], &RestKind::Long, None);
 }
 
-/// Spawns a new entity, which always gets a new `EntityUid`, even if `bundle` is a
-/// snapshot carrying another one. To put an entity back as it was (same uid), use
-/// `world.spawn_at` with its snapshot instead.
+/// Spawns a new entity, which always gets a new `EntityUid`, even if `bundle`
+/// carries another one. To put an entity back as it was (same uid), use an
+/// `EntitySnapshot` instead.
 pub fn spawn_bundle(
     engine_state: &mut EngineState,
     bundle: impl DynamicBundle,

@@ -467,6 +467,7 @@ impl EffectModifier {
                         abilities.remove_modifier(&modifier.ability, &source);
                     }
                 }
+                systems::health::update_hit_points(&mut engine_state.world, entity);
             }
 
             EffectModifier::Skill { skill: modifier } => {

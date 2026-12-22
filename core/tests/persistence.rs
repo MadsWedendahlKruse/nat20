@@ -3,12 +3,13 @@ use std::any::TypeId;
 use hecs::Entity;
 use nat20_core::{
     components::{
-        ability::Ability,
+        ability::{Ability, AbilityScoreMap},
         d20::{D20CheckKind, D20CheckOutcome},
         damage::AttackSource,
+        health::hit_points::HitPoints,
         id::{EffectId, EntityIdentifier, ItemId, ResourceId, SpeciesId},
         items::{equipment::slots::EquipmentSlot, inventory::InventoryItemIdentifier},
-        modifier::ModifierSource,
+        modifier::{KeyedFlatModifiable, ModifierSource},
         resource::{ResourceBudget, ResourceBudgetKind, ResourceMap, ResourceMergePolicy},
         saving_throw::SavingThrowKind,
     },
@@ -17,7 +18,7 @@ use nat20_core::{
     persistence::{
         engine::{EngineLoadBlocker, SaveFile, SaveFileSource, SaveFileTarget, load_engine_state},
         registry::LoadPolicy,
-        world::{should_save, snapshot},
+        world::{EntitySnapshot, should_save},
     },
     replication::Replicator,
     systems::{self, inventory::ItemLocation},
@@ -217,6 +218,32 @@ fn load_droppable() {
         .assert_no_resource("resource.that_does_not_exist");
 }
 
+/// The max hit points are stored, so they have to follow when a Constitution bonus is
+/// dropped
+#[test]
+fn load_updates_hit_points_when_dropping_constitution() {
+    let mut scenario = Scenario::new();
+    let (mut save_file, entity) = spawn_entity_and_save(&mut scenario);
+    let max = scenario.probe("fighter").max_hp();
+
+    let (abilities, hit_points) = save_file
+        .world
+        .query_one_mut::<(&mut AbilityScoreMap, &mut HitPoints)>(entity)
+        .unwrap();
+    abilities.add_modifier(
+        &Ability::Constitution,
+        ModifierSource::Effect(EffectId::new("nat20_core", "effect.that_does_not_exist")),
+        4,
+    );
+    hit_points.update_max(max + 10);
+
+    assert!(serialize_and_load(&mut scenario, &save_file, LoadPolicy::Strict).is_err());
+    serialize_and_load(&mut scenario, &save_file, LoadPolicy::DropDroppable).unwrap();
+
+    let fighter = scenario.probe("fighter");
+    assert_eq!((fighter.hp(), fighter.max_hp()), (max, max));
+}
+
 /// After a load hecs hands out the slots of despawned entities again, so an old
 /// event's `Entity` can name a newcomer. The uid keeps them apart.
 #[test]
@@ -293,33 +320,61 @@ fn departed_applier_is_not_a_newcomer() {
     assert_eq!(ray_of_frost.applier(world), None);
 }
 
-/// Copying an entity into another engine state (the GUI's spawn window) mints a new
-/// uid there, since uids are only unique per engine state
+/// Uids are only unique per engine state, so a bundle from somewhere else can carry one
+/// that's already taken
 #[test]
-fn snapshot_into_other_engine_gets_new_uid() {
-    let mut source = Scenario::new();
-    source.spawn_hero("hero", "hero.wizard").spawn();
-    let mut target = Scenario::new();
-    target
+fn spawn_bundle_ignores_uid_in_bundle() {
+    let mut scenario = Scenario::new();
+    scenario
         .spawn_monster("goblin", "monster.goblin_warrior")
         .spawn();
-    assert_eq!(
-        source.entity_identifier("hero").uid(),
-        target.entity_identifier("goblin").uid(),
-        "The case this guards against: both engines handed out the same uid"
-    );
+    let goblin = scenario.entity_identifier("goblin");
 
-    let hero = snapshot(&source.engine_state.world, source.entity("hero"));
-    let copy = entities::common::spawn_bundle(&mut target.engine_state, &hero, None);
-    let copy = EntityIdentifier::from_world(&target.engine_state.world, copy);
+    let newcomer =
+        entities::common::spawn_bundle(&mut scenario.engine_state, (goblin.uid(),), None);
+    let newcomer = EntityIdentifier::from_world(&scenario.engine_state.world, newcomer);
 
-    assert_ne!(copy, target.entity_identifier("goblin"));
-    assert_eq!(
-        target.engine_state.entity_name(&copy),
-        source
+    assert_ne!(newcomer, goblin);
+}
+
+/// Restoring more than once shouldn't pile up listeners, and effects gained after the
+/// snapshot shouldn't leave theirs behind
+#[test]
+fn restored_snapshot_has_its_own_listeners() {
+    let mut scenario = Scenario::new();
+    scenario.spawn_hero("barbarian", "hero.barbarian").spawn();
+    let barbarian = scenario.entity_identifier("barbarian");
+    let listeners = |scenario: &Scenario| {
+        scenario
             .engine_state
-            .entity_name(&source.entity_identifier("hero"))
-    );
+            .event_dispatcher
+            .listeners()
+            .filter(|(_, listener)| {
+                matches!(
+                    listener.source,
+                    ListenerSource::EffectInstance { entity, .. } if entity == barbarian.id()
+                )
+            })
+            .count()
+    };
+
+    let calm = EntitySnapshot::take(&scenario.engine_state.world, barbarian.id());
+    let calm_listeners = listeners(&scenario);
+
+    scenario.act("barbarian", "action.barbarian.rage").perform();
+    let raging = EntitySnapshot::take(&scenario.engine_state.world, barbarian.id());
+    let raging_listeners = listeners(&scenario);
+    assert!(raging_listeners > calm_listeners);
+
+    for (snapshot, expected) in [
+        (&calm, calm_listeners),
+        (&raging, raging_listeners),
+        (&raging, raging_listeners),
+    ] {
+        snapshot.restore(&mut scenario.engine_state);
+        assert_eq!(listeners(&scenario), expected);
+        assert_eq!(scenario.entity_identifier("barbarian"), barbarian);
+    }
 }
 
 #[test]

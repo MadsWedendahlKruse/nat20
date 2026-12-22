@@ -4,22 +4,32 @@ mod tests {
     use nat20_core::{
         components::{
             ability::{Ability, AbilityScoreMap},
-            id::{ClassId, Name, SpeciesId, SubspeciesId},
+            damage::DamageType,
+            health::hit_points::HitPoints,
+            id::{ClassId, FeatId, Name, SpeciesId, SubclassId, SubspeciesId},
             level::CharacterLevels,
             level_up::{ChoiceItem, LevelUpDecision, LevelUpPrompt},
             modifier::{FlatModifiable, ModifierSource},
             skill::{Skill, SkillSet},
         },
+        engine::{
+            command::{
+                CharacterCommand, CharacterCommandError, Command, CommandError, DebugCommand,
+            },
+            event::EventKind,
+        },
         entities::common::EntityTemplate,
+        persistence::world::SavedComponentKey,
         registry::registry::ClassesRegistry,
         systems::{
             self,
             level_up::{
                 draft::CharacterDraft,
                 progress::{DecisionEdit, DecisionProgress, PromptProgress},
+                session::ApplyLevelUpError,
             },
         },
-        test_utils::fixtures,
+        test_utils::{fixtures, scenario::Scenario},
     };
     use strum::IntoEnumIterator;
 
@@ -327,6 +337,93 @@ mod tests {
         );
     }
 
+    fn hit_points(draft: &CharacterDraft) -> (u32, u32) {
+        let hit_points = systems::helpers::get_component::<HitPoints>(
+            &draft.engine_state().world,
+            draft.character(),
+        );
+        (hit_points.current(), hit_points.max())
+    }
+
+    /// The Constitution is only known after the class has been chosen
+    #[test]
+    fn hit_points_follow_constitution() {
+        let mut draft = draft();
+        choose_class(&mut draft, fighter());
+
+        // The recommended Constitution is higher than the 10 everyone starts with
+        let constitution_modifier = systems::helpers::get_component::<AbilityScoreMap>(
+            &draft.engine_state().world,
+            draft.character(),
+        )
+        .ability_modifier(&Ability::Constitution)
+        .total();
+        assert!(constitution_modifier > 0);
+        let expected = 10 + constitution_modifier as u32;
+        assert_eq!(hit_points(&draft), (expected, expected));
+
+        // Constitution 8, with the 27 points spent on the others
+        edit_where(&mut draft, is_ability_scores, DecisionEdit::Clear);
+        let index = find(&draft, is_ability_scores).unwrap();
+        for ability in [Ability::Strength, Ability::Dexterity, Ability::Wisdom] {
+            for _ in 0..7 {
+                draft.edit(index, DecisionEdit::IncreaseAbility(ability));
+            }
+        }
+        draft.edit(index, DecisionEdit::TogglePlusTwo(Ability::Strength));
+        draft.edit(index, DecisionEdit::TogglePlusOne(Ability::Dexterity));
+        assert!(draft.prompts()[index].decision().is_some());
+        assert_eq!(hit_points(&draft), (9, 9));
+    }
+
+    /// Constitution counts for every level, not only the one it was raised at
+    #[test]
+    fn constitution_improvement_raises_hit_points_of_every_level() {
+        let mut scenario = Scenario::new();
+        scenario.spawn_hero("hero", "hero.fighter").level(3).spawn();
+        let hero = scenario.entity("hero");
+        scenario.probe("hero").damage(5, DamageType::default());
+
+        let mut draft = CharacterDraft::from_character(&scenario.engine_state, hero);
+        let constitution = |draft: &CharacterDraft| {
+            systems::helpers::get_component::<AbilityScoreMap>(
+                &draft.engine_state().world,
+                draft.character(),
+            )
+            .ability_modifier(&Ability::Constitution)
+            .total()
+        };
+        let before = constitution(&draft);
+
+        edit_where(
+            &mut draft,
+            |prompt| matches!(prompt.prompt(), LevelUpPrompt::Choice(spec) if spec.options.iter().any(|option| matches!(option, ChoiceItem::Feat(_)))),
+            DecisionEdit::ToggleChoice(ChoiceItem::Feat(FeatId::new(
+                "nat20_core",
+                "feat.ability_score_improvement",
+            ))),
+        );
+        let is_improvement = |prompt: &PromptProgress| {
+            matches!(
+                prompt.prompt(),
+                LevelUpPrompt::AbilityScoreImprovement { .. }
+            )
+        };
+        for _ in 0..2 {
+            edit_where(
+                &mut draft,
+                is_improvement,
+                DecisionEdit::IncreaseAbility(Ability::Constitution),
+            );
+        }
+        assert_eq!(constitution(&draft), before + 1);
+
+        // 10 base hit points + 3 levels of 6 hit points each + 4 times the Constitution
+        // modifier after improvement
+        let expected = (10 + 3 * 6 + 4 * (before + 1)) as u32;
+        assert_eq!(hit_points(&draft), (expected - 5, expected));
+    }
+
     #[test]
     fn point_buy_stays_within_budget_and_limits() {
         let mut draft = draft();
@@ -390,5 +487,153 @@ mod tests {
         );
         assert!(!prompt.can_apply(&DecisionEdit::ToggleSkill(proficient[0])));
         assert!(prompt.can_apply(&DecisionEdit::ToggleSkill(unproficient[0])));
+    }
+
+    fn total_level(scenario: &Scenario, handle: &str) -> u8 {
+        systems::helpers::get_component::<CharacterLevels>(
+            &scenario.engine_state.world,
+            scenario.entity(handle),
+        )
+        .total_level()
+    }
+
+    /// The draft can be started in combat, since its copy isn't in the encounter, but
+    /// the level can only be taken after it
+    #[test]
+    fn existing_character_levels_up_through_a_draft() {
+        let mut scenario = Scenario::new();
+        scenario.spawn_hero("hero", "hero.fighter").level(1).spawn();
+        scenario
+            .spawn_monster("goblin", "monster.goblin_warrior")
+            .spawn();
+        scenario
+            .encounter()
+            .initiative_order(vec!["hero", "goblin"])
+            .build();
+        let hero = scenario.entity("hero");
+        let encounter = *scenario.engine_state.encounters.keys().next().unwrap();
+
+        let mut draft = CharacterDraft::from_character(&scenario.engine_state, hero);
+        complete_level(&mut draft);
+        assert_eq!(total_level(&scenario, "hero"), 1);
+
+        let decisions = draft.decisions().unwrap();
+        let level_up = || {
+            Command::Character(CharacterCommand::LevelUp {
+                entity: hero,
+                decisions: decisions.clone(),
+            })
+        };
+
+        let rejected = |result| {
+            matches!(
+                result,
+                Err(CommandError::Character(
+                    CharacterCommandError::CannotLevelUp(entity)
+                )) if entity == hero
+            )
+        };
+        assert!(rejected(level_up().apply(&mut scenario.engine_state)));
+        assert_eq!(total_level(&scenario, "hero"), 1);
+
+        Command::Debug(DebugCommand::AddExperience {
+            entity: hero,
+            amount: 300,
+        })
+        .apply(&mut scenario.engine_state)
+        .unwrap();
+        assert!(matches!(
+            level_up().apply(&mut scenario.engine_state),
+            Err(CommandError::Character(CharacterCommandError::LevelUpInCombat(entity)))
+                if entity == hero
+        ));
+        assert_eq!(total_level(&scenario, "hero"), 1);
+
+        systems::combat::end_encounter(&mut scenario.engine_state, &encounter);
+        level_up().apply(&mut scenario.engine_state).unwrap();
+        assert_eq!(total_level(&scenario, "hero"), 2);
+
+        // 300 is only enough for one level
+        assert!(rejected(level_up().apply(&mut scenario.engine_state)));
+        assert_eq!(total_level(&scenario, "hero"), 2);
+
+        // Only announced for the one that wasn't rejected
+        let announced: Vec<_> = scenario
+            .engine_state
+            .event_log
+            .events
+            .iter()
+            .filter_map(|event| match &event.kind {
+                EventKind::LeveledUp { entity, level } => Some((entity.id(), *level)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(announced, vec![(hero, 2)]);
+    }
+
+    /// The level is taken before the missing subclass is noticed
+    #[test]
+    fn rejected_level_up_leaves_the_character_as_it_was() {
+        let mut scenario = Scenario::new();
+        scenario.spawn_hero("hero", "hero.fighter").level(2).spawn();
+        let hero = scenario.entity("hero");
+        Command::Debug(DebugCommand::AddExperience {
+            entity: hero,
+            amount: 600,
+        })
+        .apply(&mut scenario.engine_state)
+        .unwrap();
+
+        let components = |scenario: &Scenario| {
+            let entity = scenario.engine_state.world.entity(hero).unwrap();
+            SavedComponentKey::ALL
+                .iter()
+                .map(|key| serde_json::to_value(key.get(entity)).unwrap())
+                .collect::<Vec<_>>()
+        };
+        let level_up = |decisions| {
+            Command::Character(CharacterCommand::LevelUp {
+                entity: hero,
+                decisions,
+            })
+        };
+
+        let class = LevelUpDecision::single_choice(ChoiceItem::Class(fighter()));
+        let before = components(&scenario);
+        assert!(matches!(
+            level_up(vec![class.clone()]).apply(&mut scenario.engine_state),
+            Err(CommandError::Character(
+                CharacterCommandError::LevelUpFailed(ApplyLevelUpError::Incomplete { .. })
+            ))
+        ));
+        assert_eq!(components(&scenario), before);
+
+        let subclass = LevelUpDecision::single_choice(ChoiceItem::Subclass(SubclassId::new(
+            "nat20_core",
+            "subclass.fighter.champion",
+        )));
+        level_up(vec![class, subclass])
+            .apply(&mut scenario.engine_state)
+            .unwrap();
+        assert_eq!(total_level(&scenario, "hero"), 3);
+    }
+
+    #[test]
+    fn monsters_cant_level_up() {
+        let mut scenario = Scenario::new();
+        scenario
+            .spawn_monster("goblin", "monster.goblin_warrior")
+            .spawn();
+        let result = Command::Character(CharacterCommand::LevelUp {
+            entity: scenario.entity("goblin"),
+            decisions: Vec::new(),
+        })
+        .apply(&mut scenario.engine_state);
+        assert!(matches!(
+            result,
+            Err(CommandError::Character(
+                CharacterCommandError::CannotLevelUp(_)
+            ))
+        ));
     }
 }

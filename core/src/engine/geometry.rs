@@ -45,7 +45,7 @@ pub fn cached_levels() -> io::Result<Vec<String>> {
     Ok(levels)
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 pub struct WorldGeometry {
     points: Vec<[f32; 3]>,
     indices: Vec<[u32; 3]>,

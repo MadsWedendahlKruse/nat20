@@ -13,7 +13,10 @@ use nat20_core::{
         spells::spellbook::Spellbook,
         time::EntityClock,
     },
-    engine::{command::Command, engine_state::EngineState},
+    engine::{
+        command::{Command, PlayerId},
+        engine_state::EngineState,
+    },
     systems,
 };
 use strum::{Display, EnumIter};
@@ -22,7 +25,9 @@ use crate::{
     render::ui::{
         components::render_effect,
         inventory::{render_loadout, render_loadout_inventory},
-        utils::{ImguiRenderable, ImguiRenderableWithContext},
+        utils::{
+            ImguiRenderable, ImguiRenderableWithContext, render_button_disabled_conditionally,
+        },
     },
     table_with_columns,
 };
@@ -61,7 +66,7 @@ impl ImguiRenderableWithContext<(&EngineState, &CreatureRenderMode)> for Entity 
 
                 if let Some(tab_bar) = ui.tab_bar(format!("CharacterTabs{:?}", entity)) {
                     if let Some(tab) = ui.tab_item("Overview") {
-                        render_overview(ui, engine_state, entity, mode);
+                        render_overview(ui, engine_state, entity, mode, false);
                         tab.end();
                     }
 
@@ -109,7 +114,7 @@ impl ImguiRenderableWithContext<(&EngineState, &CreatureRenderMode)> for Entity 
 
                 if let Some(tab_bar) = ui.tab_bar(format!("CharacterTabs{:?}", entity)) {
                     if let Some(tab) = ui.tab_item("Overview") {
-                        render_overview(ui, engine_state, entity, mode);
+                        render_overview(ui, engine_state, entity, mode, false);
                         tab.end();
                     }
 
@@ -153,12 +158,15 @@ pub fn render_species_if_present(ui: &imgui::Ui, world: &World, entity: Entity) 
     }
 }
 
+/// Returns whether the "Level Up" button was clicked
 fn render_overview(
     ui: &imgui::Ui,
     engine_state: &EngineState,
     entity: Entity,
     mode: &CreatureRenderMode,
-) {
+    show_level_up: bool,
+) -> bool {
+    let mut level_up = false;
     match mode {
         CreatureRenderMode::Full | CreatureRenderMode::Inspect => {
             let world = &engine_state.world;
@@ -170,6 +178,16 @@ fn render_overview(
 
             if let Ok(levels) = world.get::<&CharacterLevels>(entity) {
                 levels.render_with_context(ui, true);
+                if show_level_up {
+                    ui.same_line();
+                    level_up = render_button_disabled_conditionally(
+                        ui,
+                        &format!("Level Up##{:?}", entity),
+                        [0.0, 0.0],
+                        systems::combat::is_in_combat(engine_state, entity),
+                        "You can't level up in combat.",
+                    );
+                }
             }
             render_if_present::<ChallengeRating>(ui, world, entity);
             render_if_present::<LifeState>(ui, world, entity);
@@ -185,6 +203,8 @@ fn render_overview(
         }
         _ => {}
     }
+
+    level_up
 }
 
 fn render_effects(ui: &imgui::Ui, world: &World, entity: Entity) {
@@ -221,58 +241,80 @@ fn render_effects_compact(ui: &imgui::Ui, world: &World, entity: Entity) {
     }
 }
 
-impl ImguiRenderableWithContext<(&EngineState, &mut Vec<Command>)> for Entity {
-    fn render_with_context(
-        &self,
-        ui: &imgui::Ui,
-        (engine_state, commands): (&EngineState, &mut Vec<Command>),
-    ) {
-        let entity = *self;
-        ui.text(format!(
-            "ID: {:?}",
-            EntityIdentifier::from_world(&engine_state.world, entity)
-        ));
+/// What a creature sheet can't do by itself, since it needs another window
+pub enum CreatureAction {
+    LevelUp,
+}
 
-        if let Some(tab_bar) = ui.tab_bar(format!("CharacterTabs{:?}", entity)) {
-            if let Some(tab) = ui.tab_item("Overview") {
-                render_overview(ui, engine_state, entity, &CreatureRenderMode::Full);
-                tab.end();
+/// The interactive counterpart of `CreatureRenderMode::Full`
+pub fn render_creature_sheet(
+    ui: &imgui::Ui,
+    engine_state: &EngineState,
+    entity: Entity,
+    player: PlayerId,
+    commands: &mut Vec<Command>,
+) -> Option<CreatureAction> {
+    let mut action = None;
+
+    ui.text(format!(
+        "ID: {:?}",
+        EntityIdentifier::from_world(&engine_state.world, entity)
+    ));
+
+    if let Some(tab_bar) = ui.tab_bar(format!("CharacterTabs{:?}", entity)) {
+        if let Some(tab) = ui.tab_item("Overview") {
+            let can_level_up = engine_state
+                .world
+                .get::<&CharacterLevels>(entity)
+                .is_ok_and(|levels| levels.can_level_up())
+                && systems::control::controller(engine_state, entity) == Some(player);
+            if render_overview(
+                ui,
+                engine_state,
+                entity,
+                &CreatureRenderMode::Full,
+                can_level_up,
+            ) {
+                action = Some(CreatureAction::LevelUp);
             }
-
-            if let Some(tab) = ui.tab_item("Effects") {
-                render_effects(ui, &engine_state.world, entity);
-                render_if_present::<Vec<FeatId>>(ui, &engine_state.world, entity);
-                tab.end();
-            }
-
-            if let Some(tab) = ui.tab_item("Skills") {
-                systems::helpers::get_component::<SkillSet>(&engine_state.world, entity)
-                    .render_with_context(ui, (engine_state, entity));
-                tab.end();
-            }
-
-            if let Some(tab) = ui.tab_item("Inventory") {
-                render_loadout_inventory(ui, engine_state, entity, commands);
-                tab.end();
-            }
-
-            if let Some(tab) = ui.tab_item("Spellbook") {
-                let spellbook =
-                    systems::helpers::get_component::<Spellbook>(&engine_state.world, entity);
-                let resources =
-                    systems::helpers::get_component::<ResourceMap>(&engine_state.world, entity);
-
-                spellbook.render_with_context(ui, &*resources);
-
-                tab.end();
-            }
-
-            if let Some(tab) = ui.tab_item("Resources") {
-                render_if_present::<ResourceMap>(ui, &engine_state.world, entity);
-                tab.end();
-            }
-
-            tab_bar.end();
+            tab.end();
         }
+
+        if let Some(tab) = ui.tab_item("Effects") {
+            render_effects(ui, &engine_state.world, entity);
+            render_if_present::<Vec<FeatId>>(ui, &engine_state.world, entity);
+            tab.end();
+        }
+
+        if let Some(tab) = ui.tab_item("Skills") {
+            systems::helpers::get_component::<SkillSet>(&engine_state.world, entity)
+                .render_with_context(ui, (engine_state, entity));
+            tab.end();
+        }
+
+        if let Some(tab) = ui.tab_item("Inventory") {
+            render_loadout_inventory(ui, engine_state, entity, commands);
+            tab.end();
+        }
+
+        if let Some(tab) = ui.tab_item("Spellbook") {
+            let spellbook =
+                systems::helpers::get_component::<Spellbook>(&engine_state.world, entity);
+            let resources =
+                systems::helpers::get_component::<ResourceMap>(&engine_state.world, entity);
+
+            spellbook.render_with_context(ui, &*resources);
+
+            tab.end();
+        }
+
+        if let Some(tab) = ui.tab_item("Resources") {
+            render_if_present::<ResourceMap>(ui, &engine_state.world, entity);
+            tab.end();
+        }
+
+        tab_bar.end();
     }
+
+    action
 }

@@ -271,12 +271,12 @@ pub fn is_alive(world: &World, entity: Entity) -> bool {
     }
 }
 
+/// Recalculates the max from the class levels and Constitution, so it has to be called
+/// whenever either of them changes
 pub fn update_hit_points(world: &mut World, entity: Entity) {
     if let Ok(mut hit_points) = world.get::<&mut HitPoints>(entity)
         && let Ok(class_levels) = world.get::<&CharacterLevels>(entity)
     {
-        let mut new_hp = 0;
-
         let total_level = class_levels.total_level();
 
         if total_level == 0 {
@@ -298,21 +298,23 @@ pub fn update_hit_points(world: &mut World, entity: Entity) {
                 .ability_modifier()
                 .total();
 
+        let mut new_max = 0;
+
         for (class_id, class_level) in class_levels.all_classes() {
             if let Some(class) = ClassesRegistry::get(class_id) {
                 for level in 1..=class_level.level() {
                     let hp_increase =
                         if class_id == class_levels.first_class().unwrap() && level == 1 {
-                            class.hit_die as u32
+                            class.hit_die as i32
                         } else {
-                            class.hp_per_level as u32
+                            class.hp_per_level as i32
                         };
 
-                    new_hp += (hp_increase + (constitution_modifier as u32)).max(1);
+                    new_max += (hp_increase + constitution_modifier).max(1) as u32;
                 }
             }
         }
 
-        hit_points.update_max(new_hp);
+        hit_points.update_max(new_max);
     }
 }

@@ -1,4 +1,4 @@
-use hecs::{BuiltEntityClone, Entity};
+use hecs::Entity;
 use tracing::warn;
 
 use crate::{
@@ -8,7 +8,7 @@ use crate::{
         self,
         creature::{Character, CharacterTemplate},
     },
-    persistence::world::snapshot,
+    persistence::world::EntitySnapshot,
     systems::{
         self,
         level_up::{
@@ -27,7 +27,7 @@ pub struct CharacterDraft {
     engine_state: EngineState,
     character: Entity,
     /// The character as it was at the start of the level being drafted
-    level_start: BuiltEntityClone,
+    level_start: EntitySnapshot,
     session: LevelUpSession,
     prompts: Vec<PromptProgress>,
     /// Decisions of the levels already committed, in order
@@ -39,7 +39,16 @@ impl CharacterDraft {
     pub fn new_character(mut engine_state: EngineState, name: Name) -> Self {
         let character =
             entities::common::spawn_bundle(&mut engine_state, Character::new(name), None);
-        let level_start = snapshot(&engine_state.world, character);
+        Self::new(engine_state, character)
+    }
+
+    /// Drafts the next level of an existing `character`, on a copy of them
+    pub fn from_character(engine_state: &EngineState, character: Entity) -> Self {
+        Self::new(engine_state.sandbox_with(character), character)
+    }
+
+    fn new(engine_state: EngineState, character: Entity) -> Self {
+        let level_start = EntitySnapshot::take(&engine_state.world, character);
         let session = LevelUpSession::new(&engine_state.world, character);
 
         let mut draft = Self {
@@ -123,27 +132,30 @@ impl CharacterDraft {
         self.committed_decisions
             .extend(self.session.decisions().iter().cloned());
         self.committed_levels += 1;
-        self.level_start = snapshot(&self.engine_state.world, self.character);
+        self.level_start = EntitySnapshot::take(&self.engine_state.world, self.character);
         self.prompts.clear();
         self.sync();
         true
     }
 
-    /// Everything decided so far, including the current level, as the template
-    /// the real character is built from. `None` while the level isn't complete.
-    pub fn template(&self) -> Option<CharacterTemplate> {
-        if !self.is_level_complete() {
-            return None;
-        }
+    /// Everything decided so far, including the current level. `None` while the
+    /// level isn't complete.
+    pub fn decisions(&self) -> Option<Vec<LevelUpDecision>> {
+        self.is_level_complete().then(|| {
+            [
+                self.committed_decisions.as_slice(),
+                self.session.decisions().as_slice(),
+            ]
+            .concat()
+        })
+    }
 
+    /// The `decisions` as the template a new character is built from
+    pub fn template(&self) -> Option<CharacterTemplate> {
         Some(CharacterTemplate {
             name: self.name(),
             levels: self.committed_levels + 1,
-            level_up_decisions: [
-                self.committed_decisions.clone(),
-                self.session.decisions().clone(),
-            ]
-            .concat(),
+            level_up_decisions: self.decisions()?,
         })
     }
 
@@ -156,9 +168,7 @@ impl CharacterDraft {
     /// recommended ability scores).
     fn sync(&mut self) {
         let name = self.name();
-        let world = &mut self.engine_state.world;
-        world.despawn(self.character).unwrap();
-        world.spawn_at(self.character, &self.level_start);
+        self.level_start.restore(&mut self.engine_state);
         self.set_name(name);
 
         self.session = LevelUpSession::new(&self.engine_state.world, self.character);

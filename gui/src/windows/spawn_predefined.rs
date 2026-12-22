@@ -25,7 +25,7 @@ use crate::{
         ui::{entities::CreatureRenderMode, utils::ImguiRenderableWithContext},
         world::mesh::MeshRenderMode,
     },
-    state::{gui_state::GuiState, scratch::scratch_engine_state},
+    state::gui_state::GuiState,
     windows::anchor::TOP_LEFT,
 };
 
@@ -62,9 +62,6 @@ impl Spawner {
             SpawnerKind::Character { template, .. } => template.spawn(engine_state, id).unwrap(),
             SpawnerKind::Monster { template } => template.spawn(engine_state, id).unwrap(),
         };
-
-        // Ensure all resources are fully recharged
-        systems::time::on_rest_end(engine_state, &[entity], &RestKind::Long, None);
 
         entity
     }
@@ -109,8 +106,8 @@ pub struct SpawnPredefinedWindow {
 }
 
 impl SpawnPredefinedWindow {
-    pub fn new() -> Self {
-        let mut engine_state = scratch_engine_state();
+    pub fn new(engine_state: &EngineState) -> Self {
+        let mut engine_state = engine_state.sandbox();
 
         let mut spawners = vec![
             Spawner::character(fixtures::creatures::heroes::barbarian(17), 17),

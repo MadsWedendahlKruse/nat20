@@ -269,6 +269,13 @@ impl ActionBarWindow {
                 return true;
             }
 
+            EventKind::LeveledUp {
+                entity: event_entity,
+                ..
+            } if event_entity.id() == self.actor() => {
+                return true;
+            }
+
             EventKind::TurnBoundary {
                 entity: event_entity,
                 boundary,

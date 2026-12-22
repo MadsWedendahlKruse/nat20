@@ -7,14 +7,16 @@ mod tests {
             ability::Ability,
             actions::action::{ActionContext, AttackRollProvider},
             d20::RollMode,
-            id::ItemId,
+            damage::DamageType,
+            id::{EffectId, ItemId},
             items::equipment::slots::EquipmentSlot,
             saving_throw::{SavingThrowKind, SavingThrowSet},
             skill::{Skill, SkillSet},
         },
         entities::{self, creature::Character},
+        registry::serialize::effect::{EffectModifier, EffectPhase},
         systems,
-        test_utils::fixtures,
+        test_utils::{fixtures, scenario::Scenario},
     };
 
     #[test]
@@ -95,6 +97,31 @@ mod tests {
             entity,
         );
         assert_eq!(check.total_modifier(), 0);
+    }
+
+    /// No content changes the Constitution yet, so the modifier is evaluated directly
+    #[test]
+    fn constitution_effect_changes_hit_points() {
+        let mut scenario = Scenario::new();
+        scenario.spawn_hero("hero", "hero.fighter").level(3).spawn();
+        scenario.probe("hero").damage(5, DamageType::default());
+        let hero = scenario.entity("hero");
+        let max = scenario.probe("hero").max_hp();
+        let modifier: EffectModifier =
+            serde_json::from_str(r#"{"ability": "constitution+4"}"#).unwrap();
+
+        // +2 to the modifier for each of the 3 levels
+        for (phase, expected_max) in [(EffectPhase::Apply, max + 6), (EffectPhase::Unapply, max)] {
+            modifier.evaluate(
+                &mut scenario.engine_state,
+                hero,
+                &EffectId::new("nat20_core", "effect.test"),
+                phase,
+                None,
+            );
+            let hero = scenario.probe("hero");
+            assert_eq!((hero.hp(), hero.max_hp()), (expected_max - 5, expected_max));
+        }
     }
 
     #[test]

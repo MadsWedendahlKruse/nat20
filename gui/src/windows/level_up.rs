@@ -1,3 +1,7 @@
+use std::mem;
+
+use hecs::Entity;
+use imgui::TabItemFlags;
 use nat20_core::{
     components::{
         ability::Ability,
@@ -6,7 +10,10 @@ use nat20_core::{
         level_up::{ChoiceSpec, LevelUpPrompt},
         skill::Skill,
     },
-    engine::command::{CharacterCommand, Command},
+    engine::{
+        command::{CharacterCommand, Command},
+        engine_state::EngineState,
+    },
     systems::{
         self,
         level_up::{
@@ -28,22 +35,50 @@ use crate::{
             render_window_at_cursor,
         },
     },
-    state::scratch::scratch_engine_state,
     table_with_columns,
 };
 
-/// Renders a `CharacterDraft` and sends it as a `CharacterCommand::Create` once
-/// character creation is finished
+/// Renders a `CharacterDraft` and sends it as a `CharacterCommand::Create` or
+/// `CharacterCommand::LevelUp` once it's finished
 pub struct LevelUpWindow {
+    mode: LevelUpMode,
     draft: CharacterDraft,
     level_up_complete: bool,
+    /// imgui remembers the last selected tab, also across levels and windows, since
+    /// their tabs have the same labels. Set at the start of a level to begin with the
+    /// first one instead.
+    select_first_tab: bool,
+}
+
+enum LevelUpMode {
+    New,
+    Existing,
 }
 
 impl LevelUpWindow {
-    pub fn new() -> Self {
+    pub fn new(engine_state: &EngineState) -> Self {
         Self {
-            draft: CharacterDraft::new_character(scratch_engine_state(), Name::new("Johnny Hero")),
+            mode: LevelUpMode::New,
+            draft: CharacterDraft::new_character(engine_state.sandbox(), Name::new("Johnny Hero")),
             level_up_complete: false,
+            select_first_tab: true,
+        }
+    }
+
+    pub fn from_character(engine_state: &EngineState, character: Entity) -> Self {
+        Self {
+            mode: LevelUpMode::Existing,
+            draft: CharacterDraft::from_character(engine_state, character),
+            level_up_complete: false,
+            select_first_tab: true,
+        }
+    }
+
+    /// The character being leveled up, `None` if it's a new one
+    pub fn existing_character(&self) -> Option<Entity> {
+        match self.mode {
+            LevelUpMode::New => None,
+            LevelUpMode::Existing => Some(self.draft.character()),
         }
     }
 
@@ -52,92 +87,147 @@ impl LevelUpWindow {
     }
 }
 
-impl ImguiRenderableMutWithContext<&mut Vec<Command>> for LevelUpWindow {
-    fn render_mut_with_context(&mut self, ui: &imgui::Ui, commands: &mut Vec<Command>) {
+impl ImguiRenderableMutWithContext<(&EngineState, &mut Vec<Command>)> for LevelUpWindow {
+    fn render_mut_with_context(
+        &mut self,
+        ui: &imgui::Ui,
+        (engine_state, commands): (&EngineState, &mut Vec<Command>),
+    ) {
         // TODO: Kind of hacky
         if self.level_up_complete {
             return;
         }
 
-        render_window_at_cursor(ui, "Level Up", true, || {
-            let mut name = self.draft.name();
-            ui.text("Name:");
-            if ui
-                .input_text("##", name.to_string_mut())
-                .enter_returns_true(true)
-                .build()
-            {
-                self.draft.set_name(name);
-            }
+        let mut name = self.draft.name();
 
-            let world = &self.draft.engine_state().world;
-            let character = self.draft.character();
-            render_species_if_present(ui, world, character);
-
-            systems::helpers::get_component::<CharacterLevels>(world, character).render(ui);
-            // TODO: Include species and subspecies gains
-            if let Some(gains) = self.draft.gains() {
-                gains.render(ui);
-            }
-            ui.separator();
-
-            let mut edit = None;
-            for (i, prompt) in self.draft.prompts().iter().enumerate() {
-                if let Some(tab_bar) = ui.tab_bar("CharacterTabs") {
-                    let _style_tokens = prompt.decision().is_some().then(|| {
-                        [
-                            (imgui::StyleColor::Tab, [0.0, 0.6, 0.0, 1.0]),
-                            (imgui::StyleColor::TabHovered, [0.0, 0.75, 0.0, 1.0]),
-                            (imgui::StyleColor::TabSelected, [0.0, 0.75, 0.0, 1.0]),
-                        ]
-                        .iter()
-                        .map(|(style, color)| ui.push_style_color(*style, *color))
-                        .collect::<Vec<_>>()
-                    });
-
-                    if let Some(tab) = ui.tab_item(format!("{}", prompt.prompt())) {
-                        if let Some(prompt_edit) = render_prompt(ui, prompt) {
-                            edit = Some((i, prompt_edit));
+        render_window_at_cursor(
+            ui,
+            &format!("Level Up - {}###LevelUp", name.to_string()),
+            true,
+            || {
+                match self.mode {
+                    LevelUpMode::New => {
+                        ui.text("Name:");
+                        if ui
+                            .input_text("##", name.to_string_mut())
+                            .enter_returns_true(true)
+                            .build()
+                        {
+                            self.draft.set_name(name);
                         }
-                        tab.end();
                     }
 
+                    LevelUpMode::Existing => {
+                        ui.text("Name:");
+                        ui.text(name.to_string());
+                    }
+                }
+
+                let world = &self.draft.engine_state().world;
+                let character = self.draft.character();
+                // render_species_if_present(ui, world, character);
+
+                systems::helpers::get_component::<CharacterLevels>(world, character).render(ui);
+                // TODO: Include species and subspecies gains
+                if let Some(gains) = self.draft.gains() {
+                    gains.render(ui);
+                }
+                ui.separator();
+
+                let mut edit = None;
+                if let Some(tab_bar) = ui.tab_bar("CharacterTabs") {
+                    let select_first_tab = mem::take(&mut self.select_first_tab);
+                    for (i, prompt) in self.draft.prompts().iter().enumerate() {
+                        let _style_tokens = prompt.decision().is_some().then(|| {
+                            [
+                                (imgui::StyleColor::Tab, [0.0, 0.6, 0.0, 1.0]),
+                                (imgui::StyleColor::TabHovered, [0.0, 0.75, 0.0, 1.0]),
+                                (imgui::StyleColor::TabSelected, [0.0, 0.75, 0.0, 1.0]),
+                            ]
+                            .iter()
+                            .map(|(style, color)| ui.push_style_color(*style, *color))
+                            .collect::<Vec<_>>()
+                        });
+
+                        let mut flags = TabItemFlags::empty();
+                        flags.set(TabItemFlags::SET_SELECTED, select_first_tab && i == 0);
+
+                        if let Some(tab) =
+                            ui.tab_item_with_flags(prompt.prompt().to_string(), None, flags)
+                        {
+                            if let Some(prompt_edit) = render_prompt(ui, prompt) {
+                                edit = Some((i, prompt_edit));
+                            }
+                            tab.end();
+                        }
+                    }
                     tab_bar.end();
                 }
-            }
 
-            if let Some((index, edit)) = edit {
-                self.draft.edit(index, edit);
-            }
+                if let Some((index, edit)) = edit {
+                    self.draft.edit(index, edit);
+                }
 
-            let buttons_disabled = !self.draft.is_level_complete();
-            let tooltip = "Please complete all required choices before proceeding.";
+                let draft_complete = !self.draft.is_level_complete();
+                let tooltip = "Please complete all required choices before proceeding.";
 
-            ui.separator();
-            if render_button_disabled_conditionally(
-                ui,
-                "Level Up",
-                [200.0, 30.0],
-                buttons_disabled,
-                tooltip,
-            ) {
-                self.draft.commit_level();
-            }
+                ui.separator();
 
-            ui.separator();
-            if render_button_disabled_conditionally(
-                ui,
-                "Finish Character Creation",
-                [200.0, 30.0],
-                buttons_disabled,
-                tooltip,
-            ) && let Some(template) = self.draft.template()
-            {
-                commands.push(Command::Character(CharacterCommand::Create { template }));
-                // TODO: Close the window?
-                self.level_up_complete = true;
-            }
-        });
+                match self.mode {
+                    LevelUpMode::New => {
+                        if render_button_disabled_conditionally(
+                            ui,
+                            "Level Up",
+                            [200.0, 30.0],
+                            draft_complete,
+                            tooltip,
+                        ) {
+                            self.select_first_tab = self.draft.commit_level();
+                        }
+
+                        ui.separator();
+                        if render_button_disabled_conditionally(
+                            ui,
+                            "Finish Character Creation",
+                            [200.0, 30.0],
+                            draft_complete,
+                            tooltip,
+                        ) && let Some(template) = self.draft.template()
+                        {
+                            commands
+                                .push(Command::Character(CharacterCommand::Create { template }));
+                            // TODO: Close the window?
+                            self.level_up_complete = true;
+                        }
+                    }
+
+                    LevelUpMode::Existing => {
+                        // A fight can break out while the window is open
+                        let in_combat =
+                            systems::combat::is_in_combat(engine_state, self.draft.character());
+                        if render_button_disabled_conditionally(
+                            ui,
+                            "Finish Level",
+                            [200.0, 30.0],
+                            draft_complete || in_combat,
+                            if in_combat {
+                                "You can't level up in combat. Your choices are kept until it's over."
+                            } else {
+                                tooltip
+                            },
+                        ) && let Some(decisions) = self.draft.decisions()
+                        {
+                            commands.push(Command::Character(CharacterCommand::LevelUp {
+                                entity: self.draft.character(),
+                                decisions,
+                            }));
+                            // TODO: Close the window?
+                            self.level_up_complete = true;
+                        }
+                    }
+                }
+            },
+        );
     }
 }
 
@@ -177,6 +267,18 @@ fn render_prompt(ui: &imgui::Ui, prompt: &PromptProgress) -> Option<DecisionEdit
 
     match (prompt.prompt(), prompt.progress()) {
         (LevelUpPrompt::Choice(spec), DecisionProgress::Choice(selected)) => {
+            if spec.picks == 1 {
+                ui.text("Select 1 item");
+            } else {
+                ui.text(format!(
+                    "Select {} items ({}/{} selected)",
+                    spec.picks,
+                    selected.len(),
+                    spec.picks
+                ));
+            }
+            ui.separator();
+
             let (mut button_size, columns) = spec_style(spec);
             // TODO: If button size is [0.0, 0.0], calculate uniform size
             if (button_size, columns) == ([0.0, 0.0], 0) {

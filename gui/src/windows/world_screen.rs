@@ -37,7 +37,7 @@ use crate::{
         },
         ui::{
             engine::LogLevel,
-            entities::render_if_present,
+            entities::{CreatureAction, render_creature_sheet, render_if_present},
             text::item_rarity_color,
             utils::{
                 ImguiRenderable, ImguiRenderableMutWithContext, ImguiRenderableWithContext,
@@ -168,6 +168,8 @@ impl WorldScreen {
             gui_state.smooth_poses.clear();
             self.log_source = 0;
             self.encounter = None;
+            self.level_up
+                .take_if(|window| window.existing_character().is_some());
             self.creature_debug = None;
             self.creature_right_click = None;
             self.world_item_right_click = None;
@@ -234,6 +236,11 @@ impl WorldScreen {
             .filter(|entity| systems::control::controller(engine_state, *entity) == Some(player));
         creature_debug.take_if(|window| is_gone(window.creature));
         creature_right_click.take_if(|window| is_gone(window.entity));
+        level_up.take_if(|window| {
+            window.existing_character().is_some_and(|character| {
+                systems::control::controller(engine_state, character) != Some(player)
+            })
+        });
 
         Self::handle_new_turns(gui_state, engine_state, player, seen_turns);
         if let Some(entity) = gui_state.camera.following() {
@@ -289,6 +296,7 @@ impl WorldScreen {
                     log_source,
                     &mut commands,
                     client.players(),
+                    player,
                 );
             });
 
@@ -475,6 +483,7 @@ impl WorldScreen {
         log_source: &mut usize,
         commands: &mut Vec<Command>,
         players: &BTreeMap<PlayerId, String>,
+        player: PlayerId,
     ) {
         ui.child_window("Creatures")
             .child_flags(
@@ -499,7 +508,19 @@ impl WorldScreen {
                         format!("{}##{:?}", name.as_str(), entity),
                         imgui::TreeNodeFlags::FRAMED,
                     ) {
-                        entity.render_with_context(ui, (engine_state, &mut *commands));
+                        match render_creature_sheet(ui, engine_state, *entity, player, commands) {
+                            Some(CreatureAction::LevelUp) => {
+                                // Don't throw away a draft that's already open
+                                let already_open = level_up_window
+                                    .as_ref()
+                                    .is_some_and(|w| w.existing_character() == Some(*entity));
+                                if !already_open {
+                                    *level_up_window =
+                                        Some(LevelUpWindow::from_character(engine_state, *entity));
+                                }
+                            }
+                            None => {}
+                        }
                         ui.separator();
 
                         if ui.button(format!("Debug##{:?}", entity)) {
@@ -570,9 +591,9 @@ impl WorldScreen {
                 [20.0, 5.0],
             ) {
                 match index {
-                    0 => *level_up_window = Some(LevelUpWindow::new()),
+                    0 => *level_up_window = Some(LevelUpWindow::new(engine_state)),
                     // TODO: Don't create the window from scratch every time
-                    1 => *spawn_predefined_window = Some(SpawnPredefinedWindow::new()),
+                    1 => *spawn_predefined_window = Some(SpawnPredefinedWindow::new(engine_state)),
                     _ => unreachable!(),
                 }
                 ui.close_current_popup();
@@ -580,7 +601,7 @@ impl WorldScreen {
         });
 
         if let Some(level_up) = level_up_window {
-            level_up.render_mut_with_context(ui, &mut *commands);
+            level_up.render_mut_with_context(ui, (engine_state, &mut *commands));
             if level_up.is_level_up_complete() {
                 level_up_window.take();
             }

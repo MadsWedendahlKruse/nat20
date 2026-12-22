@@ -44,9 +44,10 @@ use crate::{
         spells::spellbook::Spellbook,
         time::EntityClock,
     },
+    engine::engine_state::EngineState,
     entities::{item::WorldItem, projectile::ProjectileData},
     registry::registry_reference,
-    systems::{combat::CombatState, entities::EntityKind, geometry::Pose, time::RestKind},
+    systems::{self, combat::CombatState, entities::EntityKind, geometry::Pose, time::RestKind},
 };
 
 struct WorldSaveContext;
@@ -113,9 +114,9 @@ macro_rules! saved_components {
             }
         }
 
-        /// Clone what a save would carry for `entity`, as a bundle that can be spawned
-        /// any number of times (`&snapshot` is the `DynamicBundle`)
-        pub fn snapshot(world: &World, entity: Entity) -> BuiltEntityClone {
+        /// Clone what a save would carry for `entity`. Only `EntitySnapshot` should need
+        /// this, since spawning the bundle by itself loses the effects' listeners.
+        fn clone_components(world: &World, entity: Entity) -> BuiltEntityClone {
             let entity_ref = world
                 .entity(entity)
                 .unwrap_or_else(|_| panic!("Can't snapshot {entity:?}, it doesn't exist"));
@@ -260,6 +261,30 @@ pub fn should_save(type_id: TypeId) -> bool {
     is_saved(type_id)
         || type_id == TypeId::of::<Option<ActionExecution>>()
         || type_id == TypeId::of::<ExecutionMailbox>()
+}
+
+/// A copy of everything a save would carry for one entity. It can only be put back
+/// under the id it was taken from, since its effects can refer to that id.
+pub struct EntitySnapshot {
+    entity: Entity,
+    components: BuiltEntityClone,
+}
+
+impl EntitySnapshot {
+    pub fn take(world: &World, entity: Entity) -> Self {
+        Self {
+            entity,
+            components: clone_components(world, entity),
+        }
+    }
+
+    /// Puts the entity back as it was, replacing whatever it has become since. The
+    /// listeners of its effects are closures, so they can't be in the snapshot.
+    pub fn restore(&self, engine_state: &mut EngineState) {
+        systems::effects::unregister_all_end_conditions(engine_state, self.entity);
+        engine_state.world.spawn_at(self.entity, &self.components);
+        systems::effects::register_all_end_conditions(engine_state, self.entity);
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]

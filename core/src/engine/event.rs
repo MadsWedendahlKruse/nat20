@@ -90,6 +90,7 @@ impl Event {
                 }
             }
             EventKind::ExperienceGained { entity, .. } => Some(entity.id()),
+            EventKind::LeveledUp { entity, .. } => Some(entity.id()),
             EventKind::D20CheckPerformed { actor, .. } => Some(actor.id()),
             EventKind::D20CheckResolved { actor, .. } => Some(actor.id()),
             EventKind::DamageRollPerformed { actor, .. } => Some(actor.id()),
@@ -156,6 +157,13 @@ pub enum EventKind {
     ExperienceGained {
         entity: EntityIdentifier,
         amount: u32,
+    },
+    /// Only for characters already in the world, not for the levels a new one is
+    /// created with
+    LeveledUp {
+        entity: EntityIdentifier,
+        /// The total level reached
+        level: u8,
     },
     /// The initial D20 roll which can be reacted to, e.g. with the Lucky feat.
     D20CheckPerformed {

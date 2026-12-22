@@ -1,4 +1,4 @@
-use std::{collections::HashSet, fmt::Debug};
+use std::{collections::HashSet, fmt::Debug, sync::Arc};
 
 use crate::{
     components::{
@@ -6,13 +6,19 @@ use crate::{
         activity::{Activity, ActivityError},
         d20::D20CheckDC,
         damage::DamageRollResult,
-        id::{ItemId, Name},
+        id::{EntityIdentifier, ItemId, Name},
         items::{equipment::slots::EquipmentSlot, inventory::InventoryItemIdentifier},
         level::CharacterLevels,
+        level_up::LevelUpDecision,
         resource::RechargeRule,
         time::TimeStep,
     },
-    engine::{action_prompt::ActionData, encounter::EncounterId, engine_state::EngineState},
+    engine::{
+        action_prompt::ActionData,
+        encounter::EncounterId,
+        engine_state::EngineState,
+        event::{Event, EventKind},
+    },
     entities::{
         common::{EntityTemplate, SpawnError, SpawnTemplate},
         creature::CharacterTemplate,
@@ -284,6 +290,11 @@ pub enum InventoryCommandError {
 pub enum CharacterCommand {
     /// The decisions are drafted on the client and replayed here, level by level
     Create { template: CharacterTemplate },
+    /// Take the next level, which the character needs the experience for
+    LevelUp {
+        entity: Entity,
+        decisions: Vec<LevelUpDecision>,
+    },
     /// Give the entity to another player for good. Unlike `HostCommand::AssignOwner`
     /// this is up to whoever controls it, so they can't take it back themselves.
     TransferControl { entity: Entity, player: PlayerId },
@@ -293,6 +304,7 @@ impl CharacterCommand {
     fn permissions(&self) -> Vec<Permission> {
         match self {
             CharacterCommand::Create { .. } => vec![],
+            CharacterCommand::LevelUp { entity, .. } => vec![Permission::Control(*entity)],
             CharacterCommand::TransferControl { entity, .. } => {
                 vec![Permission::Control(*entity)]
             }
@@ -309,6 +321,42 @@ impl CharacterCommand {
                 .map(CommandOutcome::CharacterCreated)
                 .map_err(CharacterCommandError::CreateFailed),
 
+            CharacterCommand::LevelUp { entity, decisions } => {
+                let can_level_up = engine_state
+                    .world
+                    .get::<&CharacterLevels>(entity)
+                    .is_ok_and(|levels| levels.can_level_up());
+                if !can_level_up {
+                    return Err(CharacterCommandError::CannotLevelUp(entity));
+                }
+                if systems::combat::is_in_combat(engine_state, entity) {
+                    return Err(CharacterCommandError::LevelUpInCombat(entity));
+                }
+
+                // A rejected decision would leave the character with half a level, so
+                // make sure that all of them work before touching the real one
+                let mut sandbox = engine_state.sandbox_with(entity);
+                for engine_state in [&mut sandbox, engine_state] {
+                    systems::level_up::session::apply_level_up_decision(
+                        engine_state,
+                        entity,
+                        1,
+                        &decisions,
+                    )
+                    .map_err(CharacterCommandError::LevelUpFailed)?;
+                }
+
+                let level =
+                    systems::helpers::get_component::<CharacterLevels>(&engine_state.world, entity)
+                        .total_level();
+                engine_state.process_event(Event::new(EventKind::LeveledUp {
+                    entity: EntityIdentifier::from_world(&engine_state.world, entity),
+                    level,
+                }));
+
+                Ok(CommandOutcome::Applied)
+            }
+
             CharacterCommand::TransferControl { entity, player } => {
                 systems::control::set_owner(&mut engine_state.world, entity, Some(player))
                     .map(|_| CommandOutcome::Applied)
@@ -321,6 +369,10 @@ impl CharacterCommand {
 #[derive(Debug)]
 pub enum CharacterCommandError {
     CreateFailed(ApplyLevelUpError),
+    LevelUpFailed(ApplyLevelUpError),
+    /// Not enough experience, already at the max level, or not a character
+    CannotLevelUp(Entity),
+    LevelUpInCombat(Entity),
     EntityNotFound(Entity),
 }
 
@@ -552,7 +604,7 @@ impl DebugCommand {
             }
 
             DebugCommand::RebuildNavmesh { config } => {
-                engine_state.geometry.rebuild_navmesh(&config);
+                Arc::make_mut(&mut engine_state.geometry).rebuild_navmesh(&config);
                 Ok(CommandOutcome::Applied)
             }
 
@@ -560,7 +612,7 @@ impl DebugCommand {
                 search_delta,
                 search_steps,
             } => {
-                let polyanya_mesh = &mut engine_state.geometry.polyanya_mesh;
+                let polyanya_mesh = &mut Arc::make_mut(&mut engine_state.geometry).polyanya_mesh;
                 polyanya_mesh.search_delta = search_delta;
                 polyanya_mesh.search_steps = search_steps;
                 Ok(CommandOutcome::Applied)

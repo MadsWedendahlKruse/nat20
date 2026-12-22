@@ -125,6 +125,9 @@ impl LevelUpSession {
             decision.clone(),
         )?;
 
+        // Not just for the class, since later decisions can change the Constitution
+        systems::health::update_hit_points(&mut engine_state.world, self.character);
+
         self.pending_prompts.retain(|pending| pending != prompt);
         self.decisions.push(decision.clone());
         self.pending_prompts.extend(new_prompts);
@@ -612,7 +615,8 @@ pub enum ApplyLevelUpError {
 }
 
 /// Replays `decisions` level by level. On an error the character is left with
-/// whatever levels were applied before it.
+/// whatever levels were applied before it, so try decisions that can't be trusted on
+/// an `EngineState::sandbox_with` first.
 pub fn apply_level_up_decision(
     engine_state: &mut EngineState,
     entity: Entity,

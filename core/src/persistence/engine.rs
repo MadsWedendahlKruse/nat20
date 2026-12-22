@@ -3,6 +3,7 @@ use std::{
     fs::File,
     mem,
     path::{Path, PathBuf},
+    sync::Arc,
 };
 
 use hecs::World;
@@ -109,9 +110,9 @@ pub(crate) fn load_unchecked(json: &str) -> Result<EngineState, EngineLoadBlocke
 fn build_engine_state(save_file: SaveFile) -> Result<EngineState, EngineLoadBlocker> {
     Ok(EngineState {
         world: save_file.world,
-        geometry: WorldGeometry::try_from(WorldGeometrySource::Cached {
+        geometry: Arc::new(WorldGeometry::try_from(WorldGeometrySource::Cached {
             identifier: save_file.geometry.clone(),
-        })?,
+        })?),
         encounters: save_file.encounters,
         prompts: save_file.prompts,
         event_log: save_file.event_log,

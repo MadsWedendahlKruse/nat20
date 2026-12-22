@@ -152,6 +152,16 @@ pub(crate) fn drop_missing_references(engine_state: &mut EngineState, references
             remove_modifier(&mut engine_state.world, &modifier);
         }
     }
+
+    // Any of the modifiers could have been for Constitution
+    let entities: Vec<_> = engine_state
+        .world
+        .iter()
+        .map(|entity| entity.entity())
+        .collect();
+    for entity in entities {
+        systems::health::update_hit_points(&mut engine_state.world, entity);
+    }
 }
 
 fn registry_errors(references: &ReferenceMap) -> Vec<RegistryError> {

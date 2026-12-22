@@ -81,11 +81,6 @@ pub fn increment_class_level(
             );
     }
 
-    // TODO: If it's a level that triggers a feat prompt, and ability score improvement
-    // is selected, then the Constitution modifier might increase, in which case we need to
-    // recalculate hit points.
-    systems::health::update_hit_points(&mut engine_state.world, entity);
-
     let mut prompts = apply_class_base(
         engine_state,
         entity,

@@ -862,6 +862,11 @@
                     "const": "experience_gained"
                 },
                 {
+                    "description": "Only for characters already in the world, not for the levels a new one is\ncreated with",
+                    "type": "string",
+                    "const": "leveled_up"
+                },
+                {
                     "description": "The initial D20 roll which can be reacted to, e.g. with the Lucky feat.",
                     "type": "string",
                     "const": "d20_check_performed"

@@ -1,4 +1,7 @@
-use std::collections::{HashMap, HashSet};
+use std::{
+    collections::{HashMap, HashSet},
+    sync::Arc,
+};
 
 use hecs::{Entity, NoSuchEntity, World};
 use parry3d::{na::Point3, shape::Ball};
@@ -30,13 +33,15 @@ use crate::{
         prompt::{PendingEvent, PromptManager, PromptScope},
         session::Session,
     },
+    persistence::world::EntitySnapshot,
     systems::{self, actions::ActionUsabilityError, combat::CombatState, movement::MovementError},
 };
 
 // TODO: WorldState instead?
 pub struct EngineState {
     pub world: World,
-    pub geometry: WorldGeometry,
+    /// Shared with the sandboxes made from this
+    pub geometry: Arc<WorldGeometry>,
 
     pub encounters: HashMap<EncounterId, Encounter>,
     pub prompts: PromptManager,
@@ -48,10 +53,10 @@ pub struct EngineState {
 }
 
 impl EngineState {
-    pub fn new(geometry: WorldGeometry) -> Self {
+    pub fn new(geometry: impl Into<Arc<WorldGeometry>>) -> Self {
         Self {
             world: World::new(),
-            geometry,
+            geometry: geometry.into(),
             encounters: HashMap::new(),
             prompts: PromptManager::default(),
             event_log: EventLog::new(),
@@ -59,6 +64,23 @@ impl EngineState {
             entity_census: EntityCensus::default(),
             session: Session::default(),
         }
+    }
+
+    /// An empty state in the same place, for drafting, previewing or trying things out
+    /// without touching this one
+    pub fn sandbox(&self) -> Self {
+        Self::new(Arc::clone(&self.geometry))
+    }
+
+    /// A sandbox with a copy of `entity`, under the same id. Nobody else comes along,
+    /// so the copy isn't in an encounter.
+    pub fn sandbox_with(&self, entity: Entity) -> Self {
+        let mut sandbox = self.sandbox();
+        EntitySnapshot::take(&self.world, entity).restore(&mut sandbox);
+        if let Ok(mut combat_state) = sandbox.world.get::<&mut CombatState>(entity) {
+            combat_state.leave_combat();
+        }
+        sandbox
     }
 
     pub fn entity_name(&self, identifier: &EntityIdentifier) -> Name {
