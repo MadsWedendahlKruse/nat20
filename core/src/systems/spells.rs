@@ -232,7 +232,7 @@ pub fn update_spellbook(
         };
 
         if new_cantrips > 0 {
-            prompts.push(LevelUpPrompt::spells(
+            prompts.extend(LevelUpPrompt::spells(
                 world,
                 entity,
                 &class_and_subclass,
@@ -242,7 +242,7 @@ pub fn update_spellbook(
             ));
         }
         if new_spells > 0 {
-            prompts.push(LevelUpPrompt::spells(
+            prompts.extend(LevelUpPrompt::spells(
                 world,
                 entity,
                 &class_and_subclass,

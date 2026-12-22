@@ -1,4 +1,6 @@
 pub mod action;
+pub mod choice;
+pub mod gains;
 pub mod components;
 pub mod engine;
 pub mod entities;

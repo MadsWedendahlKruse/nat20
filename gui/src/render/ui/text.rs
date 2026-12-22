@@ -143,3 +143,27 @@ impl ImguiRenderable for TextSegments<'_> {
         });
     }
 }
+
+/// Text with a tooltip. Underlined, since it otherwise looks like any other text.
+pub fn render_text_with_tooltip(
+    ui: &imgui::Ui,
+    text: impl Display,
+    kind: TextKind,
+    tooltip: impl FnOnce(),
+) {
+    let color = kind.color();
+    ui.text_colored(color, text.to_string());
+
+    let hovered = ui.is_item_hovered();
+    let [left, _] = ui.item_rect_min();
+    let [right, bottom] = ui.item_rect_max();
+    let [red, green, blue, alpha] = color;
+    let underline = [red, green, blue, if hovered { alpha } else { alpha * 0.4 }];
+    ui.get_window_draw_list()
+        .add_line([left, bottom], [right, bottom], underline)
+        .build();
+
+    if hovered {
+        ui.tooltip(tooltip);
+    }
+}

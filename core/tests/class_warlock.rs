@@ -15,7 +15,7 @@ use rstest::rstest;
 #[rstest]
 #[case(1, 1)]
 #[case(5, 2)]
-// #[case(11, 3)] TODO: Warlock can't get to level 11 yet :^)
+#[case(11, 3)]
 fn warlock_eldritch_blast(#[case] warlock_level: u8, #[case] expected_beams: u8) {
     let mut scenario = Scenario::new();
     scenario

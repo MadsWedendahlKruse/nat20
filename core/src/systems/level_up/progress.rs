@@ -130,7 +130,8 @@ impl PromptProgress {
                 DecisionProgress::ReplaceSpells {
                     replacements: chosen,
                 },
-            ) => (chosen.len() == *replacements as usize).then(|| LevelUpDecision::ReplaceSpells {
+                // Replacing spells is optional
+            ) => (chosen.len() <= *replacements as usize).then(|| LevelUpDecision::ReplaceSpells {
                 spells: chosen.clone(),
             }),
 

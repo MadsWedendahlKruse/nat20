@@ -311,3 +311,26 @@ pub fn sign(value: &i32) -> &'static str {
 pub fn signed_value(value: &i32) -> String {
     format!("{}{}", sign(value), value.abs())
 }
+
+#[cfg(test)]
+pub mod test_utils {
+    use std::sync::{Mutex, MutexGuard, PoisonError};
+
+    use imgui::Context;
+
+    static IMGUI: Mutex<()> = Mutex::new(());
+
+    /// Only one imgui context can exist at a time, and tests run in parallel. Has to
+    /// be held for as long as the context lives.
+    pub fn lock_imgui() -> MutexGuard<'static, ()> {
+        IMGUI.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    pub fn windowless_imgui() -> Context {
+        let mut imgui = Context::create();
+        imgui.set_ini_filename(None);
+        imgui.io_mut().display_size = [1920.0, 1080.0];
+        imgui.fonts().build_rgba32_texture();
+        imgui
+    }
+}

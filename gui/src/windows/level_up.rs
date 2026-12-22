@@ -1,24 +1,24 @@
 use std::mem;
 
-use hecs::Entity;
+use hecs::{Entity, World};
 use imgui::TabItemFlags;
 use nat20_core::{
     components::{
         ability::Ability,
         id::Name,
         level::CharacterLevels,
-        level_up::{ChoiceSpec, LevelUpPrompt},
+        level_up::{ChoiceItem, ChoiceSpec, LevelUpPrompt},
         skill::Skill,
     },
     engine::{
         command::{CharacterCommand, Command},
         engine_state::EngineState,
     },
+    registry::registry::SpellsRegistry,
     systems::{
         self,
         level_up::{
             draft::CharacterDraft,
-            gains::{Change, GainedEffect, LevelUpGains, ResourceChange},
             progress::{DecisionEdit, DecisionProgress, PromptProgress},
         },
     },
@@ -27,12 +27,11 @@ use strum::IntoEnumIterator;
 
 use crate::{
     render::ui::{
-        entities::render_species_if_present,
         text::{TextKind, TextSegments},
         utils::{
-            ImguiRenderable, ImguiRenderableMutWithContext, labels_max_width,
-            render_button_disabled_conditionally, render_button_selectable,
-            render_window_at_cursor, roman_numeral,
+            ImguiRenderable, ImguiRenderableMutWithContext, ImguiRenderableWithContext,
+            labels_max_width, render_button_disabled_conditionally, render_button_selectable,
+            render_window_at_cursor,
         },
     },
     table_with_columns,
@@ -130,7 +129,7 @@ impl ImguiRenderableMutWithContext<(&EngineState, &mut Vec<Command>)> for LevelU
                 systems::helpers::get_component::<CharacterLevels>(world, character).render(ui);
                 let gains = self.draft.gains();
                 if !gains.is_empty() {
-                    gains.render(ui);
+                    gains.render_with_context(ui, (world, character));
                 }
                 ui.separator();
 
@@ -155,7 +154,8 @@ impl ImguiRenderableMutWithContext<(&EngineState, &mut Vec<Command>)> for LevelU
                         if let Some(tab) =
                             ui.tab_item_with_flags(prompt.prompt().to_string(), None, flags)
                         {
-                            if let Some(prompt_edit) = render_prompt(ui, prompt) {
+                            if let Some(prompt_edit) = render_prompt(ui, prompt, (world, character))
+                            {
                                 edit = Some((i, prompt_edit));
                             }
                             tab.end();
@@ -262,7 +262,21 @@ fn edit_checkbox(
     ui.checkbox(label, &mut checked).then_some(edit)
 }
 
-fn render_prompt(ui: &imgui::Ui, prompt: &PromptProgress) -> Option<DecisionEdit> {
+/// The level of a spell, unless it's a cantrip
+fn leveled_spell(option: &ChoiceItem) -> Option<u8> {
+    let ChoiceItem::Spell(id, _) = option else {
+        return None;
+    };
+    SpellsRegistry::get(id)
+        .map(|spell| spell.base_level())
+        .filter(|level| *level > 0)
+}
+
+fn render_prompt(
+    ui: &imgui::Ui,
+    prompt: &PromptProgress,
+    character: (&World, Entity),
+) -> Option<DecisionEdit> {
     let mut edit = None;
 
     match (prompt.prompt(), prompt.progress()) {
@@ -287,7 +301,23 @@ fn render_prompt(ui: &imgui::Ui, prompt: &PromptProgress) -> Option<DecisionEdit
                         + 20.0;
             }
 
-            for (i, option) in spec.options.iter().enumerate() {
+            let mut options: Vec<&ChoiceItem> = spec.options.iter().collect();
+            // Spells come in no particular order. Everything else stays as it is.
+            options.sort_by_cached_key(|option| match option {
+                ChoiceItem::Spell(id, _) => Some((leveled_spell(option), id.to_string())),
+                _ => None,
+            });
+
+            let mut previous_level = None;
+            for (i, option) in options.into_iter().enumerate() {
+                let level = leveled_spell(option);
+                if level != previous_level
+                    && let Some(level) = level
+                {
+                    ui.separator_with_text(format!("Level {level}"));
+                }
+                previous_level = level;
+
                 if render_button_selectable(
                     ui,
                     option.to_string(),
@@ -295,6 +325,12 @@ fn render_prompt(ui: &imgui::Ui, prompt: &PromptProgress) -> Option<DecisionEdit
                     selected.contains(option),
                 ) {
                     edit = Some(DecisionEdit::ToggleChoice(option.clone()));
+                }
+                // Money speaks for itself
+                let has_tooltip =
+                    !matches!(option, ChoiceItem::Equipment { items, .. } if items.is_empty());
+                if has_tooltip && ui.is_item_hovered() {
+                    ui.tooltip(|| option.render_with_context(ui, character));
                 }
 
                 if columns > 0 && (i + 1) % columns != 0 && i != spec.options.len() - 1 {
@@ -512,48 +548,4 @@ fn render_score_stepper(
     ));
 
     edit
-}
-
-impl ImguiRenderable for LevelUpGains {
-    fn render(&self, ui: &imgui::Ui) {
-        ui.separator_with_text("Gained this level");
-
-        if let Some(Change { before, after }) = self.max_hit_points {
-            ui.bullet_text(format!("Hit Points: {before} -> {after}"));
-        }
-
-        if !self.actions.is_empty() {
-            ui.separator();
-            for action in &self.actions {
-                ui.bullet_text(format!("Action: {action}"));
-            }
-        }
-
-        if !self.effects.is_empty() {
-            ui.separator();
-            for GainedEffect { effect, replaces } in &self.effects {
-                match replaces {
-                    Some(replaced) => {
-                        ui.bullet_text(format!("Effect: {effect} (replaces {replaced})"))
-                    }
-                    None => ui.bullet_text(format!("Effect: {effect}")),
-                }
-            }
-        }
-
-        if !self.resources.is_empty() {
-            ui.separator();
-            for ResourceChange {
-                resource,
-                tier,
-                max_uses: Change { before, after },
-            } in &self.resources
-            {
-                let tier = tier
-                    .map(|tier| format!(" {}", roman_numeral(tier)))
-                    .unwrap_or_default();
-                ui.bullet_text(format!("Resource: {resource}{tier}: {before} -> {after}"));
-            }
-        }
-    }
 }

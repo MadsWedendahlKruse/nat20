@@ -485,6 +485,17 @@ impl RegistrySet {
                 &set.action_variants,
             );
         }
+        let max_level = set.rules.max_level();
+        for entry in set.classes.entries.values() {
+            if let Some(spellcasting) = &entry.value.base.spellcasting {
+                spellcasting.validate(&entry.value.id, max_level);
+            }
+        }
+        for entry in set.subclasses.entries.values() {
+            if let Some(spellcasting) = &entry.value.base.spellcasting {
+                spellcasting.validate(&entry.value.id, max_level);
+            }
+        }
         for entry in set.monsters.entries.values() {
             let definition = &entry.definition;
             if !set

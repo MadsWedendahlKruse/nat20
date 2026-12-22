@@ -1,5 +1,6 @@
 use std::{
     collections::{HashMap, HashSet},
+    fmt::Display,
     hash::Hash,
 };
 
@@ -110,6 +111,28 @@ pub struct SpellcastingRules {
     pub spell_replacement_model: SpellReplacementModel,
     /// The universe of spells this class can ever touch.
     pub spell_list: HashSet<SpellId>,
+}
+
+impl SpellcastingRules {
+    /// Every level needs a number of cantrips and spells, and it can't be lower than
+    /// the level before, since leveling up never takes a spell away
+    pub fn validate(&self, id: &dyn Display, max_level: u8) {
+        for (table, spells_per_level) in [
+            ("cantrips_per_level", &self.cantrips_per_level),
+            ("prepared_spells_per_level", &self.prepared_spells_per_level),
+        ] {
+            let mut previous = 0;
+            for level in 1..=max_level {
+                let Some(&spells) = spells_per_level.get(&level) else {
+                    panic!("{id} has no entry for level {level} in {table}");
+                };
+                if spells < previous {
+                    panic!("{id} goes from {previous} to {spells} at level {level} in {table}");
+                }
+                previous = spells;
+            }
+        }
+    }
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -317,5 +340,33 @@ impl<'de> Deserialize<'de> for ClassAndSubclass {
             None => None,
         };
         Ok(ClassAndSubclass { class, subclass })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::registry::registry::ClassesRegistry;
+
+    fn warlock_spellcasting() -> SpellcastingRules {
+        ClassesRegistry::get(&ClassId::new("nat20_core", "class.warlock"))
+            .and_then(|class| class.base.spellcasting.clone())
+            .unwrap()
+    }
+
+    #[test]
+    #[should_panic(expected = "goes from 6 to 2 at level 6 in prepared_spells_per_level")]
+    fn number_of_spells_cannot_go_down() {
+        let mut spellcasting = warlock_spellcasting();
+        spellcasting.prepared_spells_per_level.insert(6, 2);
+        spellcasting.validate(&"class.warlock", 20);
+    }
+
+    #[test]
+    #[should_panic(expected = "has no entry for level 7 in cantrips_per_level")]
+    fn every_level_needs_a_number_of_spells() {
+        let mut spellcasting = warlock_spellcasting();
+        spellcasting.cantrips_per_level.remove(&7);
+        spellcasting.validate(&"class.warlock", 20);
     }
 }

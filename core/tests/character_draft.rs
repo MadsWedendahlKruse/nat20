@@ -23,7 +23,7 @@ mod tests {
         },
         entities::common::EntityTemplate,
         persistence::world::SavedComponentKey,
-        registry::registry::ClassesRegistry,
+        registry::registry::{self, ClassesRegistry},
         systems::{
             self,
             level_up::{
@@ -35,6 +35,7 @@ mod tests {
         },
         test_utils::{fixtures, scenario::Scenario},
     };
+    use rstest::rstest;
     use strum::IntoEnumIterator;
 
     fn fighter() -> ClassId {
@@ -779,5 +780,21 @@ mod tests {
                 CharacterCommandError::CannotLevelUp(_)
             ))
         ));
+    }
+
+    /// There are fewer spells than a level 20 character should know. Warlocks can also
+    /// replace a spell every level, but don't have to.
+    #[rstest]
+    #[case("class.warlock")]
+    #[case("class.wizard")]
+    fn spellcasters_can_reach_max_level(#[case] class: &str) {
+        let mut draft = draft();
+        choose_class(&mut draft, ClassId::new("nat20_core", class));
+        for _ in 1..registry::rules().max_level() {
+            complete_level(&mut draft);
+            assert!(draft.commit_level());
+        }
+        complete_level(&mut draft);
+        assert!(draft.template().is_some());
     }
 }

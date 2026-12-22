@@ -683,6 +683,51 @@ pub mod creatures {
                         "class.warlock",
                     ))),
                     LevelUpDecision::ReplaceSpells { spells: Vec::new() },
+                    // There are no new spells to learn from here on
+                    // Level 6
+                    LevelUpDecision::single_choice(ChoiceItem::Class(ClassId::new(
+                        "nat20_core",
+                        "class.warlock",
+                    ))),
+                    LevelUpDecision::ReplaceSpells { spells: Vec::new() },
+                    // Level 7
+                    LevelUpDecision::single_choice(ChoiceItem::Class(ClassId::new(
+                        "nat20_core",
+                        "class.warlock",
+                    ))),
+                    LevelUpDecision::ReplaceSpells { spells: Vec::new() },
+                    // Level 8
+                    LevelUpDecision::single_choice(ChoiceItem::Class(ClassId::new(
+                        "nat20_core",
+                        "class.warlock",
+                    ))),
+                    LevelUpDecision::single_choice(ChoiceItem::Feat(FeatId::new(
+                        "nat20_core",
+                        "feat.ability_score_improvement",
+                    ))),
+                    LevelUpDecision::AbilityScoreImprovement(HashMap::from([
+                        (Ability::Charisma, 1),
+                        (Ability::Constitution, 1),
+                    ])),
+                    LevelUpDecision::ReplaceSpells { spells: Vec::new() },
+                    // Level 9
+                    LevelUpDecision::single_choice(ChoiceItem::Class(ClassId::new(
+                        "nat20_core",
+                        "class.warlock",
+                    ))),
+                    LevelUpDecision::ReplaceSpells { spells: Vec::new() },
+                    // Level 10
+                    LevelUpDecision::single_choice(ChoiceItem::Class(ClassId::new(
+                        "nat20_core",
+                        "class.warlock",
+                    ))),
+                    LevelUpDecision::ReplaceSpells { spells: Vec::new() },
+                    // Level 11
+                    LevelUpDecision::single_choice(ChoiceItem::Class(ClassId::new(
+                        "nat20_core",
+                        "class.warlock",
+                    ))),
+                    LevelUpDecision::ReplaceSpells { spells: Vec::new() },
                 ],
             }
         }

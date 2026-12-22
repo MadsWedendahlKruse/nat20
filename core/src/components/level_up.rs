@@ -260,6 +260,8 @@ impl LevelUpPrompt {
         ))
     }
 
+    /// Asks for fewer spells if there aren't enough left to choose from, and `None` if
+    /// there aren't any
     pub fn spells(
         world: &World,
         entity: Entity,
@@ -267,7 +269,7 @@ impl LevelUpPrompt {
         cantrips: bool,
         number_of_spells: u8,
         max_spell_level: u8,
-    ) -> Self {
+    ) -> Option<Self> {
         let source = SpellSource::Class(class_and_subclass.clone());
         if let Some(class) = ClassesRegistry::get(&class_and_subclass.class)
             && let Some(spellcasting_rules) = class.spellcasting_rules(&class_and_subclass.subclass)
@@ -278,7 +280,7 @@ impl LevelUpPrompt {
                 .known_spells_for_class(class_and_subclass, &resources)
                 .unwrap();
 
-            let options = spellcasting_rules
+            let options: Vec<ChoiceItem> = spellcasting_rules
                 .spell_list
                 .iter()
                 .filter_map(|spell_id| {
@@ -297,6 +299,11 @@ impl LevelUpPrompt {
                     }
                 })
                 .collect();
+            if options.is_empty() {
+                return None;
+            }
+            let picks = number_of_spells.min(options.len() as u8);
+
             let (id, label) = if cantrips {
                 (
                     "choice.cantrips".to_string(),
@@ -306,13 +313,13 @@ impl LevelUpPrompt {
                 ("choice.spells".to_string(), "Spell Selection".to_string())
             };
 
-            LevelUpPrompt::Choice(ChoiceSpec {
+            Some(LevelUpPrompt::Choice(ChoiceSpec {
                 id,
                 label,
                 options,
-                picks: number_of_spells,
+                picks,
                 allow_duplicates: false,
-            })
+            }))
         } else {
             panic!(
                 "Class {:?} does not have spellcasting capabilities",
