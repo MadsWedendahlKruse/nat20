@@ -38,9 +38,7 @@
         "investigation"
     ],
     "skill_prompts": 2,
-    "armor_proficiencies": [
-        "light"
-    ],
+    "armor_proficiencies": [],
     "weapon_proficiencies": [
         "simple"
     ],

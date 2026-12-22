@@ -132,7 +132,20 @@ impl LevelUpSession {
         self.pending_prompts.extend(new_prompts);
         self.pending_prompts.sort_by_key(|p| p.priority());
 
+        // What they're proficient with and what's best for them depends on the other
+        // decisions
+        if self.is_complete() && self.chose_equipment() {
+            systems::inventory::equip_best(engine_state, self.character);
+        }
+
         Ok(())
+    }
+
+    fn chose_equipment(&self) -> bool {
+        self.decisions.iter().any(|decision| {
+            matches!(decision, LevelUpDecision::Choice { selected, .. }
+                if selected.iter().any(|item| matches!(item, ChoiceItem::Equipment { .. })))
+        })
     }
 }
 
@@ -255,28 +268,7 @@ fn resolve_level_up_prompt(
                     }
                     ChoiceItem::Equipment { items, money } => {
                         for (count, item_id) in items {
-                            // TODO: Not the most elegant solution
                             for _ in 0..*count {
-                                let loadout =
-                                    systems::loadout::loadout_mut(&mut engine_state.world, entity);
-
-                                if loadout.can_equip(item_id) {
-                                    match systems::loadout::equip(engine_state, entity, item_id) {
-                                        Ok(unequipped) => {
-                                            for item in unequipped {
-                                                systems::inventory::add_item(
-                                                    &mut engine_state.world,
-                                                    entity,
-                                                    item,
-                                                );
-                                            }
-                                            continue;
-                                        }
-                                        _ => {}
-                                    }
-                                }
-
-                                // Failed to equip the item, so we add it back to the inventory
                                 systems::inventory::add_item(
                                     &mut engine_state.world,
                                     entity,

@@ -1,7 +1,7 @@
 use nat20_core::{
     components::items::{
         equipment::slots::EquipmentSlot,
-        inventory::{InventoryItemIdentifier, ItemIdFilter},
+        inventory::{Inventory, InventoryItemIdentifier, ItemIdFilter},
     },
     persistence::{
         engine::{SaveFileSource, SaveFileTarget},
@@ -10,6 +10,8 @@ use nat20_core::{
     systems::{self, inventory::InventoryEquipError},
     test_utils::scenario::Scenario,
 };
+use rstest::rstest;
+use strum::IntoEnumIterator;
 
 fn wizard_scenario() -> Scenario {
     let mut scenario = Scenario::new();
@@ -183,7 +185,8 @@ fn inventory_survives_save_and_reload() {
         .spawn_monster("minion", "monster.goblin_minion")
         .spawn();
 
-    let SaveFileSource::Struct(save_file) = scenario.save_to_target(SaveFileTarget::Struct).unwrap()
+    let SaveFileSource::Struct(save_file) =
+        scenario.save_to_target(SaveFileTarget::Struct).unwrap()
     else {
         panic!("Expected save file to be in memory");
     };
@@ -201,4 +204,110 @@ fn inventory_survives_save_and_reload() {
         .equip_from_inventory(InventoryItemIdentifier::Index(0))
         .assert_equipped(&EquipmentSlot::MeleeMainHand, Some("item.dagger"))
         .assert_inventory(&["item.dagger"]);
+}
+
+/// Hands the hero `items` with nothing equipped, and lets them pick
+fn equip_best(hero: &str, items: &[&str]) -> Scenario {
+    let mut scenario = Scenario::new();
+    scenario.spawn_hero("hero", hero).spawn();
+    let entity = scenario.entity("hero");
+    for slot in EquipmentSlot::iter() {
+        systems::loadout::unequip(&mut scenario.engine_state, entity, &slot);
+    }
+    *systems::helpers::get_component_mut::<Inventory>(&mut scenario.engine_state.world, entity) =
+        Inventory::new();
+    for item in items {
+        scenario.probe("hero").give_item(*item);
+    }
+
+    systems::inventory::equip_best(&mut scenario.engine_state, entity);
+    scenario
+}
+
+#[rstest]
+// The highest AC, whatever order they come in
+#[case(
+    "hero.fighter",
+    &["item.robe", "item.studded_leather_armor", "item.chain_mail"],
+    &[(EquipmentSlot::Armor, "item.chain_mail")]
+)]
+// The most damage, with both hands
+#[case(
+    "hero.fighter",
+    &["item.flail", "item.dagger", "item.greatsword", "item.shield", "item.shortbow", "item.longbow"],
+    &[
+        (EquipmentSlot::MeleeMainHand, "item.greatsword"),
+        (EquipmentSlot::RangedMainHand, "item.longbow"),
+    ]
+)]
+// A shield goes before a second weapon
+#[case(
+    "hero.fighter",
+    &["item.scimitar", "item.shortsword", "item.shield"],
+    &[
+        (EquipmentSlot::MeleeMainHand, "item.scimitar"),
+        (EquipmentSlot::MeleeOffHand, "item.shield"),
+    ]
+)]
+#[case(
+    "hero.fighter",
+    &["item.dagger", "item.scimitar", "item.shortsword"],
+    &[
+        (EquipmentSlot::MeleeMainHand, "item.scimitar"),
+        (EquipmentSlot::MeleeOffHand, "item.shortsword"),
+    ]
+)]
+// A flail isn't light
+#[case(
+    "hero.fighter",
+    &["item.dagger", "item.flail"],
+    &[(EquipmentSlot::MeleeMainHand, "item.flail")]
+)]
+// Only what they're proficient with
+#[case(
+    "hero.wizard",
+    &["item.chain_mail", "item.leather_armor", "item.robe", "item.greatsword", "item.longbow", "item.shield", "item.dagger"],
+    &[
+        (EquipmentSlot::Armor, "item.robe"),
+        (EquipmentSlot::MeleeMainHand, "item.dagger"),
+    ]
+)]
+fn equip_best_picks_the_best_usable_items(
+    #[case] hero: &str,
+    #[case] items: &[&str],
+    #[case] expected: &[(EquipmentSlot, &str)],
+) {
+    let mut scenario = equip_best(hero, items);
+
+    for slot in EquipmentSlot::iter() {
+        let item = expected
+            .iter()
+            .find_map(|(expected_slot, item)| (*expected_slot == slot).then_some(*item));
+        scenario.probe("hero").assert_equipped(&slot, item);
+    }
+
+    // Nothing got lost
+    let left: Vec<&str> = items
+        .iter()
+        .copied()
+        .filter(|item| expected.iter().all(|(_, equipped)| equipped != item))
+        .collect();
+    scenario.probe("hero").assert_inventory(&left);
+}
+
+#[test]
+fn equip_best_keeps_what_is_already_equipped() {
+    let mut scenario = Scenario::new();
+    scenario.spawn_hero("fighter", "hero.fighter").spawn();
+    let fighter = scenario.entity("fighter");
+    let mut probe = scenario.probe("fighter");
+    probe.unequip(&EquipmentSlot::Armor).give_item("item.robe");
+    probe.equip_from_inventory(InventoryItemIdentifier::id("item.robe".into()));
+    probe.give_item("item.chain_mail");
+
+    systems::inventory::equip_best(&mut scenario.engine_state, fighter);
+
+    scenario
+        .probe("fighter")
+        .assert_equipped(&EquipmentSlot::Armor, Some("item.robe"));
 }

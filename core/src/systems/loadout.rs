@@ -8,11 +8,14 @@ use crate::{
         },
         damage::DamageRoll,
         id::{EntityIdentifier, ItemId},
-        items::equipment::{
-            armor::ArmorClass,
-            loadout::{Loadout, TryEquipError},
-            slots::EquipmentSlot,
-            weapon::MELEE_RANGE_DEFAULT,
+        items::{
+            equipment::{
+                armor::{ArmorClass, ArmorTrainingMap, ArmorType},
+                loadout::{Loadout, TryEquipError},
+                slots::EquipmentSlot,
+                weapon::{MELEE_RANGE_DEFAULT, WeaponProficiencyMap},
+            },
+            inventory::ItemInstance,
         },
         modifier::ModifierSource,
     },
@@ -119,6 +122,28 @@ pub fn armor_class(engine_state: &EngineState, entity: Entity) -> ArmorClass {
 
 pub fn can_equip(world: &World, entity: Entity, item: &ItemId) -> bool {
     loadout(world, entity).can_equip(item)
+}
+
+/// Whether the entity knows how to use the item, as opposed to whether there's room
+/// for it (`can_equip`). Nothing stops them from equipping it anyway.
+pub fn is_proficient_with(world: &World, entity: Entity, item: &ItemId) -> bool {
+    match ItemsRegistry::get(item) {
+        Some(ItemInstance::Armor(armor)) => {
+            armor.armor_type == ArmorType::Clothing
+                || systems::helpers::get_component::<ArmorTrainingMap>(world, entity)
+                    .is_proficient(&armor.armor_type)
+        }
+        Some(ItemInstance::Shield(_)) => {
+            systems::helpers::get_component::<ArmorTrainingMap>(world, entity)
+                .is_proficient(&ArmorType::Shield)
+        }
+        Some(ItemInstance::Weapon(weapon)) => {
+            systems::helpers::get_component::<WeaponProficiencyMap>(world, entity)
+                .is_proficient(weapon.category())
+        }
+        Some(ItemInstance::Equipment(_)) => true,
+        Some(ItemInstance::Item(_)) | None => false,
+    }
 }
 
 pub fn weapon_damage_roll(world: &World, entity: Entity, slot: &EquipmentSlot) -> DamageRoll {

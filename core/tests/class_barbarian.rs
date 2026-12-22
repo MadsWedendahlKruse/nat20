@@ -363,6 +363,16 @@ fn unarmored_defense() {
             (ModifierSource::Ability(Ability::Dexterity), 2),
             (ModifierSource::Ability(Ability::Constitution), 3),
         ]))
+        // Clothing doesn't count as armor
+        .equip("item.robe")
+        .assert_armor_class(&FlatModifierMap::from_iter(vec![
+            (
+                ModifierSource::Item(ItemId::new("nat20_core", "item.robe")),
+                10,
+            ),
+            (ModifierSource::Ability(Ability::Dexterity), 2),
+            (ModifierSource::Ability(Ability::Constitution), 3),
+        ]))
         // Equipping armor removes the unarmored defense bonus
         .equip("item.chain_mail")
         .assert_armor_class(&FlatModifierMap::from_iter(vec![(

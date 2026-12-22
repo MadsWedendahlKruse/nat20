@@ -69,12 +69,21 @@ impl ArmorClass {
         }
     }
 
-    pub fn unarmored() -> Self {
+    pub fn unarmored(ability_scores: &AbilityScoreMap) -> Self {
         Self::new(
             DEFAULT_ARMOR_CLASS,
             ModifierSource::Base,
             ArmorDexterityBonus::Unlimited,
         )
+        .with_dexterity(ability_scores)
+    }
+
+    fn with_dexterity(mut self, ability_scores: &AbilityScoreMap) -> Self {
+        self.add_modifier(
+            ModifierSource::Ability(Ability::Dexterity),
+            ability_scores.ability_modifier(&Ability::Dexterity).total(),
+        );
+        self
     }
 }
 
@@ -190,17 +199,12 @@ impl Armor {
     }
 
     pub fn armor_class(&self, ability_scores: &AbilityScoreMap) -> ArmorClass {
-        let mut armor_class = ArmorClass::new(
+        ArmorClass::new(
             self.armor_class,
             ModifierSource::Item(self.item.id.clone()),
             self.dexterity_bonus,
-        );
-        let dex_bonus = ability_scores
-            .get(&Ability::Dexterity)
-            .ability_modifier()
-            .total();
-        armor_class.add_modifier(ModifierSource::Ability(Ability::Dexterity), dex_bonus);
-        armor_class
+        )
+        .with_dexterity(ability_scores)
     }
 
     pub fn effects(&self) -> &Vec<EffectId> {
@@ -267,7 +271,11 @@ mod tests {
             "dexterity_bonus": "unlimited"
         }"#;
         let error = serde_json::from_str::<Armor>(json).unwrap_err();
-        assert!(error.to_string().contains("shields are their own item type"));
+        assert!(
+            error
+                .to_string()
+                .contains("shields are their own item type")
+        );
     }
 
     #[test]

@@ -85,6 +85,7 @@ mod tests {
         println!("Un-equipped {:?}", armor);
         // Check if the armor class is updated
         println!("{:?}", armor_class);
-        assert_eq!(10, armor_class.total());
+        // 10 (unarmored) + 3 (Dex mod) = 13
+        assert_eq!(13, armor_class.total());
     }
 }

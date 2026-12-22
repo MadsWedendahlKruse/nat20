@@ -490,8 +490,10 @@ mod tests {
         choose_equipment(&mut draft, |items| {
             items.contains(&(1, ItemId::new("nat20_core", "item.chain_mail")))
         });
-        // Only the money, since they'd wear the background's clothes instead of the armor
-        choose_equipment(&mut draft, |items| items.is_empty());
+        // Comes with clothes, which they shouldn't wear instead of the armor
+        choose_equipment(&mut draft, |items| {
+            items.contains(&(1, ItemId::new("nat20_core", "item.travelers_clothes")))
+        });
         complete_level(&mut draft);
 
         let (_, max) = hit_points(&draft);
