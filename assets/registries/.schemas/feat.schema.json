@@ -517,31 +517,34 @@
                     ]
                 },
                 {
+                    "description": "Which spells there are to choose from depends on the ones picked earlier in the\nlevel, so that's looked up when it's needed",
                     "type": "object",
                     "properties": {
                         "replace_spells": {
                             "type": "object",
                             "properties": {
-                                "replacements": {
+                                "cantrips": {
+                                    "description": "How many cantrips can be replaced. At most, since it's optional.",
                                     "type": "integer",
                                     "format": "uint8",
                                     "maximum": 255,
                                     "minimum": 0
                                 },
-                                "source": {
-                                    "$ref": "#/definitions/SpellSource"
+                                "class": {
+                                    "$ref": "#/definitions/ClassAndSubclass"
                                 },
                                 "spells": {
-                                    "type": "array",
-                                    "items": {
-                                        "$ref": "#/definitions/SpellId"
-                                    }
+                                    "description": "The same for leveled spells",
+                                    "type": "integer",
+                                    "format": "uint8",
+                                    "maximum": 255,
+                                    "minimum": 0
                                 }
                             },
                             "required": [
-                                "spells",
-                                "source",
-                                "replacements"
+                                "class",
+                                "cantrips",
+                                "spells"
                             ]
                         }
                     },

@@ -11,7 +11,9 @@ use crate::{
         level_up::{ChoiceItem, LevelUpDecision, LevelUpPrompt},
         modifier::FlatModifiable,
         proficiency::Proficiency,
+        resource::ResourceMap,
         skill::{Skill, SkillSet},
+        spells::spellbook::Spellbook,
     },
     registry::registry::ClassesRegistry,
     systems,
@@ -37,6 +39,10 @@ pub enum DecisionProgress {
         points: HashMap<Ability, u8>,
     },
     ReplaceSpells {
+        /// The spells that can be replaced
+        learned: Vec<SpellId>,
+        /// The spells that can replace them
+        learnable: Vec<SpellId>,
         // Old spell, new spell
         replacements: Vec<(SpellId, SpellId)>,
     },
@@ -51,6 +57,11 @@ pub enum DecisionEdit {
     TogglePlusTwo(Ability),
     TogglePlusOne(Ability),
     ToggleSkill(Skill),
+    /// `None` keeps the old spell
+    ReplaceSpell {
+        old: SpellId,
+        new: Option<SpellId>,
+    },
     /// Nothing selected, or every point-buy score at its lowest
     Clear,
     /// Back to the defaults the prompt started with, e.g. the class's
@@ -72,6 +83,44 @@ impl PromptProgress {
             prompt,
             initial: progress.clone(),
             progress,
+        }
+    }
+
+    /// The same decision, but with everything it's based on (the skills they already
+    /// have, the spells they can replace...) taken from the character as it is now
+    pub fn refreshed(self, world: &World, entity: Entity) -> Self {
+        let initial = default_progress(&self.prompt, world, entity);
+        let progress = match (self.progress, initial.clone()) {
+            (
+                DecisionProgress::SkillProficiency { selected, .. },
+                DecisionProgress::SkillProficiency { existing, .. },
+            ) => DecisionProgress::SkillProficiency { selected, existing },
+
+            (
+                DecisionProgress::AbilityScoreImprovement { points, .. },
+                DecisionProgress::AbilityScoreImprovement { base_scores, .. },
+            ) => DecisionProgress::AbilityScoreImprovement {
+                base_scores,
+                points,
+            },
+
+            (
+                DecisionProgress::ReplaceSpells { replacements, .. },
+                DecisionProgress::ReplaceSpells {
+                    learned, learnable, ..
+                },
+            ) => DecisionProgress::ReplaceSpells {
+                learned,
+                learnable,
+                replacements,
+            },
+
+            (progress, _) => progress,
+        };
+        Self {
+            prompt: self.prompt,
+            progress,
+            initial,
         }
     }
 
@@ -126,13 +175,11 @@ impl PromptProgress {
                 .then(|| LevelUpDecision::AbilityScoreImprovement(points.clone())),
 
             (
-                LevelUpPrompt::ReplaceSpells { replacements, .. },
-                DecisionProgress::ReplaceSpells {
-                    replacements: chosen,
-                },
-                // Replacing spells is optional
-            ) => (chosen.len() <= *replacements as usize).then(|| LevelUpDecision::ReplaceSpells {
-                spells: chosen.clone(),
+                LevelUpPrompt::ReplaceSpells { .. },
+                DecisionProgress::ReplaceSpells { replacements, .. },
+                // Always finished, since replacing spells is optional
+            ) => Some(LevelUpDecision::ReplaceSpells {
+                spells: replacements.clone(),
             }),
 
             _ => None,
@@ -309,9 +356,49 @@ impl PromptProgress {
                 _ => {}
             },
 
-            (_, DecisionProgress::ReplaceSpells { replacements }, DecisionEdit::Clear) => {
-                replacements.clear()
-            }
+            (
+                LevelUpPrompt::ReplaceSpells {
+                    cantrips: max_cantrips,
+                    spells: max_spells,
+                    ..
+                },
+                DecisionProgress::ReplaceSpells {
+                    learned,
+                    learnable,
+                    replacements,
+                },
+                edit,
+            ) => match edit {
+                DecisionEdit::ReplaceSpell { old, new: None } => {
+                    replacements.retain(|(replaced, _)| replaced != old)
+                }
+                DecisionEdit::ReplaceSpell {
+                    old,
+                    new: Some(new),
+                } if learned.contains(old)
+                    && learnable.contains(new)
+                    && systems::spells::can_replace_spell(old, new)
+                    && replacements.iter().all(|(_, taken)| taken != new) =>
+                {
+                    let is_cantrip = systems::spells::is_cantrip(old);
+                    let max_replacements = if is_cantrip { max_cantrips } else { max_spells };
+                    let replaced = replacements
+                        .iter()
+                        .filter(|(replaced, _)| systems::spells::is_cantrip(replaced) == is_cantrip)
+                        .count();
+
+                    if let Some((_, current)) = replacements
+                        .iter_mut()
+                        .find(|(replaced, _)| replaced == old)
+                    {
+                        *current = new.clone();
+                    } else if replaced < *max_replacements as usize {
+                        replacements.push((old.clone(), new.clone()));
+                    }
+                }
+                DecisionEdit::Clear => replacements.clear(),
+                _ => {}
+            },
 
             _ => {}
         }
@@ -394,8 +481,17 @@ fn default_progress(prompt: &LevelUpPrompt, world: &World, entity: Entity) -> De
             }
         }
 
-        LevelUpPrompt::ReplaceSpells { .. } => DecisionProgress::ReplaceSpells {
-            replacements: Vec::new(),
-        },
+        LevelUpPrompt::ReplaceSpells { class, .. } => {
+            let spellbook = systems::helpers::get_component::<Spellbook>(world, entity);
+            let resources = systems::helpers::get_component::<ResourceMap>(world, entity);
+            let (learned, learnable) =
+                systems::spells::spell_replacements(&spellbook, &resources, class)
+                    .unwrap_or_default();
+            DecisionProgress::ReplaceSpells {
+                learned,
+                learnable,
+                replacements: Vec::new(),
+            }
+        }
     }
 }

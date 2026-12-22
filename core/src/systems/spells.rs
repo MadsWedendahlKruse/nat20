@@ -157,29 +157,27 @@ pub fn update_spellbook(
     }
 
     {
-        let (new_cantrips, new_spells, replacement_model, spellcasting_resource) =
-            if let Some(spellcasting_rules) = ClassesRegistry::get(&class_and_subclass.class)
+        let (new_cantrips, new_spells, replacement_model) = if let Some(spellcasting_rules) =
+            ClassesRegistry::get(&class_and_subclass.class)
                 .unwrap()
                 .spellcasting_rules(&class_and_subclass.subclass)
+        {
+            let spellbook = systems::helpers::get_component_mut::<Spellbook>(world, entity);
+
+            let max_cantrips = spellcasting_rules.cantrips_per_level.get(&level).unwrap();
+            let max_prepared_spells = spellcasting_rules
+                .prepared_spells_per_level
+                .get(&level)
+                .unwrap();
+            let max_learned_spells = if spellcasting_rules.access_model == SpellAccessModel::Learned
             {
-                let spellbook = systems::helpers::get_component_mut::<Spellbook>(world, entity);
+                max_prepared_spells
+            } else {
+                &0
+            };
 
-                let max_cantrips = spellcasting_rules.cantrips_per_level.get(&level).unwrap();
-                let max_prepared_spells = spellcasting_rules
-                    .prepared_spells_per_level
-                    .get(&level)
-                    .unwrap();
-                let max_learned_spells =
-                    if spellcasting_rules.access_model == SpellAccessModel::Learned {
-                        max_prepared_spells
-                    } else {
-                        &0
-                    };
-
-                let (new_cantrips, new_spells) = if spellbook
-                    .class_state_mut(&class_and_subclass)
-                    .is_none()
-                {
+            let (new_cantrips, new_spells) =
+                if spellbook.class_state_mut(&class_and_subclass).is_none() {
                     spellbook.insert_class_state(
                         class_and_subclass.clone(),
                         ClassSpellcastingState::new(
@@ -212,23 +210,13 @@ pub fn update_spellbook(
                     (new_cantrips, new_spells)
                 };
 
-                (
-                    new_cantrips,
-                    new_spells,
-                    Some(spellcasting_rules.spell_replacement_model.clone()),
-                    Some(spellcasting_rules.spellcasting_resource.clone()),
-                )
-            } else {
-                (0, 0, None, None)
-            };
-
-        let max_spell_level = if let Some(spellcasting_resource) = spellcasting_resource {
-            Spellbook::max_spell_level(
-                &spellcasting_resource,
-                &systems::helpers::get_component::<ResourceMap>(world, entity),
+            (
+                new_cantrips,
+                new_spells,
+                Some(spellcasting_rules.spell_replacement_model.clone()),
             )
         } else {
-            0
+            (0, 0, None)
         };
 
         if new_cantrips > 0 {
@@ -238,7 +226,6 @@ pub fn update_spellbook(
                 &class_and_subclass,
                 true,
                 new_cantrips as u8,
-                max_spell_level,
             ));
         }
         if new_spells > 0 {
@@ -248,22 +235,50 @@ pub fn update_spellbook(
                 &class_and_subclass,
                 false,
                 new_spells as u8,
-                max_spell_level,
             ));
         }
         if let Some(replacement_model) = replacement_model
             && matches!(replacement_model, SpellReplacementModel::LevelUp)
             && level > 1
         {
-            prompts.push(LevelUpPrompt::spell_replacement(
-                world,
-                entity,
-                &class_and_subclass,
-                1,
-            ));
+            prompts.push(LevelUpPrompt::ReplaceSpells {
+                class: class_and_subclass.clone(),
+                cantrips: 1,
+                spells: 1,
+            });
         }
         prompts
     }
+}
+
+pub fn is_cantrip(spell: &SpellId) -> bool {
+    SpellsRegistry::get(spell).is_some_and(|spell| spell.is_cantrip())
+}
+
+/// A cantrip can only be replaced by a cantrip, and a leveled spell by a leveled one
+pub fn can_replace_spell(old: &SpellId, new: &SpellId) -> bool {
+    is_cantrip(old) == is_cantrip(new)
+}
+
+/// The spells a class can replace when it levels up, and the ones that can replace them.
+/// Both include cantrips.
+pub fn spell_replacements(
+    spellbook: &Spellbook,
+    resources: &ResourceMap,
+    class: &ClassAndSubclass,
+) -> Result<(Vec<SpellId>, Vec<SpellId>), SpellbookError> {
+    let selections = &spellbook
+        .class_state(class)
+        .ok_or(SpellbookError::ClassNotFound)?
+        .selections;
+    let learned = selections
+        .cantrips
+        .iter()
+        .chain(selections.learned_spells.iter())
+        .cloned()
+        .collect();
+    let learnable = spellbook.learnable_spells_for_class(class, resources)?;
+    Ok((learned, learnable))
 }
 
 pub fn can_concentrate(world: &World, entity: Entity) -> Result<(), ConcentrationError> {

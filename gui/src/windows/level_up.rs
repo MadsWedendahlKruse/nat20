@@ -5,10 +5,11 @@ use imgui::TabItemFlags;
 use nat20_core::{
     components::{
         ability::Ability,
-        id::Name,
+        id::{Name, SpellId},
         level::CharacterLevels,
         level_up::{ChoiceItem, ChoiceSpec, LevelUpPrompt},
         skill::Skill,
+        spells::spellbook::SpellSource,
     },
     engine::{
         command::{CharacterCommand, Command},
@@ -27,7 +28,7 @@ use strum::IntoEnumIterator;
 
 use crate::{
     render::ui::{
-        text::{TextKind, TextSegments},
+        text::{TextKind, TextSegments, render_text_with_tooltip},
         utils::{
             ImguiRenderable, ImguiRenderableMutWithContext, ImguiRenderableWithContext,
             labels_max_width, render_button_disabled_conditionally, render_button_selectable,
@@ -262,14 +263,30 @@ fn edit_checkbox(
     ui.checkbox(label, &mut checked).then_some(edit)
 }
 
+fn spell_level(spell: &SpellId) -> u8 {
+    SpellsRegistry::get(spell).map_or(0, |spell| spell.base_level())
+}
+
+fn spell_level_label(spell: &SpellId) -> String {
+    match spell_level(spell) {
+        0 => "Cantrip".to_string(),
+        level => format!("Level {level}"),
+    }
+}
+
+/// Spells come in no particular order
+fn sorted_by_level(spells: &[SpellId]) -> Vec<&SpellId> {
+    let mut spells: Vec<&SpellId> = spells.iter().collect();
+    spells.sort_by_cached_key(|spell| (spell_level(spell), spell.to_string()));
+    spells
+}
+
 /// The level of a spell, unless it's a cantrip
 fn leveled_spell(option: &ChoiceItem) -> Option<u8> {
     let ChoiceItem::Spell(id, _) = option else {
         return None;
     };
-    SpellsRegistry::get(id)
-        .map(|spell| spell.base_level())
-        .filter(|level| *level > 0)
+    Some(spell_level(id)).filter(|level| *level > 0)
 }
 
 fn render_prompt(
@@ -494,22 +511,146 @@ fn render_prompt(
         }
 
         (
-            LevelUpPrompt::ReplaceSpells { replacements, .. },
-            DecisionProgress::ReplaceSpells { .. },
+            LevelUpPrompt::ReplaceSpells {
+                class,
+                cantrips: max_cantrips,
+                spells: max_spells,
+            },
+            DecisionProgress::ReplaceSpells {
+                learned,
+                learnable,
+                replacements,
+            },
         ) => {
-            ui.text(format!("Select {} spell(s) to replace:", replacements));
+            ui.text("You can replace some of your spells, but you don't have to.");
 
             if ui.button("Reset##ReplaceSpells") {
                 edit = Some(DecisionEdit::Clear);
             }
 
-            ui.separator();
+            let source = SpellSource::Class(class.clone());
+            let learnable = sorted_by_level(learnable);
 
-            ui.text("Figure out how to render this :^)");
+            for (label, cantrips, max_replacements) in [
+                ("Cantrips", true, max_cantrips),
+                ("Prepared Spells", false, max_spells),
+            ] {
+                if *max_replacements == 0 {
+                    continue;
+                }
+                let replaced = replacements
+                    .iter()
+                    .filter(|(old, _)| systems::spells::is_cantrip(old) == cantrips)
+                    .count();
+                ui.separator_with_text(format!("{label} ({replaced}/{max_replacements} replaced)"));
+
+                if let Some(table) =
+                    table_with_columns!(ui, label, "Level", "Spell", "Replace With")
+                {
+                    for old in sorted_by_level(learned)
+                        .into_iter()
+                        .filter(|spell| systems::spells::is_cantrip(spell) == cantrips)
+                    {
+                        ui.table_next_column();
+                        ui.text(spell_level_label(old));
+
+                        ui.table_next_column();
+                        render_text_with_tooltip(ui, old, TextKind::Action, || {
+                            ChoiceItem::Spell(old.clone(), source.clone())
+                                .render_with_context(ui, character)
+                        });
+
+                        ui.table_next_column();
+                        let new = replacements
+                            .iter()
+                            .find_map(|(replaced, new)| (replaced == old).then_some(new));
+                        let options: Vec<&SpellId> = learnable
+                            .iter()
+                            .copied()
+                            .filter(|option| {
+                                Some(*option) == new
+                                    || prompt.can_apply(&DecisionEdit::ReplaceSpell {
+                                        old: old.clone(),
+                                        new: Some((*option).clone()),
+                                    })
+                            })
+                            .collect();
+
+                        let disabled = ui.begin_disabled(options.is_empty());
+                        ui.set_next_item_width(200.0);
+                        let preview = new.map_or("Keep".to_string(), |new| new.to_string());
+                        if let Some(combo) = ui.begin_combo(format!("##Replace{old}"), preview) {
+                            edit = edit.or(render_replacement_options(
+                                ui, old, new, &options, &source, character,
+                            ));
+                            combo.end();
+                        }
+                        // An open dropdown is a window of its own, so this has to wait until
+                        // it has ended
+                        disabled.end();
+
+                        if options.is_empty()
+                            && ui.is_item_hovered_with_flags(
+                                imgui::HoveredFlags::ALLOW_WHEN_DISABLED,
+                            )
+                        {
+                            ui.tooltip_text(if replaced >= *max_replacements as usize {
+                                "You can't replace any more of these this level."
+                            } else {
+                                "There's nothing you could replace it with."
+                            });
+                        }
+                    }
+                    table.end();
+                }
+            }
         }
 
         (prompt, _) => {
             ui.text(format!("Mismatched progress type for {} prompt", prompt));
+        }
+    }
+
+    edit
+}
+
+fn render_replacement_options(
+    ui: &imgui::Ui,
+    old: &SpellId,
+    new: Option<&SpellId>,
+    options: &[&SpellId],
+    source: &SpellSource,
+    character: (&World, Entity),
+) -> Option<DecisionEdit> {
+    let mut edit = None;
+    let replace_with = |new: Option<&SpellId>| DecisionEdit::ReplaceSpell {
+        old: old.clone(),
+        new: new.cloned(),
+    };
+
+    if ui.selectable_config("Keep").selected(new.is_none()).build() {
+        edit = Some(replace_with(None));
+    }
+
+    let mut previous_level = None;
+    for option in options {
+        let level = spell_level_label(option);
+        if previous_level.as_ref() != Some(&level) {
+            ui.separator_with_text(&level);
+            previous_level = Some(level);
+        }
+        if ui
+            .selectable_config(option.to_string())
+            .selected(new == Some(*option))
+            .build()
+        {
+            edit = Some(replace_with(Some(*option)));
+        }
+        if ui.is_item_hovered() {
+            ui.tooltip(|| {
+                ChoiceItem::Spell((*option).clone(), source.clone())
+                    .render_with_context(ui, character)
+            });
         }
     }
 
@@ -548,4 +689,63 @@ fn render_score_stepper(
     ));
 
     edit
+}
+
+#[cfg(test)]
+mod tests {
+    use imgui::{Condition, MouseButton};
+    use nat20_core::test_utils::scenario::Scenario;
+
+    use crate::render::ui::utils::test_utils::{lock_imgui, windowless_imgui};
+
+    use super::*;
+
+    /// Clicks its way across the prompt, like a very determined player, since a dropdown
+    /// only renders its contents while it's open
+    #[test]
+    fn spells_can_be_replaced_from_the_dropdowns() {
+        let mut scenario = Scenario::new();
+        scenario.spawn_hero("hero", "hero.warlock").level(2).spawn();
+        let draft = CharacterDraft::from_character(&scenario.engine_state, scenario.entity("hero"));
+        let character = (&draft.engine_state().world, draft.character());
+        let prompt = draft
+            .prompts()
+            .iter()
+            .find(|prompt| matches!(prompt.prompt(), LevelUpPrompt::ReplaceSpells { .. }))
+            .unwrap();
+
+        let _lock = lock_imgui();
+        let mut imgui = windowless_imgui();
+        let mut edits = Vec::new();
+        let mut click = |position: [f32; 2]| {
+            for mouse_down in [false, true, false] {
+                let io = imgui.io_mut();
+                io.add_mouse_pos_event(position);
+                io.add_mouse_button_event(MouseButton::Left, mouse_down);
+
+                let ui = imgui.new_frame();
+                ui.window("Level Up")
+                    .position([0.0, 0.0], Condition::Always)
+                    .size([800.0, 400.0], Condition::Always)
+                    .movable(false)
+                    .build(|| edits.extend(render_prompt(ui, prompt, character)));
+                imgui.render();
+            }
+        };
+        for x in (0..800).step_by(50) {
+            for y in (0..400).step_by(10) {
+                let [x, y] = [x as f32, y as f32];
+                click([x, y]);
+                // Past "Keep" and the level, if that opened a dropdown
+                click([x, y + 60.0]);
+            }
+        }
+
+        assert!(
+            edits
+                .iter()
+                .any(|edit| matches!(edit, DecisionEdit::ReplaceSpell { new: Some(_), .. })),
+            "{edits:?}"
+        );
+    }
 }

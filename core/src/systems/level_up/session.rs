@@ -16,7 +16,7 @@ use crate::{
         proficiency::{Proficiency, ProficiencyLevel},
         resource::ResourceMap,
         skill::SkillSet,
-        spells::spellbook::Spellbook,
+        spells::spellbook::{SpellSource, Spellbook, SpellbookError},
     },
     engine::engine_state::EngineState,
     systems::{
@@ -481,85 +481,66 @@ fn resolve_level_up_prompt(
 
         (
             LevelUpPrompt::ReplaceSpells {
-                spells,
-                source,
-                replacements: num_replacements,
+                class,
+                cantrips: max_cantrips,
+                spells: max_spells,
             },
             LevelUpDecision::ReplaceSpells {
-                spells: spell_replacements,
+                spells: replacements,
             },
         ) => {
-            if spell_replacements.len() > *num_replacements as usize {
-                return Err(LevelUpPromptError::InvalidDecision {
-                    prompt: prompt.clone(),
-                    decision: decision.clone(),
-                    message: Some(format!(
-                        "Expected {} spell replacements, but got {}",
-                        num_replacements,
-                        spell_replacements.len()
-                    )),
-                });
+            let invalid = |message: String| LevelUpPromptError::InvalidDecision {
+                prompt: prompt.clone(),
+                decision: decision.clone(),
+                message: Some(message),
+            };
+            let spellbook_error = |error: SpellbookError| invalid(error.to_string());
+
+            let (cantrips, spells): (Vec<_>, Vec<_>) = replacements
+                .iter()
+                .partition(|(old, _)| systems::spells::is_cantrip(old));
+            if cantrips.len() > *max_cantrips as usize || spells.len() > *max_spells as usize {
+                return Err(invalid(format!(
+                    "At most {max_cantrips} cantrips and {max_spells} spells can be replaced, \
+                     but got {} and {}",
+                    cantrips.len(),
+                    spells.len()
+                )));
             }
 
-            for (old_spell, new_spell) in spell_replacements {
-                if !spells.contains(old_spell) {
-                    return Err(LevelUpPromptError::InvalidDecision {
-                        prompt: prompt.clone(),
-                        decision: decision.clone(),
-                        message: Some(format!(
-                            "Unexpected spell to replace: {}. Expected one of: {:#?}",
-                            old_spell, spells
-                        )),
-                    });
-                }
+            let (spellbook, resources) = engine_state
+                .world
+                .query_one_mut::<(&mut Spellbook, &ResourceMap)>(entity)
+                .expect("Characters have a spellbook and resources");
 
-                if !spells.contains(new_spell) {
-                    return Err(LevelUpPromptError::InvalidDecision {
-                        prompt: prompt.clone(),
-                        decision: decision.clone(),
-                        message: Some(format!(
-                            "Unexpected spell to add: {}. Expected one of: {:#?}",
-                            old_spell, spells
-                        )),
-                    });
+            // Check everything first, so an invalid decision doesn't leave the spellbook
+            // half changed
+            let (mut learned, mut learnable) =
+                systems::spells::spell_replacements(spellbook, resources, class)
+                    .map_err(spellbook_error)?;
+            for (old, new) in replacements {
+                let Some(old_index) = learned.iter().position(|spell| spell == old) else {
+                    return Err(invalid(format!("{old} isn't a spell that can be replaced")));
+                };
+                let Some(new_index) = learnable.iter().position(|spell| spell == new) else {
+                    return Err(invalid(format!("{new} isn't a spell that can be learned")));
+                };
+                if !systems::spells::can_replace_spell(old, new) {
+                    return Err(invalid(format!(
+                        "{old} can't be replaced by {new}, since only one of them is a cantrip"
+                    )));
                 }
+                // Each of them only once
+                learned.remove(old_index);
+                learnable.remove(new_index);
+            }
 
-                if let Ok((spellbook, resources)) = engine_state
-                    .world
-                    .query_one_mut::<(&mut Spellbook, &ResourceMap)>(entity)
-                {
-                    match spellbook.remove_spell(old_spell, source) {
-                        Ok(_) => {}
-                        Err(e) => {
-                            return Err(LevelUpPromptError::InvalidDecision {
-                                prompt: prompt.clone(),
-                                decision: decision.clone(),
-                                message: Some(format!(
-                                    "Failed to remove spell {}: {:?}",
-                                    old_spell, e
-                                )),
-                            });
-                        }
-                    }
-                    match spellbook.add_spell(new_spell, source, resources) {
-                        Ok(_) => {}
-                        Err(e) => {
-                            return Err(LevelUpPromptError::InvalidDecision {
-                                prompt: prompt.clone(),
-                                decision: decision.clone(),
-                                message: Some(format!(
-                                    "Failed to add spell {}: {:?}",
-                                    new_spell, e
-                                )),
-                            });
-                        }
-                    }
-                } else {
-                    panic!(
-                        "Failed to get spellbook and resources for entity {:?}",
-                        entity
-                    );
-                }
+            let source = SpellSource::Class(class.clone());
+            for (old, new) in replacements {
+                spellbook
+                    .remove_spell(old, &source)
+                    .and_then(|_| spellbook.add_spell(new, &source, resources))
+                    .map_err(spellbook_error)?;
             }
         }
 

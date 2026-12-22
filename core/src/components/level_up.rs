@@ -21,9 +21,7 @@ use crate::{
         skill::Skill,
         spells::spellbook::{SpellSource, Spellbook},
     },
-    registry::registry::{
-        BackgroundsRegistry, ClassesRegistry, FeatsRegistry, SpeciesRegistry, SpellsRegistry,
-    },
+    registry::registry::{BackgroundsRegistry, ClassesRegistry, FeatsRegistry, SpeciesRegistry},
     systems::{self},
 };
 
@@ -178,10 +176,14 @@ pub enum LevelUpPrompt {
         choices: u8,
         source: ModifierSource,
     },
+    /// Which spells there are to choose from depends on the ones picked earlier
+    /// in the level, so that's looked up when it's needed
     ReplaceSpells {
-        spells: Vec<SpellId>,
-        source: SpellSource,
-        replacements: u8,
+        class: ClassAndSubclass,
+        /// How many cantrips can be replaced. At most, since it's optional.
+        cantrips: u8,
+        /// The same for leveled spells
+        spells: u8,
     },
 }
 
@@ -268,83 +270,36 @@ impl LevelUpPrompt {
         class_and_subclass: &ClassAndSubclass,
         cantrips: bool,
         number_of_spells: u8,
-        max_spell_level: u8,
     ) -> Option<Self> {
-        let source = SpellSource::Class(class_and_subclass.clone());
-        if let Some(class) = ClassesRegistry::get(&class_and_subclass.class)
-            && let Some(spellcasting_rules) = class.spellcasting_rules(&class_and_subclass.subclass)
-        {
-            let spellbook = systems::helpers::get_component::<Spellbook>(world, entity);
-            let resources = systems::helpers::get_component::<ResourceMap>(world, entity);
-            let known_spells = spellbook
-                .known_spells_for_class(class_and_subclass, &resources)
-                .unwrap();
-
-            let options: Vec<ChoiceItem> = spellcasting_rules
-                .spell_list
-                .iter()
-                .filter_map(|spell_id| {
-                    if known_spells.contains(spell_id) {
-                        return None;
-                    }
-                    let spell = SpellsRegistry::get(spell_id)?;
-                    if spell.base_level() > max_spell_level {
-                        None
-                    } else if cantrips && spell.is_cantrip() {
-                        Some(ChoiceItem::Spell(spell_id.clone(), source.clone()))
-                    } else if !cantrips && !spell.is_cantrip() {
-                        Some(ChoiceItem::Spell(spell_id.clone(), source.clone()))
-                    } else {
-                        None
-                    }
-                })
-                .collect();
-            if options.is_empty() {
-                return None;
-            }
-            let picks = number_of_spells.min(options.len() as u8);
-
-            let (id, label) = if cantrips {
-                (
-                    "choice.cantrips".to_string(),
-                    "Cantrip Selection".to_string(),
-                )
-            } else {
-                ("choice.spells".to_string(), "Spell Selection".to_string())
-            };
-
-            Some(LevelUpPrompt::Choice(ChoiceSpec {
-                id,
-                label,
-                options,
-                picks,
-                allow_duplicates: false,
-            }))
-        } else {
-            panic!(
-                "Class {:?} does not have spellcasting capabilities",
-                class_and_subclass
-            );
-        }
-    }
-
-    pub fn spell_replacement(
-        world: &World,
-        entity: Entity,
-        class_and_subclass: &ClassAndSubclass,
-        replacements: u8,
-    ) -> Self {
         let spellbook = systems::helpers::get_component::<Spellbook>(world, entity);
         let resources = systems::helpers::get_component::<ResourceMap>(world, entity);
-        let known_spells = spellbook
-            .known_spells_for_class(class_and_subclass, &resources)
-            .unwrap();
+        let source = SpellSource::Class(class_and_subclass.clone());
 
-        LevelUpPrompt::ReplaceSpells {
-            spells: known_spells.into_iter().collect(),
-            source: SpellSource::Class(class_and_subclass.clone()),
-            replacements,
+        let options: Vec<ChoiceItem> = spellbook
+            .learnable_spells_for_class(class_and_subclass, &resources)
+            .unwrap_or_else(|error| {
+                panic!("{class_and_subclass:?} can't learn any spells: {error}")
+            })
+            .into_iter()
+            .filter(|spell| systems::spells::is_cantrip(spell) == cantrips)
+            .map(|spell| ChoiceItem::Spell(spell, source.clone()))
+            .collect();
+        if options.is_empty() {
+            return None;
         }
+
+        let (id, label) = if cantrips {
+            ("choice.cantrips", "Cantrip Selection")
+        } else {
+            ("choice.spells", "Spell Selection")
+        };
+        Some(LevelUpPrompt::Choice(ChoiceSpec {
+            id: id.to_string(),
+            label: label.to_string(),
+            picks: number_of_spells.min(options.len() as u8),
+            options,
+            allow_duplicates: false,
+        }))
     }
 }
 

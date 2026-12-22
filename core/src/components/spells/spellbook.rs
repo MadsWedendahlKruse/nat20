@@ -384,6 +384,29 @@ impl Spellbook {
         Ok(known)
     }
 
+    /// Spells on the class list, cantrips included, that aren't known yet and aren't
+    /// too high level. Always in the same order, since prompts are compared by their
+    /// options.
+    pub fn learnable_spells_for_class(
+        &self,
+        class_and_subclass: &ClassAndSubclass,
+        resources: &ResourceMap,
+    ) -> Result<Vec<SpellId>, SpellbookError> {
+        let known = self.known_spells_for_class(class_and_subclass, resources)?;
+        let rules = ClassesRegistry::get(&class_and_subclass.class)
+            .and_then(|class| class.spellcasting_rules(&class_and_subclass.subclass))
+            .ok_or(SpellbookError::ClassNotFound)?;
+        let max_spell_level = Self::max_spell_level(&rules.spellcasting_resource, resources);
+        Ok(rules
+            .spell_list
+            .iter()
+            .filter(|spell_id| !known.contains(spell_id))
+            .filter_map(SpellsRegistry::get)
+            .filter(|spell| spell.base_level() <= max_spell_level)
+            .map(|spell| spell.id().clone())
+            .collect())
+    }
+
     /// Computed castable spells for a class:
     /// - PreparedCaster: prepared_spells + always_prepared + cantrips
     /// - KnownCaster: known spells directly

@@ -4,16 +4,18 @@ mod tests {
     use nat20_core::{
         components::{
             ability::{Ability, AbilityScoreMap},
+            class::ClassAndSubclass,
             damage::DamageType,
             health::hit_points::HitPoints,
             id::{
                 BackgroundId, ClassId, EffectId, FeatId, ItemId, Name, ResourceId, SpeciesId,
-                SubclassId, SubspeciesId,
+                SpellId, SubclassId, SubspeciesId,
             },
             level::CharacterLevels,
             level_up::{ChoiceItem, LevelUpDecision, LevelUpPrompt},
             modifier::{FlatModifiable, ModifierSource},
             skill::{Skill, SkillSet},
+            spells::spellbook::{SpellSource, Spellbook},
         },
         engine::{
             command::{
@@ -796,5 +798,152 @@ mod tests {
         }
         complete_level(&mut draft);
         assert!(draft.template().is_some());
+    }
+
+    fn spell(id: &str) -> SpellId {
+        SpellId::new("nat20_core", format!("spell.{id}"))
+    }
+
+    fn is_replace_spells(prompt: &PromptProgress) -> bool {
+        matches!(prompt.prompt(), LevelUpPrompt::ReplaceSpells { .. })
+    }
+
+    fn replace(old: &str, new: &str) -> DecisionEdit {
+        DecisionEdit::ReplaceSpell {
+            old: spell(old),
+            new: Some(spell(new)),
+        }
+    }
+
+    fn learn(draft: &mut CharacterDraft, id: &str) {
+        let is_offered = |item: &ChoiceItem| matches!(item, ChoiceItem::Spell(offered, _) if offered == &spell(id));
+        let (index, item) = draft
+            .prompts()
+            .iter()
+            .enumerate()
+            .find_map(|(index, prompt)| match prompt.prompt() {
+                LevelUpPrompt::Choice(spec) => {
+                    let item = spec.options.iter().find(|item| is_offered(item))?;
+                    Some((index, item.clone()))
+                }
+                _ => None,
+            })
+            .expect("The spell isn't offered");
+        assert!(draft.edit(index, DecisionEdit::ToggleChoice(item)));
+    }
+
+    /// Knows Expeditious Retreat, Hellish Rebuke and Hex, and at level 3 there's Hold
+    /// Person and Misty Step to choose from
+    fn level_2_warlock() -> Scenario {
+        let mut scenario = Scenario::new();
+        scenario.spawn_hero("hero", "hero.warlock").level(2).spawn();
+        scenario
+    }
+
+    #[test]
+    fn replacing_a_spell() {
+        let mut scenario = level_2_warlock();
+        let hero = scenario.entity("hero");
+        let mut draft = CharacterDraft::from_character(&scenario.engine_state, hero);
+
+        edit_where(&mut draft, is_replace_spells, replace("hex", "misty_step"));
+        // Has to survive the changes to the rest of the level
+        learn(&mut draft, "hold_person");
+        complete_level(&mut draft);
+
+        systems::helpers::get_component_mut::<CharacterLevels>(
+            &mut scenario.engine_state.world,
+            hero,
+        )
+        .add_experience(1_000_000);
+        Command::Character(CharacterCommand::LevelUp {
+            entity: hero,
+            decisions: draft.decisions().unwrap(),
+        })
+        .apply(&mut scenario.engine_state)
+        .unwrap();
+
+        let world = &scenario.engine_state.world;
+        let spellbook = systems::helpers::get_component::<Spellbook>(world, hero);
+        let known = &spellbook
+            .class_state(&ClassAndSubclass {
+                class: ClassId::new("nat20_core", "class.warlock"),
+                subclass: None,
+            })
+            .unwrap()
+            .selections
+            .learned_spells;
+        assert!(!known.contains(&spell("hex")));
+        assert!(known.contains(&spell("misty_step")));
+        assert!(known.contains(&spell("hold_person")));
+    }
+
+    #[test]
+    fn spell_replacements_follow_the_rules() {
+        let scenario = level_2_warlock();
+        let mut draft =
+            CharacterDraft::from_character(&scenario.engine_state, scenario.entity("hero"));
+        let can_apply = |draft: &CharacterDraft, edit: DecisionEdit| {
+            draft.prompts()[find(draft, is_replace_spells).unwrap()].can_apply(&edit)
+        };
+
+        assert!(can_apply(&draft, replace("hex", "hold_person")));
+        // Already known, not known, and a cantrip for a leveled spell
+        assert!(!can_apply(&draft, replace("hex", "hellish_rebuke")));
+        assert!(!can_apply(&draft, replace("misty_step", "hold_person")));
+        assert!(!can_apply(&draft, replace("eldritch_blast", "hold_person")));
+
+        // Only one per level, but it can be changed or taken back
+        edit_where(&mut draft, is_replace_spells, replace("hex", "hold_person"));
+        assert!(!can_apply(&draft, replace("hellish_rebuke", "misty_step")));
+        assert!(can_apply(&draft, replace("hex", "misty_step")));
+        let keep = DecisionEdit::ReplaceSpell {
+            old: spell("hex"),
+            new: None,
+        };
+        edit_where(&mut draft, is_replace_spells, keep);
+
+        // Can't learn the same spell twice in one level
+        learn(&mut draft, "hold_person");
+        assert!(!can_apply(&draft, replace("hex", "hold_person")));
+        assert!(can_apply(&draft, replace("hex", "misty_step")));
+    }
+
+    #[test]
+    fn cantrips_and_spells_are_replaced_separately() {
+        let mut scenario = level_2_warlock();
+        let hero = scenario.entity("hero");
+        let warlock = ClassAndSubclass {
+            class: ClassId::new("nat20_core", "class.warlock"),
+            subclass: None,
+        };
+        // There are only two warlock cantrips, so one has to be forgotten to have
+        // something to replace the other with
+        // TODO: Remove this when there are more than two warlock cantrips available
+        systems::helpers::get_component_mut::<Spellbook>(&mut scenario.engine_state.world, hero)
+            .remove_spell(&spell("poison_spray"), &SpellSource::Class(warlock.clone()))
+            .unwrap();
+
+        let mut draft = CharacterDraft::from_character(&scenario.engine_state, hero);
+        let replace_spells = find(&draft, is_replace_spells).unwrap();
+        assert!(
+            !draft.prompts()[replace_spells].can_apply(&replace("hex", "poison_spray")),
+            "A cantrip can't replace a leveled spell"
+        );
+        edit_where(&mut draft, is_replace_spells, replace("hex", "misty_step"));
+        edit_where(
+            &mut draft,
+            is_replace_spells,
+            replace("eldritch_blast", "poison_spray"),
+        );
+        learn(&mut draft, "hold_person");
+        complete_level(&mut draft);
+
+        let spellbook =
+            systems::helpers::get_component::<Spellbook>(&draft.engine_state().world, hero);
+        let selections = &spellbook.class_state(&warlock).unwrap().selections;
+        assert_eq!(selections.cantrips.as_slice(), [spell("poison_spray")]);
+        assert!(selections.learned_spells.contains(&spell("misty_step")));
+        assert!(!selections.learned_spells.contains(&spell("hex")));
     }
 }

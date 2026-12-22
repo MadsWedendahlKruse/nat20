@@ -182,7 +182,11 @@ impl CharacterDraft {
             let kept = touched
                 .iter()
                 .position(|progress| progress.prompt() == &prompt)
-                .map(|index| touched.swap_remove(index));
+                .map(|index| {
+                    touched
+                        .swap_remove(index)
+                        .refreshed(&self.engine_state.world, self.character)
+                });
 
             let progress = match kept {
                 Some(kept) if self.advance(&kept) => kept,
