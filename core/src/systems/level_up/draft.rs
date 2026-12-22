@@ -2,7 +2,7 @@ use hecs::Entity;
 use tracing::warn;
 
 use crate::{
-    components::{id::Name, level::CharacterLevels, level_up::LevelUpDecision},
+    components::{id::Name, level_up::LevelUpDecision},
     engine::engine_state::EngineState,
     entities::{
         self,
@@ -12,7 +12,7 @@ use crate::{
     systems::{
         self,
         level_up::{
-            gains::{LevelUpGains, level_up_gains},
+            gains::{LevelSummary, LevelUpGains},
             progress::{DecisionEdit, PromptProgress},
             session::LevelUpSession,
         },
@@ -28,6 +28,7 @@ pub struct CharacterDraft {
     character: Entity,
     /// The character as it was at the start of the level being drafted
     level_start: EntitySnapshot,
+    level_start_summary: LevelSummary,
     session: LevelUpSession,
     prompts: Vec<PromptProgress>,
     /// Decisions of the levels already committed, in order
@@ -49,12 +50,14 @@ impl CharacterDraft {
 
     fn new(engine_state: EngineState, character: Entity) -> Self {
         let level_start = EntitySnapshot::take(&engine_state.world, character);
+        let level_start_summary = LevelSummary::new(&engine_state.world, character);
         let session = LevelUpSession::new(&engine_state.world, character);
 
         let mut draft = Self {
             engine_state,
             character,
             level_start,
+            level_start_summary,
             session,
             prompts: Vec::new(),
             committed_decisions: Vec::new(),
@@ -105,21 +108,10 @@ impl CharacterDraft {
         self.session.is_complete()
     }
 
-    /// What the class chosen for this level grants
-    pub fn gains(&self) -> Option<LevelUpGains> {
-        let class = self.session.chosen_class()?;
-        let level = systems::helpers::get_component::<CharacterLevels>(
-            &self.engine_state.world,
-            self.character,
-        )
-        .class_level(&class)?
-        .level();
-        Some(level_up_gains(
-            &self.engine_state.world,
-            self.character,
-            &class,
-            level,
-        ))
+    /// What the level being drafted has given the character so far
+    pub fn gains(&self) -> LevelUpGains {
+        LevelSummary::new(&self.engine_state.world, self.character)
+            .gains_since(&self.level_start_summary)
     }
 
     /// Locks in the current level and starts drafting the next one. Returns
@@ -133,6 +125,7 @@ impl CharacterDraft {
             .extend(self.session.decisions().iter().cloned());
         self.committed_levels += 1;
         self.level_start = EntitySnapshot::take(&self.engine_state.world, self.character);
+        self.level_start_summary = LevelSummary::new(&self.engine_state.world, self.character);
         self.prompts.clear();
         self.sync();
         true

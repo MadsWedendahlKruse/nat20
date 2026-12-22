@@ -9,7 +9,6 @@ use uuid::Uuid;
 use crate::{
     components::{
         ability::{Ability, AbilityScore, AbilityScoreMap},
-        id::ClassId,
         items::money::MonetaryValue,
         level::CharacterLevels,
         level_up::{ChoiceItem, LevelUpDecision, LevelUpPrompt},
@@ -134,18 +133,6 @@ impl LevelUpSession {
         self.pending_prompts.sort_by_key(|p| p.priority());
 
         Ok(())
-    }
-
-    pub fn chosen_class(&self) -> Option<ClassId> {
-        self.decisions.iter().find_map(|d| match d {
-            LevelUpDecision::Choice { selected, .. } => {
-                selected.iter().find_map(|item| match item {
-                    ChoiceItem::Class(class_id) => Some(class_id.clone()),
-                    _ => None,
-                })
-            }
-            _ => None,
-        })
     }
 }
 

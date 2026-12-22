@@ -381,7 +381,6 @@ impl ResourceBudgetKind {
         }
     }
 
-    // TODO: Only used for testing purposes
     pub fn max_uses(&self) -> Vec<ResourceAmount> {
         match self {
             ResourceBudgetKind::Flat(budget) => vec![ResourceAmount::Flat(budget.max_uses_total())],

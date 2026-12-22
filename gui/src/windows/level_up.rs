@@ -18,7 +18,7 @@ use nat20_core::{
         self,
         level_up::{
             draft::CharacterDraft,
-            gains::LevelUpGains,
+            gains::{Change, GainedEffect, LevelUpGains, ResourceChange},
             progress::{DecisionEdit, DecisionProgress, PromptProgress},
         },
     },
@@ -32,7 +32,7 @@ use crate::{
         utils::{
             ImguiRenderable, ImguiRenderableMutWithContext, labels_max_width,
             render_button_disabled_conditionally, render_button_selectable,
-            render_window_at_cursor,
+            render_window_at_cursor, roman_numeral,
         },
     },
     table_with_columns,
@@ -128,8 +128,8 @@ impl ImguiRenderableMutWithContext<(&EngineState, &mut Vec<Command>)> for LevelU
                 // render_species_if_present(ui, world, character);
 
                 systems::helpers::get_component::<CharacterLevels>(world, character).render(ui);
-                // TODO: Include species and subspecies gains
-                if let Some(gains) = self.draft.gains() {
+                let gains = self.draft.gains();
+                if !gains.is_empty() {
                     gains.render(ui);
                 }
                 ui.separator();
@@ -518,29 +518,41 @@ impl ImguiRenderable for LevelUpGains {
     fn render(&self, ui: &imgui::Ui) {
         ui.separator_with_text("Gained this level");
 
-        ui.bullet_text(format!(
-            "Hit Points increased to: {}",
-            self.hit_points.max()
-        ));
+        if let Some(Change { before, after }) = self.max_hit_points {
+            ui.bullet_text(format!("Hit Points: {before} -> {after}"));
+        }
 
         if !self.actions.is_empty() {
             ui.separator();
             for action in &self.actions {
-                ui.bullet_text(format!("Action: {}", action));
+                ui.bullet_text(format!("Action: {action}"));
             }
         }
 
         if !self.effects.is_empty() {
             ui.separator();
-            for effect in &self.effects {
-                ui.bullet_text(format!("Effect: {}", effect));
+            for GainedEffect { effect, replaces } in &self.effects {
+                match replaces {
+                    Some(replaced) => {
+                        ui.bullet_text(format!("Effect: {effect} (replaces {replaced})"))
+                    }
+                    None => ui.bullet_text(format!("Effect: {effect}")),
+                }
             }
         }
 
         if !self.resources.is_empty() {
             ui.separator();
-            for (resource, _amount, _override_existing) in &self.resources {
-                ui.bullet_text(format!("Resource: {}", resource));
+            for ResourceChange {
+                resource,
+                tier,
+                max_uses: Change { before, after },
+            } in &self.resources
+            {
+                let tier = tier
+                    .map(|tier| format!(" {}", roman_numeral(tier)))
+                    .unwrap_or_default();
+                ui.bullet_text(format!("Resource: {resource}{tier}: {before} -> {after}"));
             }
         }
     }

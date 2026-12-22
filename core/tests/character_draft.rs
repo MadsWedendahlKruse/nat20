@@ -6,7 +6,10 @@ mod tests {
             ability::{Ability, AbilityScoreMap},
             damage::DamageType,
             health::hit_points::HitPoints,
-            id::{ClassId, FeatId, Name, SpeciesId, SubclassId, SubspeciesId},
+            id::{
+                BackgroundId, ClassId, EffectId, FeatId, ItemId, Name, ResourceId, SpeciesId,
+                SubclassId, SubspeciesId,
+            },
             level::CharacterLevels,
             level_up::{ChoiceItem, LevelUpDecision, LevelUpPrompt},
             modifier::{FlatModifiable, ModifierSource},
@@ -25,6 +28,7 @@ mod tests {
             self,
             level_up::{
                 draft::CharacterDraft,
+                gains::{Change, GainedEffect, ResourceChange},
                 progress::{DecisionEdit, DecisionProgress, PromptProgress},
                 session::ApplyLevelUpError,
             },
@@ -422,6 +426,144 @@ mod tests {
         // modifier after improvement
         let expected = (10 + 3 * 6 + 4 * (before + 1)) as u32;
         assert_eq!(hit_points(&draft), (expected - 5, expected));
+    }
+
+    fn effect(id: &str) -> EffectId {
+        EffectId::new("nat20_core", id)
+    }
+
+    fn choose_equipment(draft: &mut CharacterDraft, predicate: impl Fn(&[(u8, ItemId)]) -> bool) {
+        let (index, option) = draft
+            .prompts()
+            .iter()
+            .enumerate()
+            .filter(|(_, prompt)| prompt.decision().is_none())
+            .find_map(|(index, prompt)| {
+                let LevelUpPrompt::Choice(spec) = prompt.prompt() else {
+                    return None;
+                };
+                let option = spec.options.iter().find(|option| {
+                    matches!(option, ChoiceItem::Equipment { items, .. } if predicate(items))
+                })?;
+                Some((index, option.clone()))
+            })
+            .expect("No equipment matches");
+        assert!(draft.edit(index, DecisionEdit::ToggleChoice(option)));
+    }
+
+    #[test]
+    fn gains_of_a_new_character_come_from_every_choice() {
+        let mut draft = draft();
+        assert!(draft.gains().is_empty());
+
+        let species = SpeciesId::new("nat20_core", "species.dragonborn");
+        edit_where(
+            &mut draft,
+            |prompt| prompt.prompt() == &LevelUpPrompt::species(),
+            DecisionEdit::ToggleChoice(ChoiceItem::Species(species.clone())),
+        );
+        edit_where(
+            &mut draft,
+            |prompt| prompt.prompt() == &LevelUpPrompt::subspecies(&species),
+            DecisionEdit::ToggleChoice(ChoiceItem::Subspecies(SubspeciesId::new(
+                "nat20_core",
+                "subspecies.dragonborn.white",
+            ))),
+        );
+        assert_eq!(
+            draft.gains().effects,
+            vec![GainedEffect {
+                effect: effect("effect.dragonborn.draconic_ancestry.white"),
+                replaces: None,
+            }]
+        );
+
+        edit_where(
+            &mut draft,
+            |prompt| prompt.prompt() == &LevelUpPrompt::background(),
+            DecisionEdit::ToggleChoice(ChoiceItem::Background(BackgroundId::new(
+                "nat20_core",
+                "background.soldier",
+            ))),
+        );
+        choose_class(&mut draft, fighter());
+        choose_equipment(&mut draft, |items| {
+            items.contains(&(1, ItemId::new("nat20_core", "item.chain_mail")))
+        });
+        // Only the money, since they'd wear the background's clothes instead of the armor
+        choose_equipment(&mut draft, |items| items.is_empty());
+        complete_level(&mut draft);
+
+        let (_, max) = hit_points(&draft);
+        let gains = draft.gains();
+        assert_eq!(
+            gains.max_hit_points,
+            Some(Change {
+                before: 0,
+                after: max
+            })
+        );
+
+        // Wearing the starting equipment isn't something the level gave them
+        let stealth_disadvantage = effect("effect.item.armor_stealth_disadvantage");
+        assert!(
+            systems::effects::effects(&draft.engine_state().world, draft.character())
+                .values()
+                .any(|instance| instance.effect_id == stealth_disadvantage)
+        );
+        assert!(
+            gains
+                .effects
+                .iter()
+                .all(|gained| gained.effect != stealth_disadvantage)
+        );
+
+        // Only what's new counts for the next level
+        assert!(draft.commit_level());
+        let gains = draft.gains();
+        assert_eq!(gains.max_hit_points.unwrap().before, max);
+        assert_eq!(
+            gains.resources,
+            vec![ResourceChange {
+                resource: ResourceId::new("nat20_core", "resource.fighter.action_surge"),
+                tier: None,
+                max_uses: Change {
+                    before: 0,
+                    after: 1
+                },
+            }]
+        );
+    }
+
+    #[test]
+    fn gains_show_what_was_improved() {
+        let gains = |level| {
+            let mut scenario = Scenario::new();
+            scenario
+                .spawn_hero("hero", "hero.fighter")
+                .level(level)
+                .spawn();
+            CharacterDraft::from_character(&scenario.engine_state, scenario.entity("hero")).gains()
+        };
+
+        assert_eq!(
+            gains(3).resources,
+            vec![ResourceChange {
+                resource: ResourceId::new("nat20_core", "resource.fighter.second_wind"),
+                tier: None,
+                max_uses: Change {
+                    before: 2,
+                    after: 3
+                },
+            }]
+        );
+        assert_eq!(
+            gains(10).effects,
+            vec![GainedEffect {
+                effect: effect("effect.fighter.two_extra_attacks"),
+                replaces: Some(effect("effect.extra_attack")),
+            }]
+        );
     }
 
     #[test]
