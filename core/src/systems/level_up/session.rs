@@ -253,8 +253,10 @@ fn resolve_level_up_prompt(
                         );
                     }
                     ChoiceItem::Subclass(subclass_id) => {
-                        systems::class::set_subclass(engine_state, entity, subclass_id)
-                            .map_err(LevelUpPromptError::SetSubclassError)?;
+                        prompts.extend(
+                            systems::class::set_subclass(engine_state, entity, subclass_id)
+                                .map_err(LevelUpPromptError::SetSubclassError)?,
+                        );
                     }
                     ChoiceItem::Species(species_id) => {
                         prompts.extend(systems::species::set_species(

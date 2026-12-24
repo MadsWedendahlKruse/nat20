@@ -517,7 +517,7 @@
                     ]
                 },
                 {
-                    "description": "Which spells there are to choose from depends on the ones picked earlier in the\nlevel, so that's looked up when it's needed",
+                    "description": "Which spells there are to choose from depends on the ones picked earlier\nin the level, so that's looked up when it's needed",
                     "type": "object",
                     "properties": {
                         "replace_spells": {

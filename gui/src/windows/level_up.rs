@@ -169,7 +169,7 @@ impl ImguiRenderableMutWithContext<(&EngineState, &mut Vec<Command>)> for LevelU
                     self.draft.edit(index, edit);
                 }
 
-                let draft_complete = !self.draft.is_level_complete();
+                let draft_incomplete = !self.draft.is_level_complete();
                 let tooltip = "Please complete all required choices before proceeding.";
 
                 ui.separator();
@@ -180,7 +180,7 @@ impl ImguiRenderableMutWithContext<(&EngineState, &mut Vec<Command>)> for LevelU
                             ui,
                             "Level Up",
                             [200.0, 30.0],
-                            draft_complete,
+                            draft_incomplete,
                             tooltip,
                         ) {
                             self.select_first_tab = self.draft.commit_level();
@@ -191,7 +191,7 @@ impl ImguiRenderableMutWithContext<(&EngineState, &mut Vec<Command>)> for LevelU
                             ui,
                             "Finish Character Creation",
                             [200.0, 30.0],
-                            draft_complete,
+                            draft_incomplete,
                             tooltip,
                         ) && let Some(template) = self.draft.template()
                         {
@@ -210,7 +210,7 @@ impl ImguiRenderableMutWithContext<(&EngineState, &mut Vec<Command>)> for LevelU
                             ui,
                             "Finish Level",
                             [200.0, 30.0],
-                            draft_complete || in_combat,
+                            draft_incomplete || in_combat,
                             if in_combat {
                                 "You can't level up in combat. Your choices are kept until it's over."
                             } else {
