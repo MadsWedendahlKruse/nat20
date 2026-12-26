@@ -343,6 +343,9 @@ pub enum ActionPayloadComponentDefinition {
     Healing {
         healing: HealEquation,
     },
+    Revive {
+        revive: HealEquation,
+    },
     Reaction {
         reaction: ReactionBodyDefinition,
     },
@@ -374,6 +377,9 @@ impl From<ActionPayloadComponentDefinition> for ActionPayloadComponent {
             }
             ActionPayloadComponentDefinition::Healing { healing } => {
                 ActionPayloadComponent::Healing(healing.function)
+            }
+            ActionPayloadComponentDefinition::Revive { revive } => {
+                ActionPayloadComponent::Revive(revive.function)
             }
             ActionPayloadComponentDefinition::Reaction { reaction } => {
                 ActionPayloadComponent::Reaction(reaction.into())

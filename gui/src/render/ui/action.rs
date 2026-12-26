@@ -193,6 +193,20 @@ impl ImguiRenderableWithContext<(&World, Entity, &ActionContext, Option<&ActionV
                         .render(ui);
                         healing.render_with_context(ui, ModifierRenderMode::List(true));
                     }
+                    ActionPayloadComponent::Revive(hit_points) => {
+                        let hit_points = hit_points(world, entity, action_context);
+                        let (min, max) = (hit_points.min(), hit_points.max());
+                        let amount = if min == max {
+                            format!("{min} HP")
+                        } else {
+                            format!("{min}-{max} HP")
+                        };
+                        TextSegments::new(vec![
+                            ("Revives with".to_string(), TextKind::Normal),
+                            (amount, TextKind::Healing),
+                        ])
+                        .render(ui);
+                    }
                     ActionPayloadComponent::Reaction(_) => { /* Not sure what (if anything) to render here */
                     }
                     ActionPayloadComponent::Displacement(displacement) => {
@@ -468,6 +482,14 @@ impl ImguiRenderableWithContext<(&EngineState, Option<&EntityIdentifier>, &str)>
                         .render(ui);
                     });
                 }
+            }
+            ActionResultComponent::Revive(revive) => {
+                TextSegments::new(vec![
+                    (target_name, TextKind::Target),
+                    ("was revived with", TextKind::Normal),
+                    (&format!("{} HP", revive.healing.total()), TextKind::Healing),
+                ])
+                .render(ui);
             }
             ActionResultComponent::Reaction(reaction) => {
                 let Some(actor) = actor else {

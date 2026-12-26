@@ -1,17 +1,21 @@
 //! Casts every spell in the registry, so new ones don't need a test just to know that
 //! they work. Whether e.g. the damage is right has to be checked against the SRD.
 
-use std::panic::{self, AssertUnwindSafe};
+use std::{
+    collections::HashSet,
+    panic::{self, AssertUnwindSafe},
+};
 
 use nat20_core::{
     components::{
         ability::Ability,
         actions::{
             action::{ActionContext, ActionKind, ActionResultComponent, EffectResultKind},
-            targeting::{AreaFilter, TargetingKind},
+            targeting::{AreaFilter, EntityFilter, TargetingKind},
         },
         d20::{D20CheckKind, D20CheckOutcome},
         damage::{AttackSource, DamageType},
+        health::life_state::LifeState,
         id::{ActionVariantId, ItemId},
         resource::ResourceAmount,
         saving_throw::SavingThrowKind,
@@ -68,6 +72,7 @@ fn had_effect(component: &ActionResultComponent) -> bool {
         ActionResultComponent::Damage(damage) => damage.damage_taken.is_some(),
         ActionResultComponent::Effect(effect) => effect.result != EffectResultKind::None,
         ActionResultComponent::Healing(healing) => healing.healing.total() > 0,
+        ActionResultComponent::Revive(revive) => revive.new_life_state.is_some(),
         ActionResultComponent::Displacement(displacement) => displacement.is_some(),
         ActionResultComponent::Reaction(_) | ActionResultComponent::Script(_) => true,
     }
@@ -92,6 +97,12 @@ fn cast(spell: &Spell, variant: Option<&ActionVariantId>) {
         action.id(),
         &ActionContext::spell(spell.id().clone(), source, spell.base_level()),
     );
+    if targeting
+        .allowed_entities
+        .contains(&EntityFilter::LifeStates(HashSet::from([LifeState::Dead])))
+    {
+        scenario.probe(TARGET).kill_outright();
+    }
     let costs = action
         .resource_cost()
         .iter()

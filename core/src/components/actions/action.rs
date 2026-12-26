@@ -497,6 +497,7 @@ pub enum ActionPayloadComponent {
     },
     Effect(EffectInstanceTemplate),
     Healing(Arc<HealingFunction>),
+    Revive(Arc<HealingFunction>),
     Reaction(ReactionBody),
     Displacement(Arc<DisplacementFunction>),
     Script(ScriptId),
@@ -713,6 +714,7 @@ pub enum ActionResultComponent {
     Damage(DamageResult),
     Effect(EffectResult),
     Healing(HealingResult),
+    Revive(HealingResult),
     Reaction(ReactionResult),
     Displacement(Option<Displacement>),
     Script(bool),
@@ -756,7 +758,8 @@ impl ActionResult {
             .iter()
             .filter_map(|component| match component {
                 ActionResultComponent::Damage(damage) => damage.new_life_state,
-                ActionResultComponent::Healing(healing) => healing.new_life_state,
+                ActionResultComponent::Healing(healing)
+                | ActionResultComponent::Revive(healing) => healing.new_life_state,
                 _ => None,
             })
     }

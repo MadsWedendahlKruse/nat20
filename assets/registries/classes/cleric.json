@@ -101,6 +101,7 @@
             "nat20_core::spell.healing_word",
             "nat20_core::spell.hold_person",
             "nat20_core::spell.inflict_wounds",
+            "nat20_core::spell.revivify",
             "nat20_core::spell.sacred_flame"
         ]
     },

@@ -19,7 +19,10 @@ use crate::{
         damage::{
             DamageComponent, DamageComponentResult, DamageResistances, DamageRollResult, DamageType,
         },
-        health::{hit_points::HitPoints, life_state::LifeState},
+        health::{
+            hit_points::HitPoints,
+            life_state::{DEATH_SAVING_THROW_FAILURE_THRESHOLD, LifeState},
+        },
         id::{
             ActionId, ActionVariantId, EffectId, EntityIdentifier, FactionId, ItemId, ResourceId,
         },
@@ -828,13 +831,28 @@ impl ScenarioProbe<'_> {
         self.damage(1_000_000, DamageType::default())
     }
 
-    /// Stands in for a revive payload, which doesn't exist yet: back to full HP
-    /// and `LifeState::Normal`, whatever state the creature was in
+    /// Also kills creatures that `kill` only knocks unconscious
+    pub fn kill_outright(&mut self) -> &mut Self {
+        // Each hit while unconscious is a failed death save
+        for _ in 0..=DEATH_SAVING_THROW_FAILURE_THRESHOLD {
+            self.kill();
+        }
+        self.assert_life_state(LifeState::Dead)
+    }
+
+    /// Brings a dead creature back with full HP
+    #[track_caller]
     pub fn revive(&mut self) -> &mut Self {
         let entity = self.entity();
-        let world = &mut self.scenario.engine_state.world;
-        systems::helpers::set_component(world, entity, LifeState::Normal);
-        let _ = systems::health::heal_full(world, entity);
+        let max_hp = self.max_hp();
+        systems::health::revive(&mut self.scenario.engine_state.world, entity, max_hp)
+            .expect("Only a dead creature can be revived");
+        self
+    }
+
+    #[track_caller]
+    pub fn assert_life_state(&mut self, expected: LifeState) -> &mut Self {
+        self.component(|life_state: &LifeState| assert_eq!(*life_state, expected));
         self
     }
 

@@ -51,7 +51,7 @@ pub fn recommeneded_target_attitude(
                             EffectKind::Debuff => Attitude::Hostile,
                         };
                     }
-                    ActionPayloadComponent::Healing(_) => {
+                    ActionPayloadComponent::Healing(_) | ActionPayloadComponent::Revive(_) => {
                         return Attitude::Friendly;
                     }
                     ActionPayloadComponent::Reaction(_) => {

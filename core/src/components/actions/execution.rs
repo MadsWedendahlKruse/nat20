@@ -595,6 +595,7 @@ enum PayloadResult {
     /// None: the condition failed and there is no fallback damage
     Damage(Option<DamageRollResult>),
     Healing(ModifierResult),
+    Revive(ModifierResult),
     /// None: the condition failed, so the effect is not applied
     Effect(Option<EffectInstanceTemplate>),
     Reaction,
@@ -747,6 +748,13 @@ impl StepComponent {
                 true
             }
 
+            ActionPayloadComponent::Revive(healing) => {
+                let hit_points =
+                    healing(&engine_state.world, action.actor.id(), &action.context).evaluate();
+                self.payload_result = Awaitable::Ready(PayloadResult::Revive(hit_points));
+                true
+            }
+
             ActionPayloadComponent::Effect(effect) => {
                 let effect = resolution.is_success().then(|| effect.clone());
                 self.payload_result = Awaitable::Ready(PayloadResult::Effect(effect));
@@ -794,6 +802,9 @@ impl StepComponent {
             }
             PayloadResult::Healing(healing_amount) => {
                 Self::apply_healing(engine_state, target, healing_amount)
+            }
+            PayloadResult::Revive(hit_points) => {
+                Self::apply_revive(engine_state, target, hit_points)
             }
             PayloadResult::Effect(effect) => {
                 let ActionPayloadComponent::Effect(template) = &self.payload else {
@@ -871,6 +882,20 @@ impl StepComponent {
 
         ActionResultComponent::Healing(HealingResult {
             healing: healing_amount,
+            new_life_state,
+        })
+    }
+
+    fn apply_revive(
+        engine_state: &mut EngineState,
+        target: Entity,
+        hit_points: ModifierResult,
+    ) -> ActionResultComponent {
+        let new_life_state =
+            systems::health::revive(&mut engine_state.world, target, hit_points.total() as u32);
+
+        ActionResultComponent::Revive(HealingResult {
+            healing: hit_points,
             new_life_state,
         })
     }

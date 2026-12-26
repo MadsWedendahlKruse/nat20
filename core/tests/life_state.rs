@@ -105,18 +105,79 @@ fn resting_does_not_revive_the_dead() {
         .level(1)
         .spawn();
 
-    // The first kill knocks them unconscious, and each hit after that is a failed
-    // death save
-    let mut fighter = scenario.probe("fighter");
-    for _ in 0..4 {
-        fighter.kill();
-    }
-    fighter.component(|life_state: &LifeState| assert_eq!(*life_state, LifeState::Dead));
-    fighter.rest(RestKind::Long).assert_hp(Operator::Equal(0));
-    // drop(fighter);
+    scenario
+        .probe("fighter")
+        .kill_outright()
+        .rest(RestKind::Long)
+        .assert_hp(Operator::Equal(0));
 
     scenario
         .event_filter()
         .life_state_changed("fighter", LifeState::Normal)
         .assert_event_count(0);
+}
+
+fn scenario_with_cleric() -> Scenario {
+    let mut scenario = Scenario::new();
+    scenario
+        .spawn_hero("cleric", "hero.cleric")
+        .level(5)
+        .position([0.0, 0.0, 0.0], true)
+        .spawn();
+    scenario
+        .spawn_hero("fighter", "hero.fighter")
+        .level(1)
+        .position([1.0, 0.0, 0.0], true)
+        .spawn();
+    scenario
+}
+
+#[test]
+fn a_revived_creature_gets_its_next_turn() {
+    let mut scenario = scenario_with_cleric();
+    scenario
+        .encounter()
+        .initiative_order(vec!["cleric", "fighter"])
+        .build();
+    scenario.probe("fighter").kill_outright();
+
+    // The dead don't get a turn
+    scenario.probe("cleric").end_turn();
+    scenario
+        .probe("cleric")
+        .act("action.revivify")
+        .target_entity("fighter")
+        .perform();
+
+    scenario
+        .probe("fighter")
+        .assert_life_state(LifeState::Normal)
+        .assert_hp(Operator::Equal(1));
+    scenario
+        .event_filter()
+        .life_state_changed("fighter", LifeState::Normal)
+        .parent(EventKindTag::ActionResult)
+        .assert_event_count(1);
+
+    // Panics if it isn't their turn
+    scenario.probe("cleric").end_turn();
+    scenario.probe("fighter").end_turn();
+}
+
+#[test]
+fn only_the_dead_can_be_revived() {
+    let mut scenario = scenario_with_cleric();
+    let fighter = scenario.target("fighter");
+    let usable = |scenario: &mut Scenario| {
+        scenario
+            .probe("cleric")
+            .usable_on("action.revivify", fighter.clone())
+            .is_ok()
+    };
+
+    assert!(!usable(&mut scenario));
+    scenario.probe("fighter").kill();
+    assert!(!usable(&mut scenario));
+    scenario.probe("fighter").kill_outright();
+    assert!(usable(&mut scenario));
 }

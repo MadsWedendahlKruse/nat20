@@ -837,6 +837,12 @@ pub mod creatures {
                         "nat20_core",
                         "class.cleric",
                     ))),
+                    LevelUpDecision::spells(
+                        "choice.spells",
+                        &ClassId::new("nat20_core", "class.cleric"),
+                        &None,
+                        vec![SpellId::new("nat20_core", "spell.revivify")],
+                    ),
                 ],
             }
         }

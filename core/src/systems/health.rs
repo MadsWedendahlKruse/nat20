@@ -62,6 +62,21 @@ pub fn heal_full(world: &mut World, target: Entity) -> Option<LifeState> {
     None
 }
 
+/// The only way back from `LifeState::Dead`, and it does nothing to anyone who's
+/// still alive.
+pub fn revive(world: &mut World, target: Entity, amount: u32) -> Option<LifeState> {
+    let (hit_points, life_state) = world
+        .query_one_mut::<(&mut HitPoints, &mut LifeState)>(target)
+        .ok()?;
+    if *life_state != LifeState::Dead {
+        return None;
+    }
+
+    hit_points.heal(amount);
+    *life_state = LifeState::Normal;
+    Some(LifeState::Normal)
+}
+
 pub fn damage(
     engine_state: &mut EngineState,
     target: Entity,
