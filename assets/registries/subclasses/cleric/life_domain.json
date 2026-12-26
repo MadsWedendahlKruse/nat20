@@ -1,0 +1,6 @@
+{
+    "id": "nat20_core::subclass.cleric.life_domain",
+    "base": {
+        "effects_by_level": {}
+    }
+}

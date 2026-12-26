@@ -787,6 +787,7 @@ mod tests {
     /// There are fewer spells than a level 20 character should know. Warlocks can also
     /// replace a spell every level, but don't have to.
     #[rstest]
+    #[case("class.cleric")]
     #[case("class.warlock")]
     #[case("class.wizard")]
     fn spellcasters_can_reach_max_level(#[case] class: &str) {
@@ -802,6 +803,37 @@ mod tests {
 
     fn spell(id: &str) -> SpellId {
         SpellId::new("nat20_core", format!("spell.{id}"))
+    }
+
+    fn offers_spell(draft: &CharacterDraft, id: &str) -> bool {
+        draft.prompts().iter().any(|prompt| match prompt.prompt() {
+            LevelUpPrompt::Choice(spec) => spec
+                .options
+                .iter()
+                .any(|item| matches!(item, ChoiceItem::Spell(offered, _) if offered == &spell(id))),
+            _ => false,
+        })
+    }
+
+    /// Clerics know their entire spell list, but that doesn't mean there's nothing to choose
+    #[test]
+    fn spells_from_a_known_class_list_are_chosen_once() {
+        let mut draft = draft();
+        choose_class(&mut draft, ClassId::new("nat20_core", "class.cleric"));
+        // There are no level 2 spell slots yet
+        assert!(!offers_spell(&draft, "hold_person"));
+        for id in ["sacred_flame", "cure_wounds"] {
+            learn(&mut draft, id);
+        }
+
+        for _ in 1..3 {
+            complete_level(&mut draft);
+            assert!(draft.commit_level());
+        }
+        assert!(offers_spell(&draft, "hold_person"));
+        for id in ["sacred_flame", "cure_wounds"] {
+            assert!(!offers_spell(&draft, id));
+        }
     }
 
     fn is_replace_spells(prompt: &PromptProgress) -> bool {

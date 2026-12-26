@@ -1,0 +1,21 @@
+{
+    "id": "nat20_core::effect.spell.guiding_bolt",
+    "kind": "debuff",
+    "description": "The next attack roll made against you has Advantage.",
+    "on_attacked": [
+        {
+            "modifier": "advantage"
+        }
+    ],
+    "end_conditions": [
+        {
+            "event_filter": {
+                "d20_check": {
+                    "kind": "attack_roll",
+                    "against": "target"
+                }
+            },
+            "on_trigger": "remove"
+        }
+    ]
+}

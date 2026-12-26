@@ -1675,6 +1675,12 @@ impl ScenarioEventFilterBuilder<'_> {
         self
     }
 
+    pub fn heal_roll(mut self, target: impl Into<String>, healing: ModifierMap) -> Self {
+        let target = self.scenario.entity(&target.into());
+        self.kind = Some(EventFilterKind::HealRoll { target, healing });
+        self
+    }
+
     pub fn life_state_changed(mut self, entity: impl Into<String>, new_state: LifeState) -> Self {
         let entity = self.scenario.entity(&entity.into());
         self.kind = Some(EventFilterKind::LifeStateChanged { entity, new_state });
@@ -1822,6 +1828,10 @@ pub enum EventFilterKind {
         target: Entity,
         damage: DamageComponent,
     },
+    HealRoll {
+        target: Entity,
+        healing: ModifierMap,
+    },
     LifeStateChanged {
         entity: Entity,
         new_state: LifeState,
@@ -1917,6 +1927,17 @@ impl EventFilterKind {
                 }
 
                 false
+            }
+
+            (
+                EventFilterKind::HealRoll { target, healing },
+                EventKind::ActionResult { result, .. },
+            ) => {
+                return result.target.id() == *target
+                    && result.components().iter().any(|component| {
+                        matches!(component, ActionResultComponent::Healing(result)
+                            if result.healing.matches_map(healing))
+                    });
             }
 
             (

@@ -1,0 +1,21 @@
+{
+    "item": {
+        "id": "nat20_core::item.mace",
+        "name": "Mace",
+        "description": "A simple bludgeoning weapon, effective in melee combat.",
+        "weight": "4 lb",
+        "value": "5 GP",
+        "rarity": "common"
+    },
+    "category": "simple",
+    "kind": "melee",
+    "properties": [],
+    "damage": [
+        [
+            "1d6",
+            "bludgeoning"
+        ]
+    ],
+    "extra_weapon_actions": [],
+    "effects": []
+}

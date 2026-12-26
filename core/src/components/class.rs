@@ -78,12 +78,13 @@ pub enum CastingReadinessModel {
 }
 
 /// Defines how a class gains spellcasting abilities.
+// TODO: Should each class just define how many spell slots they get?
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum SpellcastingProgression {
     /// Full spellcasting progression, e.g. Wizard.
     Full,
-    /// Half spellcasting progression, e.g. Cleric.
+    /// Half spellcasting progression, e.g. Ranger.
     Half,
     /// Third spellcasting progression, e.g. Bard.
     Third,

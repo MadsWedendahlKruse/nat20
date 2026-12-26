@@ -460,10 +460,10 @@ fn handle_ai(engine_state: &mut EngineState, entity: Entity) {
             let result = engine_state.submit_activity(activity);
             info!("AI submitted activity: {:?}", result);
         } else {
+            let result = systems::combat::end_turn(engine_state, entity);
             info!(
                 "Entity {:?} has no decided activity, ending turn: {:?}",
-                entity,
-                systems::combat::end_turn(engine_state, entity)
+                entity, result
             );
         }
     }

@@ -12,10 +12,9 @@ use crate::{
     components::{
         actions::action::{ActionContext, DamageFunction, HealingFunction},
         damage::{DamageRoll, DamageType},
-        modifier::{ModifierMap, ModifierSource},
     },
     registry::serialize::{
-        parser::{Evaluable, Parser},
+        parser::Parser,
         schema::{EXPRESSION_VARIABLES_DOC, impl_string_schema},
         variables::PARSER_VARIABLES,
     },
@@ -85,13 +84,10 @@ impl FromStr for DamageEquation {
         if let Ok(modifier_expression) = Parser::new(dice_part).parse_modifier_expression() {
             let function = Arc::new(
                 move |world: &World, entity: Entity, action_context: &ActionContext| {
-                    let modifier = modifier_expression
-                        .evaluate(world, entity, action_context, &PARSER_VARIABLES)
+                    let damage = modifier_expression
+                        .evaluate_by_source(world, entity, action_context, &PARSER_VARIABLES)
                         .unwrap();
-                    DamageRoll::new(
-                        ModifierMap::from(ModifierSource::Base, modifier),
-                        damage_type,
-                    )
+                    DamageRoll::new(damage, damage_type)
                 },
             );
 
@@ -141,12 +137,9 @@ impl FromStr for HealEquation {
         if let Ok(modifier_expression) = Parser::new(s).parse_modifier_expression() {
             let function = Arc::new(
                 move |world: &World, entity: Entity, action_context: &ActionContext| {
-                    ModifierMap::from(
-                        ModifierSource::Base,
-                        modifier_expression
-                            .evaluate(world, entity, action_context, &PARSER_VARIABLES)
-                            .unwrap(),
-                    )
+                    modifier_expression
+                        .evaluate_by_source(world, entity, action_context, &PARSER_VARIABLES)
+                        .unwrap()
                 },
             );
 

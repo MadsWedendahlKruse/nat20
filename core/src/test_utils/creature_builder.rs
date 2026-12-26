@@ -25,6 +25,7 @@ pub static HERO_TEMPLATES: LazyLock<BTreeMap<&'static str, CharacterTemplate>> =
     LazyLock::new(|| {
         BTreeMap::from([
             ("hero.barbarian", heroes::barbarian(1)),
+            ("hero.cleric", heroes::cleric(1)),
             ("hero.fighter", heroes::fighter(1)),
             ("hero.wizard", heroes::wizard(1)),
             ("hero.warlock", heroes::warlock(1)),

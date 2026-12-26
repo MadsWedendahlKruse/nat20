@@ -178,7 +178,7 @@
                     ]
                 },
                 "weight": {
-                    "description": "`<integer expression> <unit>` (e.g. `10 + spell_level ft` for a length) where the unit is one of `kg`/`kilogram(s)`, `lb`/`pound(s)`. Expressions may use the variables `spell_level`, `caster_level`, `character_level` and `<class>.level` (e.g. `class.wizard.level`).",
+                    "description": "`<integer expression> <unit>` (e.g. `10 + spell_level ft` for a length) where the unit is one of `kg`/`kilogram(s)`, `lb`/`pound(s)`. Expressions may use the variables `spell_level`, `caster_level`, `character_level`, `<class>.level` (e.g. `class.wizard.level`), `<ability>.modifier` (e.g. `wisdom.modifier`) and `spellcasting_ability.modifier`.",
                     "type": "string"
                 }
             },

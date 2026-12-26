@@ -256,7 +256,7 @@
                     "type": "object",
                     "properties": {
                         "damage": {
-                            "description": "Damage roll: `<dice expression>;<damage type>` (e.g. `8d6;fire`, `(1 + spell_level)d6;cold`) or `attack_context` to derive the damage roll from the used attack context. Expressions may use the variables `spell_level`, `caster_level`, `character_level` and `<class>.level` (e.g. `class.wizard.level`).",
+                            "description": "Damage roll: `<dice expression>;<damage type>` (e.g. `8d6;fire`, `(1 + spell_level)d6;cold`) or `attack_context` to derive the damage roll from the used attack context. Expressions may use the variables `spell_level`, `caster_level`, `character_level`, `<class>.level` (e.g. `class.wizard.level`), `<ability>.modifier` (e.g. `wisdom.modifier`) and `spellcasting_ability.modifier`.",
                             "type": "string",
                             "examples": [
                                 "8d6;fire",
@@ -283,7 +283,7 @@
                     "type": "object",
                     "properties": {
                         "damage": {
-                            "description": "Damage roll: `<dice expression>;<damage type>` (e.g. `8d6;fire`, `(1 + spell_level)d6;cold`) or `attack_context` to derive the damage roll from the used attack context. Expressions may use the variables `spell_level`, `caster_level`, `character_level` and `<class>.level` (e.g. `class.wizard.level`).",
+                            "description": "Damage roll: `<dice expression>;<damage type>` (e.g. `8d6;fire`, `(1 + spell_level)d6;cold`) or `attack_context` to derive the damage roll from the used attack context. Expressions may use the variables `spell_level`, `caster_level`, `character_level`, `<class>.level` (e.g. `class.wizard.level`), `<ability>.modifier` (e.g. `wisdom.modifier`) and `spellcasting_ability.modifier`.",
                             "type": "string",
                             "examples": [
                                 "8d6;fire",
@@ -311,7 +311,7 @@
                     "type": "object",
                     "properties": {
                         "healing": {
-                            "description": "Healing roll as a dice expression. Expressions may use the variables `spell_level`, `caster_level`, `character_level` and `<class>.level` (e.g. `class.wizard.level`).",
+                            "description": "Healing roll as a dice expression. Expressions may use the variables `spell_level`, `caster_level`, `character_level`, `<class>.level` (e.g. `class.wizard.level`), `<ability>.modifier` (e.g. `wisdom.modifier`) and `spellcasting_ability.modifier`.",
                             "type": "string",
                             "examples": [
                                 "1d8 + spell_level",
@@ -507,7 +507,7 @@
                             "type": "object",
                             "properties": {
                                 "radius": {
-                                    "description": "`<integer expression> <unit>` (e.g. `10 + spell_level ft` for a length) where the unit is one of `m`/`meter(s)`, `ft`/`foot`/`feet`. Expressions may use the variables `spell_level`, `caster_level`, `character_level` and `<class>.level` (e.g. `class.wizard.level`).",
+                                    "description": "`<integer expression> <unit>` (e.g. `10 + spell_level ft` for a length) where the unit is one of `m`/`meter(s)`, `ft`/`foot`/`feet`. Expressions may use the variables `spell_level`, `caster_level`, `character_level`, `<class>.level` (e.g. `class.wizard.level`), `<ability>.modifier` (e.g. `wisdom.modifier`) and `spellcasting_ability.modifier`.",
                                     "type": "string"
                                 }
                             },
@@ -528,11 +528,11 @@
                             "type": "object",
                             "properties": {
                                 "angle": {
-                                    "description": "`<integer expression> <unit>` (e.g. `10 + spell_level ft` for a length) where the unit is one of `deg`/`degree(s)`, `rad`/`radian(s)`. Expressions may use the variables `spell_level`, `caster_level`, `character_level` and `<class>.level` (e.g. `class.wizard.level`).",
+                                    "description": "`<integer expression> <unit>` (e.g. `10 + spell_level ft` for a length) where the unit is one of `deg`/`degree(s)`, `rad`/`radian(s)`. Expressions may use the variables `spell_level`, `caster_level`, `character_level`, `<class>.level` (e.g. `class.wizard.level`), `<ability>.modifier` (e.g. `wisdom.modifier`) and `spellcasting_ability.modifier`.",
                                     "type": "string"
                                 },
                                 "length": {
-                                    "description": "`<integer expression> <unit>` (e.g. `10 + spell_level ft` for a length) where the unit is one of `m`/`meter(s)`, `ft`/`foot`/`feet`. Expressions may use the variables `spell_level`, `caster_level`, `character_level` and `<class>.level` (e.g. `class.wizard.level`).",
+                                    "description": "`<integer expression> <unit>` (e.g. `10 + spell_level ft` for a length) where the unit is one of `m`/`meter(s)`, `ft`/`foot`/`feet`. Expressions may use the variables `spell_level`, `caster_level`, `character_level`, `<class>.level` (e.g. `class.wizard.level`), `<ability>.modifier` (e.g. `wisdom.modifier`) and `spellcasting_ability.modifier`.",
                                     "type": "string"
                                 }
                             },
@@ -554,7 +554,7 @@
                             "type": "object",
                             "properties": {
                                 "side": {
-                                    "description": "`<integer expression> <unit>` (e.g. `10 + spell_level ft` for a length) where the unit is one of `m`/`meter(s)`, `ft`/`foot`/`feet`. Expressions may use the variables `spell_level`, `caster_level`, `character_level` and `<class>.level` (e.g. `class.wizard.level`).",
+                                    "description": "`<integer expression> <unit>` (e.g. `10 + spell_level ft` for a length) where the unit is one of `m`/`meter(s)`, `ft`/`foot`/`feet`. Expressions may use the variables `spell_level`, `caster_level`, `character_level`, `<class>.level` (e.g. `class.wizard.level`), `<ability>.modifier` (e.g. `wisdom.modifier`) and `spellcasting_ability.modifier`.",
                                     "type": "string"
                                 }
                             },
@@ -575,11 +575,11 @@
                             "type": "object",
                             "properties": {
                                 "height": {
-                                    "description": "`<integer expression> <unit>` (e.g. `10 + spell_level ft` for a length) where the unit is one of `m`/`meter(s)`, `ft`/`foot`/`feet`. Expressions may use the variables `spell_level`, `caster_level`, `character_level` and `<class>.level` (e.g. `class.wizard.level`).",
+                                    "description": "`<integer expression> <unit>` (e.g. `10 + spell_level ft` for a length) where the unit is one of `m`/`meter(s)`, `ft`/`foot`/`feet`. Expressions may use the variables `spell_level`, `caster_level`, `character_level`, `<class>.level` (e.g. `class.wizard.level`), `<ability>.modifier` (e.g. `wisdom.modifier`) and `spellcasting_ability.modifier`.",
                                     "type": "string"
                                 },
                                 "radius": {
-                                    "description": "`<integer expression> <unit>` (e.g. `10 + spell_level ft` for a length) where the unit is one of `m`/`meter(s)`, `ft`/`foot`/`feet`. Expressions may use the variables `spell_level`, `caster_level`, `character_level` and `<class>.level` (e.g. `class.wizard.level`).",
+                                    "description": "`<integer expression> <unit>` (e.g. `10 + spell_level ft` for a length) where the unit is one of `m`/`meter(s)`, `ft`/`foot`/`feet`. Expressions may use the variables `spell_level`, `caster_level`, `character_level`, `<class>.level` (e.g. `class.wizard.level`), `<ability>.modifier` (e.g. `wisdom.modifier`) and `spellcasting_ability.modifier`.",
                                     "type": "string"
                                 }
                             },
@@ -601,11 +601,11 @@
                             "type": "object",
                             "properties": {
                                 "length": {
-                                    "description": "`<integer expression> <unit>` (e.g. `10 + spell_level ft` for a length) where the unit is one of `m`/`meter(s)`, `ft`/`foot`/`feet`. Expressions may use the variables `spell_level`, `caster_level`, `character_level` and `<class>.level` (e.g. `class.wizard.level`).",
+                                    "description": "`<integer expression> <unit>` (e.g. `10 + spell_level ft` for a length) where the unit is one of `m`/`meter(s)`, `ft`/`foot`/`feet`. Expressions may use the variables `spell_level`, `caster_level`, `character_level`, `<class>.level` (e.g. `class.wizard.level`), `<ability>.modifier` (e.g. `wisdom.modifier`) and `spellcasting_ability.modifier`.",
                                     "type": "string"
                                 },
                                 "width": {
-                                    "description": "`<integer expression> <unit>` (e.g. `10 + spell_level ft` for a length) where the unit is one of `m`/`meter(s)`, `ft`/`foot`/`feet`. Expressions may use the variables `spell_level`, `caster_level`, `character_level` and `<class>.level` (e.g. `class.wizard.level`).",
+                                    "description": "`<integer expression> <unit>` (e.g. `10 + spell_level ft` for a length) where the unit is one of `m`/`meter(s)`, `ft`/`foot`/`feet`. Expressions may use the variables `spell_level`, `caster_level`, `character_level`, `<class>.level` (e.g. `class.wizard.level`), `<ability>.modifier` (e.g. `wisdom.modifier`) and `spellcasting_ability.modifier`.",
                                     "type": "string"
                                 }
                             },
@@ -706,7 +706,7 @@
                     "type": "object",
                     "properties": {
                         "custom": {
-                            "description": "Damage roll: `<dice expression>;<damage type>` (e.g. `8d6;fire`, `(1 + spell_level)d6;cold`) or `attack_context` to derive the damage roll from the used attack context. Expressions may use the variables `spell_level`, `caster_level`, `character_level` and `<class>.level` (e.g. `class.wizard.level`).",
+                            "description": "Damage roll: `<dice expression>;<damage type>` (e.g. `8d6;fire`, `(1 + spell_level)d6;cold`) or `attack_context` to derive the damage roll from the used attack context. Expressions may use the variables `spell_level`, `caster_level`, `character_level`, `<class>.level` (e.g. `class.wizard.level`), `<ability>.modifier` (e.g. `wisdom.modifier`) and `spellcasting_ability.modifier`.",
                             "type": "string",
                             "examples": [
                                 "8d6;fire",
@@ -758,7 +758,7 @@
                             "type": "object",
                             "properties": {
                                 "distance": {
-                                    "description": "`<integer expression> <unit>` (e.g. `10 + spell_level ft` for a length) where the unit is one of `m`/`meter(s)`, `ft`/`foot`/`feet`. Expressions may use the variables `spell_level`, `caster_level`, `character_level` and `<class>.level` (e.g. `class.wizard.level`).",
+                                    "description": "`<integer expression> <unit>` (e.g. `10 + spell_level ft` for a length) where the unit is one of `m`/`meter(s)`, `ft`/`foot`/`feet`. Expressions may use the variables `spell_level`, `caster_level`, `character_level`, `<class>.level` (e.g. `class.wizard.level`), `<ability>.modifier` (e.g. `wisdom.modifier`) and `spellcasting_ability.modifier`.",
                                     "type": "string"
                                 }
                             },
@@ -779,7 +779,7 @@
                             "type": "object",
                             "properties": {
                                 "distance": {
-                                    "description": "`<integer expression> <unit>` (e.g. `10 + spell_level ft` for a length) where the unit is one of `m`/`meter(s)`, `ft`/`foot`/`feet`. Expressions may use the variables `spell_level`, `caster_level`, `character_level` and `<class>.level` (e.g. `class.wizard.level`).",
+                                    "description": "`<integer expression> <unit>` (e.g. `10 + spell_level ft` for a length) where the unit is one of `m`/`meter(s)`, `ft`/`foot`/`feet`. Expressions may use the variables `spell_level`, `caster_level`, `character_level`, `<class>.level` (e.g. `class.wizard.level`), `<ability>.modifier` (e.g. `wisdom.modifier`) and `spellcasting_ability.modifier`.",
                                     "type": "string"
                                 }
                             },
@@ -1319,7 +1319,7 @@
                             "type": "object",
                             "properties": {
                                 "launch_velocity": {
-                                    "description": "`<integer expression> <unit>` (e.g. `10 + spell_level ft` for a length) where the unit is one of `m/s`, `ft/s`, `km/h`, `mph`. Expressions may use the variables `spell_level`, `caster_level`, `character_level` and `<class>.level` (e.g. `class.wizard.level`).",
+                                    "description": "`<integer expression> <unit>` (e.g. `10 + spell_level ft` for a length) where the unit is one of `m/s`, `ft/s`, `km/h`, `mph`. Expressions may use the variables `spell_level`, `caster_level`, `character_level`, `<class>.level` (e.g. `class.wizard.level`), `<ability>.modifier` (e.g. `wisdom.modifier`) and `spellcasting_ability.modifier`.",
                                     "type": "string"
                                 }
                             },
@@ -1366,7 +1366,7 @@
                                     "$ref": "#/definitions/TrajectoryTemplateDefinition"
                                 },
                                 "velocity": {
-                                    "description": "`<integer expression> <unit>` (e.g. `10 + spell_level ft` for a length) where the unit is one of `m/s`, `ft/s`, `km/h`, `mph`. Expressions may use the variables `spell_level`, `caster_level`, `character_level` and `<class>.level` (e.g. `class.wizard.level`).",
+                                    "description": "`<integer expression> <unit>` (e.g. `10 + spell_level ft` for a length) where the unit is one of `m/s`, `ft/s`, `km/h`, `mph`. Expressions may use the variables `spell_level`, `caster_level`, `character_level`, `<class>.level` (e.g. `class.wizard.level`), `<ability>.modifier` (e.g. `wisdom.modifier`) and `spellcasting_ability.modifier`.",
                                     "type": "string"
                                 }
                             },
@@ -1566,7 +1566,7 @@
                     "$ref": "#/definitions/LineOfSightDefinition"
                 },
                 "range": {
-                    "description": "`<integer expression> <unit>` (e.g. `10 + spell_level ft` for a length) where the unit is one of `m`/`meter(s)`, `ft`/`foot`/`feet`. Expressions may use the variables `spell_level`, `caster_level`, `character_level` and `<class>.level` (e.g. `class.wizard.level`).",
+                    "description": "`<integer expression> <unit>` (e.g. `10 + spell_level ft` for a length) where the unit is one of `m`/`meter(s)`, `ft`/`foot`/`feet`. Expressions may use the variables `spell_level`, `caster_level`, `character_level`, `<class>.level` (e.g. `class.wizard.level`), `<ability>.modifier` (e.g. `wisdom.modifier`) and `spellcasting_ability.modifier`.",
                     "type": "string"
                 }
             },
@@ -1606,7 +1606,7 @@
                                     "type": "boolean"
                                 },
                                 "max_targets": {
-                                    "description": "Integer expression. Expressions may use the variables `spell_level`, `caster_level`, `character_level` and `<class>.level` (e.g. `class.wizard.level`).",
+                                    "description": "Integer expression. Expressions may use the variables `spell_level`, `caster_level`, `character_level`, `<class>.level` (e.g. `class.wizard.level`), `<ability>.modifier` (e.g. `wisdom.modifier`) and `spellcasting_ability.modifier`.",
                                     "type": "string",
                                     "examples": [
                                         "1",
@@ -1664,7 +1664,7 @@
                     "type": "object",
                     "properties": {
                         "time": {
-                            "description": "`<integer expression> <unit>` (e.g. `10 + spell_level ft` for a length) where the unit is one of `s`/`sec`/`second(s)`, `min`/`minute(s)`, `hr`/`hour(s)`. Expressions may use the variables `spell_level`, `caster_level`, `character_level` and `<class>.level` (e.g. `class.wizard.level`).",
+                            "description": "`<integer expression> <unit>` (e.g. `10 + spell_level ft` for a length) where the unit is one of `s`/`sec`/`second(s)`, `min`/`minute(s)`, `hr`/`hour(s)`. Expressions may use the variables `spell_level`, `caster_level`, `character_level`, `<class>.level` (e.g. `class.wizard.level`), `<ability>.modifier` (e.g. `wisdom.modifier`) and `spellcasting_ability.modifier`.",
                             "type": "string"
                         }
                     },

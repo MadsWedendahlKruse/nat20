@@ -1,11 +1,15 @@
-use std::{collections::HashMap, str::FromStr, sync::Arc};
+use std::str::FromStr;
 
 use hecs::{Entity, World};
 use strum::Display;
 
 use crate::{
-    components::{actions::action::ActionContext, dice::DiceSet, modifier::ModifierKind},
-    registry::serialize::variables::VariableFunction,
+    components::{
+        actions::action::ActionContext,
+        dice::DiceSet,
+        modifier::{FlatModifierMap, ModifierKind, ModifierMap, ModifierSource},
+    },
+    registry::serialize::variables::VariableMap,
 };
 
 #[derive(Debug, Clone)]
@@ -34,7 +38,7 @@ pub trait Evaluable {
         world: &World,
         entity: Entity,
         action_context: &ActionContext,
-        variables: &HashMap<String, Arc<VariableFunction>>,
+        variables: &VariableMap,
     ) -> Result<Self::Output, EvaluationError>;
 }
 
@@ -52,16 +56,16 @@ impl Evaluable for IntExpression {
         world: &World,
         entity: Entity,
         action_context: &ActionContext,
-        variables: &HashMap<String, Arc<VariableFunction>>,
+        variables: &VariableMap,
     ) -> Result<i32, EvaluationError> {
         match self {
             IntExpression::Literal(value) => Ok(*value),
             IntExpression::Variable(name) => {
-                let variable_function = variables
+                let variable = variables
                     .get(name.as_str())
                     .ok_or_else(|| EvaluationError::UnknownVariable(name.clone()))?;
 
-                Ok(variable_function(world, entity, action_context))
+                Ok((variable.value)(world, entity, action_context))
             }
             IntExpression::Add(left, right) => {
                 Ok(left.evaluate(world, entity, action_context, variables)?
@@ -117,6 +121,45 @@ impl EvaluableWithoutVariables for IntExpression {
     }
 }
 
+impl IntExpression {
+    /// What the value should be attributed to. Only a variable on its own has a source,
+    /// anything calculated from one is part of the base.
+    fn source(
+        &self,
+        world: &World,
+        entity: Entity,
+        action_context: &ActionContext,
+        variables: &VariableMap,
+    ) -> ModifierSource {
+        match self {
+            IntExpression::Variable(name) => variables
+                .get(name)
+                .map_or(ModifierSource::Base, |variable| {
+                    (variable.source)(world, entity, action_context)
+                }),
+            IntExpression::Negate(inner) => inner.source(world, entity, action_context, variables),
+            _ => ModifierSource::Base,
+        }
+    }
+
+    /// The parts of a sum, e.g. `a + (b - 2)` is `a`, `b` and `-2`
+    fn addends(&self) -> Vec<IntExpression> {
+        let negate = |expression: IntExpression| IntExpression::Negate(Box::new(expression));
+        match self {
+            IntExpression::Add(left, right) => {
+                left.addends().into_iter().chain(right.addends()).collect()
+            }
+            IntExpression::Subtract(left, right) => left
+                .addends()
+                .into_iter()
+                .chain(right.addends().into_iter().map(negate))
+                .collect(),
+            IntExpression::Negate(inner) => inner.addends().into_iter().map(negate).collect(),
+            other => vec![other.clone()],
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct DiceExpression {
     pub count_expression: IntExpression,
@@ -131,10 +174,7 @@ impl Evaluable for DiceExpression {
         world: &World,
         entity: Entity,
         action_context: &ActionContext,
-        variables: &HashMap<
-            String,
-            Arc<dyn Fn(&World, Entity, &ActionContext) -> i32 + Send + Sync>,
-        >,
+        variables: &VariableMap,
     ) -> Result<DiceSet, EvaluationError> {
         let count = self
             .count_expression
@@ -173,7 +213,7 @@ impl Evaluable for ModifierExpression {
         world: &World,
         entity: Entity,
         action_context: &ActionContext,
-        variables: &HashMap<String, Arc<VariableFunction>>,
+        variables: &VariableMap,
     ) -> Result<ModifierKind, EvaluationError> {
         match self {
             ModifierExpression::Int(int_expr) => {
@@ -195,6 +235,49 @@ impl Evaluable for ModifierExpression {
                 Ok(modifier_source)
             }
         }
+    }
+}
+
+impl ModifierExpression {
+    /// Like `evaluate`, but keeps track of where each part comes from, e.g. for
+    /// `1d8 + wisdom.modifier` the dice are the base and the rest is from Wisdom
+    pub fn evaluate_by_source(
+        &self,
+        world: &World,
+        entity: Entity,
+        action_context: &ActionContext,
+        variables: &VariableMap,
+    ) -> Result<ModifierMap, EvaluationError> {
+        let mut modifiers = ModifierMap::default();
+        match self {
+            ModifierExpression::Int(expression) => {
+                let mut flat = FlatModifierMap::default();
+                for addend in expression.addends() {
+                    flat.add_modifier(
+                        addend.source(world, entity, action_context, variables),
+                        addend.evaluate(world, entity, action_context, variables)?,
+                    );
+                }
+                for (source, value) in flat.iter() {
+                    modifiers.add_modifier(source.clone(), *value);
+                }
+            }
+            ModifierExpression::Dice(expression) => modifiers.add_modifier(
+                ModifierSource::Base,
+                expression.evaluate(world, entity, action_context, variables)?,
+            ),
+            ModifierExpression::Composite(expressions) => {
+                for expression in expressions {
+                    modifiers.add_modifier_map(&expression.evaluate_by_source(
+                        world,
+                        entity,
+                        action_context,
+                        variables,
+                    )?);
+                }
+            }
+        }
+        Ok(modifiers)
     }
 }
 
@@ -537,7 +620,10 @@ impl<'a> Parser<'a> {
 
 #[cfg(test)]
 mod tests {
-    use crate::{components::dice::DieSize, registry::serialize::variables::VariableMap};
+    use crate::{
+        components::{ability::Ability, dice::DieSize},
+        registry::serialize::variables::Variable,
+    };
 
     use super::*;
 
@@ -710,10 +796,59 @@ mod tests {
 
     fn variables() -> VariableMap {
         let mut vars = VariableMap::new();
-        vars.insert("spell_level".to_string(), Arc::new(|_, _, _| 3));
-        vars.insert("caster_level".to_string(), Arc::new(|_, _, _| 5));
-        vars.insert("character_level".to_string(), Arc::new(|_, _, _| 7));
+        vars.insert("spell_level".to_string(), Variable::base(|_, _, _| 3));
+        vars.insert("caster_level".to_string(), Variable::base(|_, _, _| 5));
+        vars.insert("character_level".to_string(), Variable::base(|_, _, _| 7));
+        vars.insert(
+            "wisdom.modifier".to_string(),
+            Variable::new(
+                |_, _, _| 4,
+                |_, _, _| ModifierSource::Ability(Ability::Wisdom),
+            ),
+        );
         vars
+    }
+
+    #[test]
+    fn modifiers_are_attributed_to_the_variable_they_come_from() {
+        let world = World::new();
+        let wisdom = ModifierSource::Ability(Ability::Wisdom);
+        let dice = ModifierKind::Dice(DiceSet::new(2, DieSize::D4));
+        let base = |flat| ModifierKind::Composite(vec![dice.clone(), ModifierKind::Flat(flat)]);
+
+        for (expression, expected) in [
+            (
+                "2d4 + wisdom.modifier",
+                vec![
+                    (ModifierSource::Base, dice.clone()),
+                    (wisdom.clone(), 4.into()),
+                ],
+            ),
+            (
+                "2d4 + 1 - (wisdom.modifier - spell_level)",
+                vec![
+                    (ModifierSource::Base, base(4)),
+                    (wisdom.clone(), (-4).into()),
+                ],
+            ),
+            // Calculated from the modifier, so it's not the modifier itself
+            (
+                "2d4 + wisdom.modifier * 2",
+                vec![(ModifierSource::Base, base(8))],
+            ),
+        ] {
+            let modifiers = Parser::new(expression)
+                .parse_modifier_expression()
+                .unwrap()
+                .evaluate_by_source(
+                    &world,
+                    Entity::DANGLING,
+                    &ActionContext::default(),
+                    &variables(),
+                )
+                .unwrap();
+            assert_eq!(modifiers, ModifierMap::from_iter(expected), "{expression}");
+        }
     }
 
     #[test]

@@ -731,6 +731,115 @@ pub mod creatures {
                 ],
             }
         }
+
+        // There aren't that many Cleric spells yet, so there's nothing to choose between
+        // and the prompts stop after level 3 when there are none left
+        pub fn cleric(levels: u8) -> CharacterTemplate {
+            CharacterTemplate {
+                name: Name::new("Clark Cleric"),
+                levels,
+                level_up_decisions: vec![
+                    // Level 1
+                    // TODO: Everyone is dragonborn for now
+                    LevelUpDecision::single_choice(ChoiceItem::Species(SpeciesId::new(
+                        "nat20_core",
+                        "species.dragonborn",
+                    ))),
+                    LevelUpDecision::single_choice(ChoiceItem::Subspecies(SubspeciesId::new(
+                        "nat20_core",
+                        "subspecies.dragonborn.white",
+                    ))),
+                    LevelUpDecision::single_choice(ChoiceItem::Background(BackgroundId::new(
+                        "nat20_core",
+                        "background.acolyte",
+                    ))),
+                    LevelUpDecision::single_choice(ChoiceItem::Class(ClassId::new(
+                        "nat20_core",
+                        "class.cleric",
+                    ))),
+                    LevelUpDecision::AbilityScores(
+                        ClassesRegistry::get(&ClassId::new("nat20_core", "class.cleric"))
+                            .unwrap()
+                            .default_abilities
+                            .clone(),
+                    ),
+                    LevelUpDecision::SkillProficiency(HashSet::from([
+                        Skill::Medicine,
+                        Skill::Persuasion,
+                    ])),
+                    LevelUpDecision::single_choice_with_id(
+                        "choice.starting_equipment.acolyte",
+                        ChoiceItem::Equipment {
+                            items: vec![(1, ItemId::new("nat20_core", "item.robe"))],
+                            money: "8 GP".to_string(),
+                        },
+                    ),
+                    LevelUpDecision::single_choice_with_id(
+                        "choice.starting_equipment.cleric",
+                        ChoiceItem::Equipment {
+                            items: vec![
+                                (1, ItemId::new("nat20_core", "item.chain_shirt")),
+                                (1, ItemId::new("nat20_core", "item.shield")),
+                                (1, ItemId::new("nat20_core", "item.mace")),
+                            ],
+                            money: "7 GP".to_string(),
+                        },
+                    ),
+                    LevelUpDecision::spells(
+                        "choice.cantrips",
+                        &ClassId::new("nat20_core", "class.cleric"),
+                        &None,
+                        vec![SpellId::new("nat20_core", "spell.sacred_flame")],
+                    ),
+                    LevelUpDecision::spells(
+                        "choice.spells",
+                        &ClassId::new("nat20_core", "class.cleric"),
+                        &None,
+                        vec![
+                            SpellId::new("nat20_core", "spell.cure_wounds"),
+                            SpellId::new("nat20_core", "spell.guiding_bolt"),
+                            SpellId::new("nat20_core", "spell.healing_word"),
+                            SpellId::new("nat20_core", "spell.inflict_wounds"),
+                        ],
+                    ),
+                    // Level 2
+                    LevelUpDecision::single_choice(ChoiceItem::Class(ClassId::new(
+                        "nat20_core",
+                        "class.cleric",
+                    ))),
+                    // Level 3
+                    LevelUpDecision::single_choice(ChoiceItem::Class(ClassId::new(
+                        "nat20_core",
+                        "class.cleric",
+                    ))),
+                    LevelUpDecision::single_choice(ChoiceItem::Subclass(SubclassId::new(
+                        "nat20_core",
+                        "subclass.cleric.life_domain",
+                    ))),
+                    LevelUpDecision::spells(
+                        "choice.spells",
+                        &ClassId::new("nat20_core", "class.cleric"),
+                        &None,
+                        vec![SpellId::new("nat20_core", "spell.hold_person")],
+                    ),
+                    // Level 4
+                    LevelUpDecision::single_choice(ChoiceItem::Class(ClassId::new(
+                        "nat20_core",
+                        "class.cleric",
+                    ))),
+                    LevelUpDecision::single_choice(ChoiceItem::Feat(FeatId::new(
+                        "nat20_core",
+                        "feat.ability_score_improvement",
+                    ))),
+                    LevelUpDecision::AbilityScoreImprovement(HashMap::from([(Ability::Wisdom, 2)])),
+                    // Level 5
+                    LevelUpDecision::single_choice(ChoiceItem::Class(ClassId::new(
+                        "nat20_core",
+                        "class.cleric",
+                    ))),
+                ],
+            }
+        }
     }
 }
 

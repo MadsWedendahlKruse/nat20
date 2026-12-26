@@ -114,6 +114,7 @@ impl SpawnPredefinedWindow {
             Spawner::character(fixtures::creatures::heroes::fighter(18), 18),
             Spawner::character(fixtures::creatures::heroes::wizard(7), 7),
             Spawner::character(fixtures::creatures::heroes::warlock(5), 5),
+            Spawner::character(fixtures::creatures::heroes::cleric(5), 5),
         ];
 
         spawners.extend(

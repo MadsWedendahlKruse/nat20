@@ -149,6 +149,14 @@ impl ClassSpellSelections {
             always_prepared: HashSet::new(),
         }
     }
+
+    /// Whether the spell is one of the choices, in any of the ways it could've been chosen
+    pub fn contains(&self, spell_id: &SpellId) -> bool {
+        self.cantrips.contains(spell_id)
+            || self.learned_spells.contains(spell_id)
+            || self.prepared_spells.contains(spell_id)
+            || self.always_prepared.contains(spell_id)
+    }
 }
 
 /// The per-class caster state (rules + caps + level-derived info).
@@ -332,7 +340,8 @@ impl Spellbook {
 
     /// Computed known spells for a class:
     /// - Learned: learned_spells (+ cantrips, always_prepared)
-    /// - EntireClassList: all spells from class list up to max_spell_level (+ cantrips, always_prepared)
+    /// - EntireClassList: all leveled spells from class list up to max_spell_level
+    ///   (+ chosen cantrips, always_prepared)
     pub fn known_spells_for_class(
         &self,
         class_and_subclass: &ClassAndSubclass,
@@ -363,16 +372,18 @@ impl Spellbook {
                     }
                 }
                 SpellAccessModel::EntireClassList => {
-                    // Compute: all spells on the class list that are within max spell level.
+                    // Compute: all leveled spells on the class list that are within max spell
+                    // level. Cantrips still have to be chosen.
                     for spell_id in spellcasting_rules.spell_list.iter() {
                         let spell = SpellsRegistry::get(spell_id)
                             .unwrap_or_else(|| panic!("Missing spell in registry: {}", spell_id));
 
-                        if spell.base_level()
-                            <= Self::max_spell_level(
-                                &spellcasting_rules.spellcasting_resource,
-                                resources,
-                            )
+                        if !spell.is_cantrip()
+                            && spell.base_level()
+                                <= Self::max_spell_level(
+                                    &spellcasting_rules.spellcasting_resource,
+                                    resources,
+                                )
                         {
                             known.insert(spell_id.clone());
                         }
@@ -384,15 +395,19 @@ impl Spellbook {
         Ok(known)
     }
 
-    /// Spells on the class list, cantrips included, that aren't known yet and aren't
-    /// too high level. Always in the same order, since prompts are compared by their
-    /// options.
+    /// Spells on the class list, cantrips included, that haven't been chosen yet and
+    /// aren't too high level. Not the same as the ones that aren't known, since someone
+    /// who knows the entire class list still has to choose what to prepare. Always in the
+    /// same order, since prompts are compared by their options.
     pub fn learnable_spells_for_class(
         &self,
         class_and_subclass: &ClassAndSubclass,
         resources: &ResourceMap,
     ) -> Result<Vec<SpellId>, SpellbookError> {
-        let known = self.known_spells_for_class(class_and_subclass, resources)?;
+        let selections = &self
+            .class_state(class_and_subclass)
+            .ok_or(SpellbookError::ClassNotFound)?
+            .selections;
         let rules = ClassesRegistry::get(&class_and_subclass.class)
             .and_then(|class| class.spellcasting_rules(&class_and_subclass.subclass))
             .ok_or(SpellbookError::ClassNotFound)?;
@@ -400,7 +415,7 @@ impl Spellbook {
         Ok(rules
             .spell_list
             .iter()
-            .filter(|spell_id| !known.contains(spell_id))
+            .filter(|spell_id| !selections.contains(spell_id))
             .filter_map(SpellsRegistry::get)
             .filter(|spell| spell.base_level() <= max_spell_level)
             .map(|spell| spell.id().clone())

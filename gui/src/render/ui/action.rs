@@ -25,7 +25,7 @@ use uom::si::{angle::degree, length::meter};
 
 use crate::render::ui::{
     engine::render_event_description,
-    modifier::modifiers_to_string,
+    modifier::{ModifierRenderMode, modifiers_to_string},
     text::{TextKind, TextSegment, TextSegments},
     utils::{ImguiRenderable, ImguiRenderableWithContext},
 };
@@ -191,6 +191,7 @@ impl ImguiRenderableWithContext<(&World, Entity, &ActionContext, Option<&ActionV
                             TextKind::Healing,
                         )
                         .render(ui);
+                        healing.render_with_context(ui, ModifierRenderMode::List(true));
                     }
                     ActionPayloadComponent::Reaction(_) => { /* Not sure what (if anything) to render here */
                     }

@@ -797,8 +797,9 @@ impl ImguiRenderableWithContext<(&World, Entity)> for Armor {
         ui.separator();
         armor_class.dexterity_bonus.render(ui);
         if armor_class.dexterity_bonus != ArmorDexterityBonus::Unlimited {
-            ui.same_line();
+            ui.indent();
             TextSegment::new(format!("({} Armor)", self.armor_type), TextKind::Details).render(ui);
+            ui.unindent();
             ui.separator();
         }
         render_item_misc(ui, &self.item);

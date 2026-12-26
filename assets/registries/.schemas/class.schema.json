@@ -920,7 +920,7 @@
                     "const": "full"
                 },
                 {
-                    "description": "Half spellcasting progression, e.g. Cleric.",
+                    "description": "Half spellcasting progression, e.g. Ranger.",
                     "type": "string",
                     "const": "half"
                 },
