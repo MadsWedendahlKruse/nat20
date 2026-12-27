@@ -15,7 +15,7 @@ use crate::{
         ability::AbilityScoreMap,
         actions::{
             action::{ActionCooldownMap, ActionMap},
-            execution::{ActionExecution, ExecutionMailbox},
+            execution::ActionExecutor,
         },
         activity::ActivityState,
         damage::DamageResistances,
@@ -244,23 +244,21 @@ saved_components! {
     "world_item" => WorldItem(WorldItem),
 }
 
-/// Only used while executing an action, so they're always empty at a save point and
+/// Only used while executing an action, so it's always empty at a save point and
 /// rebuilt rather than saved
-type TransientComponents = (Option<ActionExecution>, ExecutionMailbox);
+type TransientComponents = (ActionExecutor,);
 
 pub(crate) fn transient_components(
     entity_kind: Option<&EntityKind>,
 ) -> Option<TransientComponents> {
     entity_kind
         .is_some_and(|kind| kind.is_creature())
-        .then_some((None, None))
+        .then(Default::default)
 }
 
 /// Whether a component of the given type is expected to be saved
 pub fn should_save(type_id: TypeId) -> bool {
-    is_saved(type_id)
-        || type_id == TypeId::of::<Option<ActionExecution>>()
-        || type_id == TypeId::of::<ExecutionMailbox>()
+    is_saved(type_id) || type_id == TypeId::of::<ActionExecutor>()
 }
 
 /// A copy of everything a save would carry for one entity. It can only be put back
@@ -294,11 +292,10 @@ pub enum WorldSaveBlocker {
 
 pub fn can_save(world: &World) -> Result<(), WorldSaveBlocker> {
     // A replica never has an execution, only the activity shows that there is one
-    for (entity, (action_execution, activity)) in world
-        .query::<(&Option<ActionExecution>, &ActivityState)>()
-        .iter()
+    for (entity, (action_executor, activity)) in
+        world.query::<(&ActionExecutor, &ActivityState)>().iter()
     {
-        if action_execution.is_some() || activity.is_acting() {
+        if action_executor.execution.is_some() || activity.is_acting() {
             return Err(WorldSaveBlocker::ActionExecutionInProgress {
                 actor: EntityIdentifier::from_world(world, entity),
             });

@@ -108,6 +108,8 @@ pub enum ProjectileTrajectory {
 pub struct ProjectileTemplate {
     pub trajectory: ProjectileTrajectory,
     pub actor: Entity,
+    /// See [`ProjectileData::owner`]
+    pub owner: Entity,
     pub target: TargetInstance,
 }
 
@@ -176,7 +178,7 @@ impl EntityTemplate for ProjectileTemplate {
                 trajectory: raycast_result.mode.clone(),
                 flight_time: 0.0,
                 time_of_impact,
-                owner: self.actor,
+                owner: self.owner,
             }),
             id,
         ))

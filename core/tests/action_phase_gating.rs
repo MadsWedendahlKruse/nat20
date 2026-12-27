@@ -4,6 +4,7 @@ use nat20_core::{
             action::{
                 ActionCondition, ActionKind, ActionPhaseSpec, PhaseRequirement, PhaseTargets,
             },
+            execution::ExecutionStatus,
             targeting::TargetInstance,
         },
         d20::{D20CheckKind, D20CheckOutcome},
@@ -62,10 +63,17 @@ fn cast_gated_ray_of_frost(
     );
 
     let phases = kind.perform(&mut scenario.engine_state, &action_data);
-    systems::actions::start_execution(&mut scenario.engine_state, action, action_data, phases);
+    let engine_state = &mut scenario.engine_state;
+    systems::actions::start_execution(engine_state, wizard.id(), action_data, phases);
 
     for _ in 0..10 {
-        scenario.engine_state.update(0.5);
+        // There's no timeline to advance it, since this isn't the actual action
+        if systems::actions::execution_status(engine_state, wizard.id())
+            == Some(ExecutionStatus::Running)
+        {
+            systems::actions::advance_execution(engine_state, wizard.id());
+        }
+        engine_state.update(0.5);
     }
 }
 

@@ -1,9 +1,6 @@
 use hecs::Entity;
 use nat20_core::{
-    components::{
-        actions::execution::{ActionExecution, ExecutionMailbox},
-        id::Name,
-    },
+    components::{actions::execution::ActionExecutor, id::Name},
     engine::engine_state::EngineState,
 };
 use serde::{Deserialize, Serialize};
@@ -46,13 +43,13 @@ fn section(title: &str, entries: Vec<(String, String)>) -> DebugSection {
 fn action_executions(engine_state: &EngineState) -> Vec<(String, String)> {
     engine_state
         .world
-        .query::<&Option<ActionExecution>>()
+        .query::<&ActionExecutor>()
         .iter()
-        .filter_map(|(actor, execution)| {
-            let execution = execution.as_ref()?;
+        .filter_map(|(entity, executor)| {
+            let execution = executor.execution.as_ref()?;
             let label = format!(
                 "{}: {}",
-                entity_label(engine_state, actor),
+                entity_label(engine_state, entity),
                 execution.action.action_id
             );
             Some((label, format!("{execution:#?}")))
@@ -63,11 +60,11 @@ fn action_executions(engine_state: &EngineState) -> Vec<(String, String)> {
 fn execution_mailboxes(engine_state: &EngineState) -> Vec<(String, String)> {
     engine_state
         .world
-        .query::<&ExecutionMailbox>()
+        .query::<&ActionExecutor>()
         .iter()
-        .filter_map(|(actor, mailbox)| {
-            let payload = mailbox.as_ref()?;
-            Some((entity_label(engine_state, actor), format!("{payload:#?}")))
+        .filter_map(|(entity, executor)| {
+            let payload = executor.mailbox()?;
+            Some((entity_label(engine_state, entity), format!("{payload:#?}")))
         })
         .collect()
 }

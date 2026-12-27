@@ -13,7 +13,7 @@ use crate::{
         ability::AbilityScoreMap,
         actions::{
             action::{ActionCooldownMap, ActionMap, ActionTimeline, DEFAULT_ACTIONS},
-            execution::{ActionExecution, ExecutionMailbox, ExecutionStatus},
+            execution::{ActionExecutor, ExecutionStatus},
         },
         activity::{ActivityState, ActivityStateTag},
         damage::DamageResistances,
@@ -98,8 +98,7 @@ pub struct Character {
     pub effects: EffectManager,
     pub feats: Vec<FeatId>,
     pub actions: ActionMap,
-    pub action_execution: Option<ActionExecution>,
-    pub execution_mailbox: ExecutionMailbox,
+    pub action_executor: ActionExecutor,
     pub cooldowns: ActionCooldownMap,
     pub factions: FactionSet,
     pub scratchpad: Scratchpad,
@@ -140,8 +139,7 @@ impl Character {
             effects: EffectManager::new(),
             feats: Vec::new(),
             actions: DEFAULT_ACTIONS.clone(),
-            action_execution: None,
-            execution_mailbox: None,
+            action_executor: ActionExecutor::default(),
             cooldowns: HashMap::new(),
             factions: FactionSet::from([rules().default_character_faction.clone()]),
             scratchpad: Scratchpad::default(),
@@ -241,8 +239,7 @@ pub struct Monster {
     pub resources: ResourceMap,
     pub effects: EffectManager,
     pub actions: ActionMap,
-    pub action_execution: Option<ActionExecution>,
-    pub execution_mailbox: ExecutionMailbox,
+    pub action_executor: ActionExecutor,
     pub cooldowns: ActionCooldownMap,
     pub weapon_proficiencies: WeaponProficiencyMap,
     pub armor_training: ArmorTrainingMap,
@@ -287,8 +284,7 @@ impl Monster {
             resources: ResourceMap::default(),
             effects: EffectManager::new(),
             actions: DEFAULT_ACTIONS.clone(),
-            action_execution: None,
-            execution_mailbox: None,
+            action_executor: ActionExecutor::default(),
             cooldowns: ActionCooldownMap::default(),
             weapon_proficiencies: WeaponProficiencyMap::default(),
             armor_training: ArmorTrainingMap::default(),
@@ -658,7 +654,8 @@ fn update_acting(engine_state: &mut EngineState, delta_time: f32, entity: Entity
         entity
     );
 
-    systems::helpers::get_component_mut::<Option<ActionExecution>>(&mut engine_state.world, entity)
+    systems::helpers::get_component_mut::<ActionExecutor>(&mut engine_state.world, entity)
+        .execution
         .take();
 
     let scope = engine_state.scope_id_for_entity(entity);

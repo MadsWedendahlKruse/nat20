@@ -1,15 +1,15 @@
 use hecs::{Entity, World};
 use parry3d::na::Point3;
-use tracing::{debug, trace};
+use tracing::debug;
 
 use crate::{
     components::{
         actions::{
             action::{
                 Action, ActionContext, ActionCooldownMap, ActionKind, ActionMap, ActionProvider,
-                AreaShapeFunction,
+                AreaShapeFunction, PhaseTargets,
             },
-            execution::{ActionExecution, ExecutionStatus, PhaseState, WaitReason},
+            execution::{ActionExecution, ActionExecutor, ExecutionStatus, PhaseState, WaitReason},
             reaction::ReactionTargets,
             targeting::{
                 AreaFilter, AreaShape, EntityFilter, LineOfSightTrajectory, TargetInstance,
@@ -446,31 +446,34 @@ pub fn perform_action(engine_state: &mut EngineState, action_data: &ActionData) 
 
     let phases = action.perform(engine_state, action_data);
 
-    start_execution(engine_state, action, action_data.clone(), phases);
-}
-
-/// Begin executing an action: the `ActionExecution` owns the phases from here
-/// on; the actor's activity state drives it along the action's timeline.
-pub fn start_execution(
-    engine_state: &mut EngineState,
-    action: &Action,
-    action_data: ActionData,
-    phases: Vec<PhaseState>,
-) {
     if phases.is_empty() {
         debug!("No phases for action, nothing to execute");
         return;
     }
 
     let actor = action_data.actor.id();
-    systems::helpers::get_component_mut::<Option<ActionExecution>>(&mut engine_state.world, actor)
-        .replace(ActionExecution::new(action_data.clone(), phases));
+    start_execution(engine_state, actor, action_data.clone(), phases);
     systems::helpers::get_component_mut::<ActivityState>(&mut engine_state.world, actor)
         .set_acting(action, action_data.trigger_event);
 }
 
+/// Hands the phases over to the entity's [`ActionExecutor`]. Nothing happens until
+/// something advances it: for creatures that's their activity state, which follows
+/// the action's timeline.
+pub fn start_execution(
+    engine_state: &mut EngineState,
+    executor: Entity,
+    action_data: ActionData,
+    phases: Vec<PhaseState>,
+) {
+    systems::helpers::get_component_mut::<ActionExecutor>(&mut engine_state.world, executor)
+        .execution
+        .replace(ActionExecution::new(executor, action_data, phases));
+}
+
 pub fn execution_status(engine_state: &EngineState, entity: Entity) -> Option<ExecutionStatus> {
-    systems::helpers::get_component::<Option<ActionExecution>>(&engine_state.world, entity)
+    systems::helpers::get_component::<ActionExecutor>(&engine_state.world, entity)
+        .execution
         .as_ref()
         .map(ActionExecution::status)
 }
@@ -483,17 +486,18 @@ fn with_execution(
     entity: Entity,
     operation: impl FnOnce(&mut ActionExecution, &mut EngineState),
 ) {
-    let Some(mut execution) = systems::helpers::get_component_mut::<Option<ActionExecution>>(
-        &mut engine_state.world,
-        entity,
-    )
-    .take() else {
+    let Some(mut execution) =
+        systems::helpers::get_component_mut::<ActionExecutor>(&mut engine_state.world, entity)
+            .execution
+            .take()
+    else {
         return;
     };
 
     operation(&mut execution, engine_state);
 
-    systems::helpers::get_component_mut::<Option<ActionExecution>>(&mut engine_state.world, entity)
+    systems::helpers::get_component_mut::<ActionExecutor>(&mut engine_state.world, entity)
+        .execution
         .replace(execution);
 }
 
@@ -515,15 +519,16 @@ pub fn projectile_impact(engine_state: &mut EngineState, entity: Entity) {
 pub fn resume_waiting_executions(engine_state: &mut EngineState, scope: EventScope) {
     let waiting: Vec<Entity> = engine_state
         .world
-        .query::<&Option<ActionExecution>>()
+        .query::<&ActionExecutor>()
         .iter()
-        .filter(|(entity, execution)| {
-            let Some(execution) = execution else {
+        .filter(|(_, executor)| {
+            let Some(execution) = &executor.execution else {
                 return false;
             };
 
             execution.status() == ExecutionStatus::Waiting(WaitReason::EventResolution)
-                && engine_state.scope_id_for_entity(*entity) == scope
+                // Not the executor's, since it might not have a scope of its own
+                && engine_state.scope_id_for_entity(execution.action.actor.id()) == scope
         })
         .map(|(entity, _)| entity)
         .collect();
@@ -537,6 +542,25 @@ pub fn resume_waiting_executions(engine_state: &mut EngineState, scope: EventSco
         with_execution(engine_state, entity, |execution, engine_state| {
             execution.resume_from_event(engine_state)
         });
+    }
+}
+
+/// The entities a phase affects when it's aimed at `target`, according to the
+/// action's own targeting
+pub fn phase_targets(
+    engine_state: &EngineState,
+    action_data: &ActionData,
+    phase_targets: &PhaseTargets,
+    target: &TargetInstance,
+) -> Vec<Entity> {
+    match phase_targets {
+        PhaseTargets::Inherited => {
+            get_targeted_entities(engine_state, action_data, Some(vec![target.clone()]))
+        }
+        PhaseTargets::Shape(shape) => {
+            entities_in_shape_at_target(engine_state, action_data, target, shape.as_ref())
+        }
+        PhaseTargets::Actor => vec![action_data.actor.id()],
     }
 }
 
@@ -611,7 +635,6 @@ pub fn entities_in_shape_at_target(
     action_data: &ActionData,
     target: &TargetInstance,
     shape: &AreaShapeFunction,
-    filters: &[EntityFilter],
 ) -> Vec<Entity> {
     let targeting_context = targeting_context_data(&engine_state.world, action_data);
     let shape = shape(
@@ -627,7 +650,7 @@ pub fn entities_in_shape_at_target(
         &shape,
         false,
         &point,
-        filters,
+        &targeting_context.allowed_entities,
     )
 }
 

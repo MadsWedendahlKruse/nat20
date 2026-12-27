@@ -181,25 +181,19 @@ impl ActionKind {
         engine_state: &mut EngineState,
         action_data: &ActionData,
     ) -> Vec<PhaseState> {
-        let mut phases = Vec::new();
-
         match self {
-            ActionKind::Standard { .. } | ActionKind::Variant { .. } => {
-                let specs = self.phases(action_data.variant.as_ref());
-                let outcomes = Arc::new(PhaseOutcomes::default());
-                for (phase_index, spec) in specs.iter().enumerate() {
-                    for (target_index, target) in action_data.targets.iter().enumerate() {
-                        phases.push(PhaseState::new(
-                            engine_state,
-                            action_data,
-                            spec,
-                            target.clone(),
-                            (phase_index, target_index),
-                            Arc::clone(&outcomes),
-                        ));
-                    }
-                }
-            }
+            ActionKind::Standard { .. } | ActionKind::Variant { .. } => PhaseState::from_specs(
+                action_data,
+                &self.phases(action_data.variant.as_ref()),
+                |phase_targets, target| {
+                    systems::actions::phase_targets(
+                        engine_state,
+                        action_data,
+                        phase_targets,
+                        target,
+                    )
+                },
+            ),
 
             ActionKind::Reaction { body } => {
                 // TODO: Definitely feels like a hack to bypass the whole action
@@ -238,10 +232,10 @@ impl ActionKind {
                 }
 
                 engine_state.resume_pending_events_if_ready(scope);
+
+                Vec::new()
             }
         }
-
-        phases
     }
 
     pub fn phases(&self, variant: Option<&ActionVariantId>) -> Vec<&ActionPhaseSpec> {

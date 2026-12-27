@@ -42,9 +42,41 @@ use crate::{
     },
 };
 
+/// Lets an entity execute actions, for itself or on someone else's behalf, e.g.
+/// a zone-based spell like Spirit Guardians, where the zone then deals damage on
+/// behalf of the caster.
+#[derive(Debug, Clone, Default)]
+pub struct ActionExecutor {
+    pub execution: Option<ActionExecution>,
+    /// Not part of the execution, since that's taken out while it's running, which is
+    /// when most results are delivered
+    mailbox: Option<ResumePayload>,
+}
+
+impl ActionExecutor {
+    pub fn mailbox(&self) -> Option<&ResumePayload> {
+        self.mailbox.as_ref()
+    }
+
+    fn deliver(engine_state: &mut EngineState, executor: Entity, payload: ResumePayload) {
+        systems::helpers::get_component_mut::<Self>(&mut engine_state.world, executor)
+            .mailbox
+            .replace(payload);
+    }
+
+    fn take_mail(engine_state: &mut EngineState, executor: Entity) -> Option<ResumePayload> {
+        systems::helpers::get_component_mut::<Self>(&mut engine_state.world, executor)
+            .mailbox
+            .take()
+    }
+}
+
 /// The current state of an action being executed by an entity
 #[derive(Debug, Clone)]
 pub struct ActionExecution {
+    /// The entity this execution belongs to, which its results are delivered to.
+    /// Usually the actor, but something else can also act on the actor's behalf
+    executor: Entity,
     pub action: ActionData,
     pending: VecDeque<PhaseState>,
     current: Option<PhaseState>,
@@ -52,8 +84,9 @@ pub struct ActionExecution {
 }
 
 impl ActionExecution {
-    pub fn new(action: ActionData, phases: Vec<PhaseState>) -> Self {
+    pub fn new(executor: Entity, action: ActionData, phases: Vec<PhaseState>) -> Self {
         Self {
+            executor,
             action,
             pending: phases.into(),
             current: None,
@@ -112,7 +145,7 @@ impl ActionExecution {
     }
 
     fn run(&mut self, engine_state: &mut EngineState, mut phase: PhaseState) {
-        let result = phase.perform(engine_state);
+        let result = phase.perform(engine_state, self.executor);
 
         for (from, to) in phase.redirects.drain(..) {
             for pending in self
@@ -162,36 +195,39 @@ pub struct PhaseState {
 }
 
 impl PhaseState {
-    pub fn new(
-        engine_state: &EngineState,
+    /// One phase per spec per target of the action. `resolve_targets` decides which
+    /// entities a phase affects when it's aimed at a given target.
+    pub fn from_specs(
+        action: &ActionData,
+        specs: &[&ActionPhaseSpec],
+        resolve_targets: impl Fn(&PhaseTargets, &TargetInstance) -> Vec<Entity>,
+    ) -> Vec<Self> {
+        let outcomes = Arc::new(PhaseOutcomes::default());
+        let mut phases = Vec::new();
+        for (phase_index, spec) in specs.iter().enumerate() {
+            for (target_index, target) in action.targets.iter().enumerate() {
+                phases.push(Self::new(
+                    action,
+                    spec,
+                    target.clone(),
+                    &resolve_targets(&spec.targets, target),
+                    (phase_index, target_index),
+                    Arc::clone(&outcomes),
+                ));
+            }
+        }
+        phases
+    }
+
+    fn new(
         action: &ActionData,
         phase: &ActionPhaseSpec,
         target: TargetInstance,
+        entities: &[Entity],
         (phase_index, target_index): (usize, usize),
         outcomes: Arc<PhaseOutcomes>,
     ) -> Self {
-        let targets = match &phase.targets {
-            PhaseTargets::Inherited => systems::actions::get_targeted_entities(
-                engine_state,
-                action,
-                Some(vec![target.clone()]),
-            ),
-            PhaseTargets::Shape(shape) => {
-                let targeting_context =
-                    systems::actions::targeting_context_data(&engine_state.world, action);
-
-                systems::actions::entities_in_shape_at_target(
-                    engine_state,
-                    action,
-                    &target,
-                    shape.as_ref(),
-                    &targeting_context.allowed_entities,
-                )
-            }
-            PhaseTargets::Actor => vec![action.actor.id()],
-        };
-
-        let steps = targets
+        let steps = entities
             .iter()
             .map(|entity| StepState::new(*entity, &phase.condition, &phase.payload))
             .collect();
@@ -222,13 +258,17 @@ impl PhaseState {
         }
     }
 
-    pub fn perform(&mut self, engine_state: &mut EngineState) -> PhasePerformResult {
+    pub fn perform(
+        &mut self,
+        engine_state: &mut EngineState,
+        executor: Entity,
+    ) -> PhasePerformResult {
         match self.delivery.clone() {
             PayloadDelivery::Immediate => {
-                if !self.resolve_condition(engine_state) {
+                if !self.resolve_condition(engine_state, executor) {
                     return PhasePerformResult::AwaitingEvent;
                 }
-                if !self.resolve_payload(engine_state) {
+                if !self.resolve_payload(engine_state, executor) {
                     return PhasePerformResult::AwaitingEvent;
                 }
                 self.apply_payload(engine_state);
@@ -238,10 +278,10 @@ impl PhaseState {
             PayloadDelivery::Projectile { trajectory } => {
                 match self.condition {
                     ActionConditionKind::None | ActionConditionKind::AttackRoll => {
-                        if !self.resolve_condition(engine_state) {
+                        if !self.resolve_condition(engine_state, executor) {
                             return PhasePerformResult::AwaitingEvent;
                         }
-                        if !self.resolve_payload(engine_state) {
+                        if !self.resolve_payload(engine_state, executor) {
                             return PhasePerformResult::AwaitingEvent;
                         }
                     }
@@ -251,6 +291,7 @@ impl PhaseState {
                 let template = ProjectileTemplate {
                     trajectory,
                     actor: self.action.actor.id(),
+                    owner: executor,
                     target: self.target.clone(),
                 };
 
@@ -282,10 +323,10 @@ impl PhaseState {
     }
 
     /// Returns false while a step is waiting on an event round-trip
-    fn resolve_condition(&mut self, engine_state: &mut EngineState) -> bool {
+    fn resolve_condition(&mut self, engine_state: &mut EngineState, executor: Entity) -> bool {
         for index in 0..self.steps.len() {
             let original = self.steps[index].target;
-            if !self.steps[index].resolve_condition(engine_state, &self.action) {
+            if !self.steps[index].resolve_condition(engine_state, &self.action, executor) {
                 return false;
             }
             let redirected = self.steps[index].target;
@@ -320,9 +361,9 @@ impl PhaseState {
     }
 
     /// Returns false while a step is waiting on an event round-trip
-    fn resolve_payload(&mut self, engine_state: &mut EngineState) -> bool {
+    fn resolve_payload(&mut self, engine_state: &mut EngineState, executor: Entity) -> bool {
         for step in self.steps.iter_mut() {
-            if !step.resolve_payload(engine_state, &self.action) {
+            if !step.resolve_payload(engine_state, &self.action, executor) {
                 return false;
             }
         }
@@ -365,8 +406,6 @@ pub enum ResumePayload {
     Condition(ActionConditionResolution),
     DamageRoll(DamageRollResult),
 }
-
-pub type ExecutionMailbox = Option<ResumePayload>;
 
 /// Why an execution is suspended. The single suspension primitive: whatever a
 /// phase is waiting on, the execution stays here with the phase held as
@@ -426,7 +465,12 @@ impl StepState {
     }
 
     /// Returns false while waiting on an event round-trip
-    fn resolve_condition(&mut self, engine_state: &mut EngineState, action: &ActionData) -> bool {
+    fn resolve_condition(
+        &mut self,
+        engine_state: &mut EngineState,
+        action: &ActionData,
+        executor: Entity,
+    ) -> bool {
         if self.resolution.is_ready() {
             return true;
         }
@@ -437,18 +481,13 @@ impl StepState {
                 self.resolution = Awaitable::Ready(ActionConditionResolution::Unconditional);
                 return true;
             }
-            self.request_condition_resolution(engine_state, action);
+            self.request_condition_resolution(engine_state, action, executor);
             self.resolution = Awaitable::Requested;
         }
 
         // The response callback delivers synchronously unless the event got
         // parked behind a reaction window
-        match systems::helpers::get_component_mut::<ExecutionMailbox>(
-            &mut engine_state.world,
-            action.actor.id(),
-        )
-        .take()
-        {
+        match ActionExecutor::take_mail(engine_state, executor) {
             Some(ResumePayload::Condition(resolution)) => {
                 // A reaction can redirect the attack (Redirect Attack), and the
                 // resolved check is the record of who was actually attacked
@@ -468,8 +507,13 @@ impl StepState {
     }
 
     /// Emits the d20 event for this step's condition; the response callback
-    /// delivers the resolution into the actor's execution mailbox
-    fn request_condition_resolution(&self, engine_state: &mut EngineState, action: &ActionData) {
+    /// delivers the resolution into the executor's mailbox
+    fn request_condition_resolution(
+        &self,
+        engine_state: &mut EngineState,
+        action: &ActionData,
+        executor: Entity,
+    ) {
         let actor = action.actor.id();
 
         debug!(
@@ -508,16 +552,14 @@ impl StepState {
 
         let callback = EventCallback::new(move |engine_state, event, _| match &event.kind {
             EventKind::D20CheckResolved { result, dc, .. } => {
-                systems::helpers::get_component_mut::<ExecutionMailbox>(
-                    &mut engine_state.world,
-                    actor,
-                )
-                .replace(ResumePayload::Condition(
-                    ActionConditionResolution::Conditional {
+                ActionExecutor::deliver(
+                    engine_state,
+                    executor,
+                    ResumePayload::Condition(ActionConditionResolution::Conditional {
                         dc: dc.clone(),
                         result: result.clone(),
-                    },
-                ));
+                    }),
+                );
 
                 CallbackResult::None
             }
@@ -531,14 +573,19 @@ impl StepState {
     }
 
     /// Returns false while a component is waiting on an event round-trip
-    fn resolve_payload(&mut self, engine_state: &mut EngineState, action: &ActionData) -> bool {
+    fn resolve_payload(
+        &mut self,
+        engine_state: &mut EngineState,
+        action: &ActionData,
+        executor: Entity,
+    ) -> bool {
         let Some(resolution) = self.resolution.ready() else {
             return false;
         };
         let resolution = resolution.clone();
 
         for component in self.components.iter_mut() {
-            if !component.resolve(engine_state, action, &resolution) {
+            if !component.resolve(engine_state, action, executor, &resolution) {
                 return false;
             }
         }
@@ -620,6 +667,7 @@ impl StepComponent {
         &mut self,
         engine_state: &mut EngineState,
         action: &ActionData,
+        executor: Entity,
         resolution: &ActionConditionResolution,
     ) -> bool {
         if self.payload_result.is_ready() {
@@ -627,12 +675,7 @@ impl StepComponent {
         }
 
         if matches!(self.payload_result, Awaitable::Requested) {
-            return match systems::helpers::get_component_mut::<ExecutionMailbox>(
-                &mut engine_state.world,
-                action.actor.id(),
-            )
-            .take()
-            {
+            return match ActionExecutor::take_mail(engine_state, executor) {
                 Some(ResumePayload::DamageRoll(damage_result)) => {
                     self.payload_result =
                         Awaitable::Ready(PayloadResult::Damage(Some(damage_result)));
@@ -703,15 +746,14 @@ impl StepComponent {
                 })
                 .with_parent(engine_state.event_log.action_event_id(&action.instance_id));
 
-                let actor = action.actor.id();
                 let callback =
                     EventCallback::new(move |engine_state, event, _| match &event.kind {
                         EventKind::DamageRollResolved { result, .. } => {
-                            systems::helpers::get_component_mut::<ExecutionMailbox>(
-                                &mut engine_state.world,
-                                actor,
-                            )
-                            .replace(ResumePayload::DamageRoll(result.clone()));
+                            ActionExecutor::deliver(
+                                engine_state,
+                                executor,
+                                ResumePayload::DamageRoll(result.clone()),
+                            );
 
                             CallbackResult::None
                         }
@@ -724,12 +766,7 @@ impl StepComponent {
                 self.payload_result = Awaitable::Requested;
                 engine_state.process_event_with_response_callback(damage_event, callback);
 
-                match systems::helpers::get_component_mut::<ExecutionMailbox>(
-                    &mut engine_state.world,
-                    actor,
-                )
-                .take()
-                {
+                match ActionExecutor::take_mail(engine_state, executor) {
                     Some(ResumePayload::DamageRoll(damage_result)) => {
                         self.payload_result =
                             Awaitable::Ready(PayloadResult::Damage(Some(damage_result)));
