@@ -85,16 +85,6 @@ pub enum TargetingDefinition {
 }
 
 impl TargetingDefinition {
-    pub fn is_area(&self) -> bool {
-        matches!(
-            self,
-            TargetingDefinition::Custom(custom)
-                if matches!(custom.kind, TargetingKindDefinition::Area { .. })
-        )
-    }
-}
-
-impl TargetingDefinition {
     pub fn function(&self) -> Arc<TargetingFunction> {
         match self {
             TargetingDefinition::Default(name) => {

@@ -493,9 +493,6 @@ impl RegistrySet {
                 &set.action_variants,
             );
         }
-        for entry in set.zones.entries.values() {
-            entry.definition.validate();
-        }
         let max_level = set.rules.max_level();
         for entry in set.classes.entries.values() {
             if let Some(spellcasting) = &entry.value.base.spellcasting {

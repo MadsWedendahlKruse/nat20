@@ -11,7 +11,6 @@ use nat20_core::{
         engine::{SaveFileTarget, can_save},
         registry::LoadPolicy,
     },
-    registry::serialize::zone::ZoneDefinition,
     replication::Replicator,
     test_utils::{
         fixtures,
@@ -19,8 +18,6 @@ use nat20_core::{
         scenario::{Operator, Scenario},
     },
 };
-use rstest::rstest;
-use serde_json::{Value, json};
 
 const FAR_AWAY: [f32; 3] = [30.0, 0.0, 0.0];
 
@@ -210,32 +207,4 @@ fn zone_follows_its_owner() {
         scenario.update(0.5);
     }
     assert_eq!(zone_results(&scenario), 1);
-}
-
-/// These can't work in a zone, so they should fail when loading it rather than when
-/// someone walks into it
-#[rstest]
-#[should_panic(expected = "a zone needs phases")]
-#[case::no_phases(json!([]))]
-#[should_panic(expected = "must have `immediate` delivery")]
-#[case::projectile(json!([{
-    "payload": {
-        "components": [{ "damage": "1d8;radiant" }],
-        "delivery": { "projectile": { "trajectory": "ray", "velocity": "10 m/s" } }
-    }
-}]))]
-#[should_panic(expected = "the first phase cannot have `requires`")]
-#[case::requires_nothing(json!([{
-    "requires": "success",
-    "payload": { "components": [{ "damage": "1d8;radiant" }], "delivery": "immediate" }
-}]))]
-fn invalid_zone_is_rejected(#[case] phases: Value) {
-    let zone: ZoneDefinition = serde_json::from_value(json!({
-        "id": "nat20_core::zone.test",
-        "shape": { "emmanation": { "radius": "15 ft" } },
-        "allowed_targets": [],
-        "phases": phases
-    }))
-    .unwrap();
-    zone.validate();
 }

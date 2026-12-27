@@ -4,12 +4,15 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    components::id::ZoneId,
+    components::{
+        actions::action::{ActionPhaseSpec, PhaseRequirement},
+        id::ZoneId,
+    },
     entities::zone::Zone,
     registry::serialize::{
         action::{
+            ActionConditionDefinition, ActionPayloadComponentDefinition, ActionPayloadDefinition,
             ActionPhaseDefinition, PayloadDeliveryDefinition, PhaseTargetsDefinition,
-            validate_phase_sequence,
         },
         parser::Evaluable,
         targeting::{AreaShapeDefinition, EntityFilterDefinition},
@@ -18,33 +21,37 @@ use crate::{
 };
 
 #[derive(Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct ZoneDefinition {
     pub id: ZoneId,
     pub shape: AreaShapeDefinition,
     /// Who the zone affects. Attitudes are towards the zone's owner
     pub allowed_targets: Vec<EntityFilterDefinition>,
-    /// What happens to everyone the zone affects
-    pub phases: Vec<ActionPhaseDefinition>,
+    pub trigger: ZoneTriggerDefinition,
 }
 
-impl ZoneDefinition {
-    pub fn validate(&self) {
-        assert!(!self.phases.is_empty(), "{}: a zone needs phases", self.id);
-        for (index, phase) in self.phases.iter().enumerate() {
-            assert!(
-                matches!(phase.payload.delivery, PayloadDeliveryDefinition::Immediate),
-                "{}: phase {index} must have `immediate` delivery, since a zone has \
-                 nowhere to launch a projectile from",
-                self.id
-            );
-            assert!(
-                !matches!(phase.targets, PhaseTargetsDefinition::Shape { .. }),
-                "{}: phase {index} can't target a shape, since the zone decides who's \
-                 affected",
-                self.id
-            );
+/// What happens to everyone the zone affects. The parts of an action's phase that make
+/// sense for a zone: it's always immediate, and the zone decides who the targets are.
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ZoneTriggerDefinition {
+    #[serde(default)]
+    pub condition: Option<ActionConditionDefinition>,
+    pub components: Vec<ActionPayloadComponentDefinition>,
+}
+
+impl From<ZoneTriggerDefinition> for ActionPhaseSpec {
+    fn from(value: ZoneTriggerDefinition) -> Self {
+        ActionPhaseDefinition {
+            requires: PhaseRequirement::None,
+            condition: value.condition,
+            payload: ActionPayloadDefinition {
+                components: value.components,
+                delivery: PayloadDeliveryDefinition::Immediate,
+            },
+            targets: PhaseTargetsDefinition::Inherited,
         }
-        validate_phase_sequence(&self.id, false, self.phases.iter());
+        .into()
     }
 }
 
@@ -59,7 +66,7 @@ impl From<ZoneDefinition> for Zone {
                     .expect("Failed to evaluate zone shape")
             }),
             allowed_entities: value.allowed_targets.into_iter().map(Into::into).collect(),
-            phases: value.phases.into_iter().map(Into::into).collect(),
+            trigger: value.trigger.into(),
         }
     }
 }

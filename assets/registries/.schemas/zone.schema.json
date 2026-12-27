@@ -13,22 +13,19 @@
         "id": {
             "$ref": "#/definitions/ZoneId"
         },
-        "phases": {
-            "description": "What happens to everyone the zone affects",
-            "type": "array",
-            "items": {
-                "$ref": "#/definitions/ActionPhaseDefinition"
-            }
-        },
         "shape": {
             "$ref": "#/definitions/AreaShapeDefinition"
+        },
+        "trigger": {
+            "$ref": "#/definitions/ZoneTriggerDefinition"
         }
     },
+    "additionalProperties": false,
     "required": [
         "id",
         "shape",
         "allowed_targets",
-        "phases"
+        "trigger"
     ],
     "definitions": {
         "ActionConditionDefinition": {
@@ -189,63 +186,6 @@
                         "zone"
                     ]
                 }
-            ]
-        },
-        "ActionPayloadDefinition": {
-            "type": "object",
-            "properties": {
-                "components": {
-                    "type": "array",
-                    "default": [],
-                    "items": {
-                        "$ref": "#/definitions/ActionPayloadComponentDefinition"
-                    }
-                },
-                "delivery": {
-                    "$ref": "#/definitions/PayloadDeliveryDefinition"
-                }
-            },
-            "required": [
-                "delivery"
-            ]
-        },
-        "ActionPhaseDefinition": {
-            "type": "object",
-            "properties": {
-                "condition": {
-                    "anyOf": [
-                        {
-                            "$ref": "#/definitions/ActionConditionDefinition"
-                        },
-                        {
-                            "type": "null"
-                        }
-                    ],
-                    "default": null
-                },
-                "payload": {
-                    "$ref": "#/definitions/ActionPayloadDefinition"
-                },
-                "requires": {
-                    "description": "Gate on the previous phase's condition outcome (per target)",
-                    "allOf": [
-                        {
-                            "$ref": "#/definitions/PhaseRequirement"
-                        }
-                    ],
-                    "default": "none"
-                },
-                "targets": {
-                    "allOf": [
-                        {
-                            "$ref": "#/definitions/PhaseTargetsDefinition"
-                        }
-                    ],
-                    "default": "inherited"
-                }
-            },
-            "required": [
-                "payload"
             ]
         },
         "AreaShapeDefinition": {
@@ -939,74 +879,6 @@
                 }
             ]
         },
-        "PayloadDeliveryDefinition": {
-            "oneOf": [
-                {
-                    "type": "string",
-                    "enum": [
-                        "immediate"
-                    ]
-                },
-                {
-                    "type": "object",
-                    "properties": {
-                        "projectile": {
-                            "type": "object",
-                            "properties": {
-                                "trajectory": {
-                                    "$ref": "#/definitions/TrajectoryTemplateDefinition"
-                                },
-                                "velocity": {
-                                    "description": "`<integer expression> <unit>` (e.g. `10 + spell_level ft` for a length) where the unit is one of `m/s`, `ft/s`, `km/h`, `mph`. Expressions may use the variables `spell_level`, `caster_level`, `character_level`, `<class>.level` (e.g. `class.wizard.level`), `<ability>.modifier` (e.g. `wisdom.modifier`) and `spellcasting_ability.modifier`.",
-                                    "type": "string"
-                                }
-                            },
-                            "required": [
-                                "trajectory",
-                                "velocity"
-                            ]
-                        }
-                    },
-                    "additionalProperties": false,
-                    "required": [
-                        "projectile"
-                    ]
-                }
-            ]
-        },
-        "PhaseRequirement": {
-            "description": "In case of multiple phases, this describes the requirement for a phase to be\nexecuted, e.g. only execute if the previous phase succeeded or failed.",
-            "type": "string",
-            "enum": [
-                "none",
-                "success",
-                "failure"
-            ]
-        },
-        "PhaseTargetsDefinition": {
-            "description": "How a phase derives its targets. Follow-up phases never re-select targets;\nthey either inherit the action's chosen targets or expand each of them into\nthe entities inside a shape centered on it (e.g. Ice Knife's 5 ft AoE damage).",
-            "oneOf": [
-                {
-                    "type": "string",
-                    "enum": [
-                        "inherited",
-                        "actor"
-                    ]
-                },
-                {
-                    "type": "object",
-                    "properties": {
-                        "shape": {
-                            "$ref": "#/definitions/AreaShapeDefinition"
-                        }
-                    },
-                    "additionalProperties": false,
-                    "required": [
-                        "shape"
-                    ]
-                }
-            ]
-        },
         "ScriptId": {
             "description": "Registry id `[namespace::]script.<name>`, e.g. `nat20_core::script.example`. The namespace defaults to `nat20_core`.",
             "type": "string",
@@ -1054,13 +926,6 @@
                 }
             ]
         },
-        "TrajectoryTemplateDefinition": {
-            "type": "string",
-            "enum": [
-                "ray",
-                "parabola"
-            ]
-        },
         "TurnBoundary": {
             "type": "string",
             "enum": [
@@ -1072,6 +937,33 @@
             "description": "Registry id `[namespace::]zone.<name>`, e.g. `nat20_core::zone.example`. The namespace defaults to `nat20_core`.",
             "type": "string",
             "pattern": "^([A-Za-z0-9_]+::)?zone[A-Za-z0-9_.]*$"
+        },
+        "ZoneTriggerDefinition": {
+            "description": "What happens to everyone the zone affects. The parts of an action's phase that make\nsense for a zone: it's always immediate, and the zone decides who the targets are.",
+            "type": "object",
+            "properties": {
+                "components": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/ActionPayloadComponentDefinition"
+                    }
+                },
+                "condition": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/definitions/ActionConditionDefinition"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ],
+                    "default": null
+                }
+            },
+            "additionalProperties": false,
+            "required": [
+                "components"
+            ]
         }
     }
 }

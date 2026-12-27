@@ -7,7 +7,7 @@ use tracing::debug;
 use crate::{
     components::{
         actions::{
-            action::{ActionContext, ActionPhaseSpec, PhaseTargets},
+            action::{ActionContext, ActionPhaseSpec},
             execution::{ActionExecutor, Executing, PhaseState},
             targeting::{AreaShape, EntityFilter, TargetInstance},
         },
@@ -32,7 +32,7 @@ pub struct Zone {
     pub id: ZoneId,
     pub shape: Arc<ShapeFunction>,
     pub allowed_entities: Vec<EntityFilter>,
-    pub phases: Vec<ActionPhaseSpec>,
+    pub trigger: ActionPhaseSpec,
 }
 
 impl IdProvider for Zone {
@@ -48,8 +48,8 @@ impl IdProvider for Zone {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ZoneInstance {
     pub(crate) id: ZoneId,
-    /// The cast that created the zone, so its actor is the zone's owner. The phases are
-    /// executed as part of it, which is where they get e.g. the spell save DC and slot
+    /// The cast that created the zone, so its actor is the zone's owner. The trigger is
+    /// executed as part of it, which is where it gets e.g. the spell save DC and slot
     /// level from.
     action: ActionData,
     /// `None`: stays where it was created
@@ -91,7 +91,7 @@ pub struct ZoneBundle {
     zone: ZoneInstance,
     pose: Pose,
     occupants: ZoneOccupants,
-    /// To execute the zone's phases on behalf of its owner
+    /// To execute the zone's trigger on behalf of its owner
     action_executor: ActionExecutor,
 }
 
@@ -165,7 +165,7 @@ fn update_occupants(world: &mut World, entity: Entity) -> bool {
     true
 }
 
-/// Zones don't have a timeline, so the first phase is executed right away and the rest
+/// Zones don't have a timeline, so the first occupant is affected right away and the rest
 /// one per update
 fn trigger(engine_state: &mut EngineState, entity: Entity) {
     let world = &engine_state.world;
@@ -180,14 +180,9 @@ fn trigger(engine_state: &mut EngineState, entity: Entity) {
         .map(|occupant| TargetInstance::entity(EntityIdentifier::from_world(world, *occupant)))
         .collect();
 
-    let specs: Vec<_> = zone.phases.iter().collect();
-    let phases = PhaseState::from_specs(&action_data, &specs, |phase_targets, target| {
-        match (phase_targets, target) {
-            (PhaseTargets::Inherited, TargetInstance::Entity { entity, .. }) => vec![entity.id()],
-            (PhaseTargets::Actor, _) => vec![action_data.actor.id()],
-            (PhaseTargets::Shape(_), _) => unreachable!("checked when loading the zone"),
-            (_, TargetInstance::Point(_)) => unreachable!("occupants are entities"),
-        }
+    let phases = PhaseState::from_specs(&action_data, &[&zone.trigger], |_, target| match target {
+        TargetInstance::Entity { entity, .. } => vec![entity.id()],
+        TargetInstance::Point(_) => unreachable!("occupants are entities"),
     });
     if phases.is_empty() {
         return;

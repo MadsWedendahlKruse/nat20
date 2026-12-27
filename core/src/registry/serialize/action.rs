@@ -78,7 +78,7 @@ impl ActionKindDefinition {
     ) {
         match self {
             ActionKindDefinition::Standard { phases } => {
-                validate_phase_sequence(id, targeting.is_area(), phases.iter())
+                validate_phase_sequence(id, targeting, phases.iter())
             }
 
             ActionKindDefinition::Variant {
@@ -104,11 +104,7 @@ impl ActionKindDefinition {
                         .get(variant_id)
                         .expect("variant references are validated before phase requirements")
                         .definition;
-                    validate_phase_sequence(
-                        id,
-                        targeting.is_area(),
-                        phases.iter().chain(&variant.phases),
-                    );
+                    validate_phase_sequence(id, targeting, phases.iter().chain(&variant.phases));
                 }
             }
 
@@ -117,10 +113,9 @@ impl ActionKindDefinition {
     }
 }
 
-/// `inherits_area`: whether phases with inherited targets affect an area
-pub(crate) fn validate_phase_sequence<'a>(
+fn validate_phase_sequence<'a>(
     id: &dyn Display,
-    inherits_area: bool,
+    targeting: &TargetingDefinition,
     phases: impl Iterator<Item = &'a ActionPhaseDefinition>,
 ) {
     let mut previous: Option<&ActionPhaseDefinition> = None;
@@ -134,7 +129,11 @@ pub(crate) fn validate_phase_sequence<'a>(
             };
             let previous_is_area = match &previous.targets {
                 PhaseTargetsDefinition::Shape { .. } => true,
-                PhaseTargetsDefinition::Inherited => inherits_area,
+                PhaseTargetsDefinition::Inherited => matches!(
+                    targeting,
+                    TargetingDefinition::Custom(custom)
+                        if matches!(custom.kind, TargetingKindDefinition::Area { .. })
+                ),
                 PhaseTargetsDefinition::Actor => false,
             };
             assert!(

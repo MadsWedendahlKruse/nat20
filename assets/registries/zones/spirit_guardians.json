@@ -18,20 +18,15 @@
             "invert": true
         }
     ],
-    "phases": [
-        {
-            "condition": {
-                "saving_throw": "spell_save_dc;wisdom"
-            },
-            "payload": {
-                "components": [
-                    {
-                        "damage": "(3 + spell_level - 3)d8;radiant",
-                        "damage_on_failure": "half"
-                    }
-                ],
-                "delivery": "immediate"
+    "trigger": {
+        "condition": {
+            "saving_throw": "spell_save_dc;wisdom"
+        },
+        "components": [
+            {
+                "damage": "(3 + spell_level - 3)d8;radiant",
+                "damage_on_failure": "half"
             }
-        }
-    ]
+        ]
+    }
 }
