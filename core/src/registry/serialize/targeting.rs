@@ -85,6 +85,16 @@ pub enum TargetingDefinition {
 }
 
 impl TargetingDefinition {
+    pub fn is_area(&self) -> bool {
+        matches!(
+            self,
+            TargetingDefinition::Custom(custom)
+                if matches!(custom.kind, TargetingKindDefinition::Area { .. })
+        )
+    }
+}
+
+impl TargetingDefinition {
     pub fn function(&self) -> Arc<TargetingFunction> {
         match self {
             TargetingDefinition::Default(name) => {
@@ -191,6 +201,9 @@ pub enum AreaShapeDefinition {
         length: LengthExpressionDefinition,
         width: LengthExpressionDefinition,
     },
+    Emmanation {
+        radius: LengthExpressionDefinition,
+    },
     Actor,
 }
 
@@ -225,6 +238,9 @@ impl Evaluable for AreaShapeDefinition {
             AreaShapeDefinition::Line { length, width } => Ok(AreaShape::Line {
                 length: length.evaluate(world, entity, context, variables)?,
                 width: width.evaluate(world, entity, context, variables)?,
+            }),
+            AreaShapeDefinition::Emmanation { radius } => Ok(AreaShape::Emmanation {
+                radius: radius.evaluate(world, entity, context, variables)?,
             }),
             AreaShapeDefinition::Actor => {
                 let Some(actor_shape) = systems::geometry::get_shape(world, entity) else {
@@ -342,9 +358,9 @@ pub enum EntityFilterTag {
     WorldItems,
 }
 
-impl EntityFilterDefinition {
-    pub fn evaluate(&self) -> EntityFilter {
-        match self {
+impl From<EntityFilterDefinition> for EntityFilter {
+    fn from(value: EntityFilterDefinition) -> Self {
+        match value {
             EntityFilterDefinition::Tags { tag } => match tag {
                 EntityFilterTag::All => EntityFilter::All,
                 EntityFilterTag::Characters => EntityFilter::Characters,
@@ -358,7 +374,7 @@ impl EntityFilterDefinition {
                 life_states,
                 invert,
             } => {
-                if *invert {
+                if invert {
                     EntityFilter::NotLifeStates(life_states.clone())
                 } else {
                     EntityFilter::LifeStates(life_states.clone())
@@ -369,7 +385,7 @@ impl EntityFilterDefinition {
                 creature_types,
                 invert,
             } => {
-                if *invert {
+                if invert {
                     EntityFilter::NotCreatureTypes(creature_types.clone())
                 } else {
                     EntityFilter::CreatureTypes(creature_types.clone())
@@ -377,7 +393,7 @@ impl EntityFilterDefinition {
             }
 
             EntityFilterDefinition::Size { sizes, invert } => {
-                if *invert {
+                if invert {
                     EntityFilter::NotSizes(sizes.clone())
                 } else {
                     EntityFilter::Sizes(sizes.clone())
@@ -385,7 +401,7 @@ impl EntityFilterDefinition {
             }
 
             EntityFilterDefinition::Attitude { attitudes, invert } => {
-                if *invert {
+                if invert {
                     EntityFilter::NotAttitudes(attitudes.clone())
                 } else {
                     EntityFilter::Attitudes(attitudes.clone())
@@ -535,7 +551,7 @@ impl TargetingContextDefinition {
                     allowed_entities: definition
                         .allowed_targets
                         .iter()
-                        .map(|entity_filter| entity_filter.evaluate())
+                        .map(|entity_filter| entity_filter.clone().into())
                         .collect(),
                 }
             }

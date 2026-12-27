@@ -8,6 +8,7 @@ use crate::{
         creature::{CharacterUpdater, MonsterUpdater},
         item::WorldItemUpdater,
         projectile::ProjectileUpdater,
+        zone::ZoneUpdater,
     },
 };
 
@@ -24,6 +25,7 @@ pub enum EntityKind {
     WorldItem,
     Character,
     Monster,
+    Zone,
 }
 
 impl EntityKind {
@@ -37,6 +39,7 @@ impl EntityKind {
             EntityKind::WorldItem => &WorldItemUpdater,
             EntityKind::Character => &CharacterUpdater,
             EntityKind::Monster => &MonsterUpdater,
+            EntityKind::Zone => &ZoneUpdater,
         }
     }
 }

@@ -1,6 +1,7 @@
 //! Keeps a copy of an `EngineState` (a replica) up to date by sending only what
 //! changed. A replica starts out empty or from a [`Snapshot`]. It's never `update()`d,
-//! the only thing that writes to it is [`Changes::apply`].
+//! the only thing that writes to it is [`Changes::apply`], and the client smoothing the
+//! poses in between.
 
 use std::{
     collections::{HashMap, HashSet, hash_map::DefaultHasher},

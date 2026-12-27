@@ -21,7 +21,7 @@ use crate::{
         d20::D20CheckDC,
         damage::DamageRollResult,
         effects::effect::EffectInstanceTemplate,
-        id::{EffectId, EntityIdentifier},
+        id::{EffectId, EntityIdentifier, ScriptId, ZoneId},
         modifier::{ModifierKindResult, ModifierResult, ModifierSource},
         spells::{concentration::ConcentrationInstance, spell::SpellFlag},
     },
@@ -33,6 +33,7 @@ use crate::{
     entities::{
         common::EntityTemplate,
         projectile::{ProjectileData, ProjectileTemplate},
+        zone::ZoneTemplate,
     },
     registry::registry::SpellsRegistry,
     systems::{
@@ -70,6 +71,12 @@ impl ActionExecutor {
             .take()
     }
 }
+
+/// On every entity with an unfinished `ActionExecution`. Clients don't get those, but
+/// still have to know that the game can't be saved.
+// TODO: Can we get rid of this?
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+pub struct Executing;
 
 /// The current state of an action being executed by an entity
 #[derive(Debug, Clone)]
@@ -648,8 +655,10 @@ enum PayloadResult {
     Reaction,
     /// None: the condition failed, so the target is not displaced
     Displacement(Option<DisplacementTemplate>),
-    /// false: the condition failed, so the script doesn't run
-    Script(bool),
+    /// None: the condition failed, so the script doesn't run
+    Script(Option<ScriptId>),
+    /// None: the condition failed, so the zone is not spawned
+    Zone(Option<ZoneId>),
 }
 
 impl StepComponent {
@@ -811,9 +820,15 @@ impl StepComponent {
                 true
             }
 
-            ActionPayloadComponent::Script(_) => {
-                self.payload_result =
-                    Awaitable::Ready(PayloadResult::Script(resolution.is_success()));
+            ActionPayloadComponent::Script(script) => {
+                let script = resolution.is_success().then(|| script.clone());
+                self.payload_result = Awaitable::Ready(PayloadResult::Script(script));
+                true
+            }
+
+            ActionPayloadComponent::Zone(zone) => {
+                let zone = resolution.is_success().then(|| zone.clone());
+                self.payload_result = Awaitable::Ready(PayloadResult::Zone(zone.clone()));
                 true
             }
         }
@@ -861,11 +876,8 @@ impl StepComponent {
                     Self::apply_displacement(engine_state, action, target, displacement)
                 }))
             }
-            PayloadResult::Script(success) => {
-                let ActionPayloadComponent::Script(script) = &self.payload else {
-                    unreachable!()
-                };
-                if success {
+            PayloadResult::Script(script) => {
+                if let Some(script) = &script {
                     systems::scripts::evaluate_action_payload(
                         script,
                         engine_state,
@@ -874,7 +886,20 @@ impl StepComponent {
                         resolution,
                     );
                 }
-                ActionResultComponent::Script(success)
+                ActionResultComponent::Script(script)
+            }
+            PayloadResult::Zone(zone) => {
+                if let Some(zone) = &zone {
+                    for target in &action.targets {
+                        let template = ZoneTemplate {
+                            id: zone.clone(),
+                            action: action.clone(),
+                            anchor: target.clone(),
+                        };
+                        template.spawn(engine_state, None);
+                    }
+                }
+                ActionResultComponent::Zone(zone)
             }
         });
     }

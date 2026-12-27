@@ -22,7 +22,7 @@ use crate::{
         health::life_state::LifeState,
         id::{
             ActionId, ActionVariantId, EffectId, EntityIdentifier, IdProvider, ItemId, ScriptId,
-            SpellId,
+            SpellId, ZoneId,
         },
         items::equipment::slots::EquipmentSlot,
         modifier::{ModifierMap, ModifierResult},
@@ -117,9 +117,7 @@ impl Action {
         &self.kind
     }
 
-    pub fn targeting(
-        &self,
-    ) -> &Arc<dyn Fn(&World, Entity, &ActionContext) -> TargetingContext + Send + Sync> {
+    pub fn targeting(&self) -> &Arc<TargetingFunction> {
         &self.targeting
     }
 
@@ -495,6 +493,7 @@ pub enum ActionPayloadComponent {
     Reaction(ReactionBody),
     Displacement(Arc<DisplacementFunction>),
     Script(ScriptId),
+    Zone(ZoneId),
 }
 
 #[derive(Clone)]
@@ -711,7 +710,8 @@ pub enum ActionResultComponent {
     Revive(HealingResult),
     Reaction(ReactionResult),
     Displacement(Option<Displacement>),
-    Script(bool),
+    Script(Option<ScriptId>),
+    Zone(Option<ZoneId>),
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

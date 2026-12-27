@@ -654,9 +654,7 @@ fn update_acting(engine_state: &mut EngineState, delta_time: f32, entity: Entity
         entity
     );
 
-    systems::helpers::get_component_mut::<ActionExecutor>(&mut engine_state.world, entity)
-        .execution
-        .take();
+    systems::actions::finish_execution(engine_state, entity);
 
     let scope = engine_state.scope_id_for_entity(entity);
     engine_state.resume_pending_events_if_ready(scope);

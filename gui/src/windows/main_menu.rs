@@ -222,7 +222,7 @@ mod tests {
         let start = Instant::now();
         while !condition(client) {
             assert!(start.elapsed() < Duration::from_secs(60), "timed out");
-            client.update();
+            client.update(0.0);
             thread::sleep(Duration::from_millis(1));
         }
     }

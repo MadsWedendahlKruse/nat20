@@ -70,7 +70,7 @@ fn get_points_indices(shape: &Box<dyn Shape>) -> (Vec<Point3<f32>>, Vec<[u32; 3]
     match shape.shape_type() {
         ShapeType::Ball => {
             let ball = shape.as_ball().unwrap();
-            ball.to_trimesh(8, 8)
+            ball.to_trimesh(16, 16)
         }
         ShapeType::Cuboid => {
             let cuboid = shape.as_cuboid().unwrap();

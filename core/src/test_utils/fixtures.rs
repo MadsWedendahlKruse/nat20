@@ -841,7 +841,10 @@ pub mod creatures {
                         "choice.spells",
                         &ClassId::new("nat20_core", "class.cleric"),
                         &None,
-                        vec![SpellId::new("nat20_core", "spell.revivify")],
+                        vec![
+                            SpellId::new("nat20_core", "spell.revivify"),
+                            SpellId::new("nat20_core", "spell.spirit_guardians"),
+                        ],
                     ),
                 ],
             }

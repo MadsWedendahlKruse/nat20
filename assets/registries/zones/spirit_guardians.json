@@ -1,0 +1,37 @@
+{
+    "id": "nat20_core::zone.spirit_guardians",
+    "shape": {
+        "emmanation": {
+            "radius": "15 ft"
+        }
+    },
+    "allowed_targets": [
+        {
+            "attitudes": [
+                "hostile"
+            ]
+        },
+        {
+            "life_states": [
+                "dead"
+            ],
+            "invert": true
+        }
+    ],
+    "phases": [
+        {
+            "condition": {
+                "saving_throw": "spell_save_dc;wisdom"
+            },
+            "payload": {
+                "components": [
+                    {
+                        "damage": "(3 + spell_level - 3)d8;radiant",
+                        "damage_on_failure": "half"
+                    }
+                ],
+                "delivery": "immediate"
+            }
+        }
+    ]
+}

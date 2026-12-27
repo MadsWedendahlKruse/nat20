@@ -75,6 +75,7 @@ fn had_effect(component: &ActionResultComponent) -> bool {
         ActionResultComponent::Revive(revive) => revive.new_life_state.is_some(),
         ActionResultComponent::Displacement(displacement) => displacement.is_some(),
         ActionResultComponent::Reaction(_) | ActionResultComponent::Script(_) => true,
+        ActionResultComponent::Zone(zone) => zone.is_some(),
     }
 }
 

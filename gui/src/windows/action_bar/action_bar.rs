@@ -810,7 +810,7 @@ impl ActionBarWindow {
                 );
 
                 for entity in affected_entities {
-                    gui_state.creature_render_mode.insert(
+                    gui_state.entity_render_mode.insert(
                         entity,
                         MeshRenderMode::MeshWithWireFrame {
                             color: [0.0, 1.0, 0.0, 0.5],

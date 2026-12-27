@@ -12,6 +12,7 @@ use crate::{
         id::{
             ActionId, ActionVariantId, BackgroundId, ClassId, EffectId, FactionId, FeatId, Id,
             ItemId, MonsterId, ResourceId, ScriptId, SpeciesId, SpellId, SubclassId, SubspeciesId,
+            ZoneId,
         },
         modifier::ModifierSource,
     },
@@ -204,6 +205,7 @@ pub enum RegistryReference {
     Spell(SpellId),
     Subclass(SubclassId),
     Subspecies(SubspeciesId),
+    Zone(ZoneId),
 }
 
 impl TryFrom<Id> for RegistryReference {
@@ -229,6 +231,7 @@ impl TryFrom<Id> for RegistryReference {
             Id::SpellId(spell_id) => Ok(RegistryReference::Spell(spell_id)),
             Id::SubclassId(subclass_id) => Ok(RegistryReference::Subclass(subclass_id)),
             Id::SubspeciesId(subspecies_id) => Ok(RegistryReference::Subspecies(subspecies_id)),
+            Id::ZoneId(zone_id) => Ok(RegistryReference::Zone(zone_id)),
         }
     }
 }
@@ -254,6 +257,7 @@ impl TryInto<ModifierSource> for RegistryReference {
             RegistryReference::Subclass(id) => Ok(ModifierSource::Subclass(id)),
             RegistryReference::Subspecies(id) => Ok(ModifierSource::Subspecies(id)),
             RegistryReference::ActionVariant(_) => Err(()),
+            RegistryReference::Zone(id) => Err(()),
         }
     }
 }
@@ -278,6 +282,7 @@ impl Display for RegistryReference {
             RegistryReference::Spell(id) => write!(f, "Spell '{}'", id),
             RegistryReference::Subclass(id) => write!(f, "Subclass '{}'", id),
             RegistryReference::Subspecies(id) => write!(f, "Subspecies '{}'", id),
+            RegistryReference::Zone(id) => write!(f, "Zone '{}'", id),
         }
     }
 }

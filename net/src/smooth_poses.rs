@@ -1,90 +1,102 @@
 use std::collections::{HashMap, hash_map::Entry};
 
 use hecs::{Entity, World};
-use nat20_core::{
-    entities::projectile::ProjectileData,
-    systems::{
-        self,
-        entities::EntityKind,
-        geometry::{Pose, ShapeTransform},
-    },
-};
-use nat20_net::server::UPDATE_PERIOD;
+use nat20_core::{entities::projectile::ProjectileData, systems::geometry::Pose};
+
+use crate::server::UPDATE_PERIOD;
 
 /// How long it takes to catch up with a new pose, in seconds. A bit longer than it
 /// takes for the next one to arrive, so we keep moving if it's late.
 const CATCH_UP_TIME: f32 = 1.5 * UPDATE_PERIOD.as_secs_f32();
 
-/// How far ahead of the server we dare to draw a projectile, in seconds. It may have
+/// How far ahead of the server we dare to move a projectile, in seconds. It may have
 /// stopped, e.g. because the game is paused.
 const MAX_PREDICTION: f32 = 1.5 * UPDATE_PERIOD.as_secs_f32();
 
 /// Moving further than this between two updates is a teleport, in meters
 const TELEPORT_DISTANCE: f32 = 2.0;
 
-/// The server only tells us where everything is a few times a second, so drawing it
-/// right there looks choppy. Only meant for drawing, the rules don't know about this.
+/// The server only tells us where everything is a few times a second, so it would look
+/// choppy if the replica just used that. Instead this overwrites the poses in it, and
+/// remembers the real ones.
 #[derive(Default)]
-pub struct SmoothPoses {
+pub(crate) struct SmoothPoses {
     entities: HashMap<Entity, Motion>,
 }
 
 /// Projectiles can't change course, so we know where they are between updates.
-/// Creatures can be stopped at any moment, so those are drawn slightly behind instead
-/// of having to be pulled back.
+/// Creatures can be stopped at any moment, so those are slightly behind instead of
+/// having to be pulled back.
 enum Motion {
-    Creature(SmoothPose),
+    Pose(SmoothPose),
     Projectile(Flight),
 }
 
-impl Motion {
-    fn current(&self) -> Pose {
-        match self {
-            Motion::Creature(pose) => pose.current(),
-            Motion::Projectile(flight) => flight.pose,
-        }
-    }
-}
-
 impl SmoothPoses {
-    /// Should be called once per frame
-    pub fn update(&mut self, world: &World, delta_time: f32) {
+    /// Moves everything a bit further. The world has to have the real poses, see
+    /// `restore`.
+    pub fn advance(&mut self, world: &mut World, delta_time: f32) {
         self.entities.retain(|entity, _| world.contains(*entity));
 
-        for (entity, _) in world.query::<&EntityKind>().iter() {
-            if let Ok(projectile) = world.get::<&ProjectileData>(entity) {
-                match self.entities.entry(entity) {
-                    Entry::Occupied(mut entry) => {
-                        if let Motion::Projectile(flight) = entry.get_mut() {
-                            flight.update(&projectile, delta_time);
-                        }
-                    }
-                    Entry::Vacant(entry) => {
-                        entry.insert(Motion::Projectile(Flight::new(&projectile)));
+        for (entity, pose) in world.query_mut::<&Pose>() {
+            match self.entities.entry(entity) {
+                Entry::Occupied(mut entry) => {
+                    if let Motion::Pose(smooth) = entry.get_mut() {
+                        smooth.update(*pose, delta_time);
                     }
                 }
-            } else if let Some(shape) = systems::geometry::get_shape(world, entity) {
-                match self.entities.entry(entity) {
-                    Entry::Occupied(mut entry) => {
-                        if let Motion::Creature(pose) = entry.get_mut() {
-                            pose.update(shape.transform, delta_time);
-                        }
+                Entry::Vacant(entry) => {
+                    entry.insert(Motion::Pose(SmoothPose::new(*pose)));
+                }
+            }
+        }
+
+        for (entity, projectile) in world.query_mut::<&ProjectileData>() {
+            match self.entities.entry(entity) {
+                Entry::Occupied(mut entry) => {
+                    if let Motion::Projectile(flight) = entry.get_mut() {
+                        flight.update(projectile, delta_time);
                     }
-                    Entry::Vacant(entry) => {
-                        entry.insert(Motion::Creature(SmoothPose::new(shape.transform)));
+                }
+                Entry::Vacant(entry) => {
+                    entry.insert(Motion::Projectile(Flight::new(projectile)));
+                }
+            }
+        }
+
+        self.apply(world);
+    }
+
+    /// Writes the smoothed poses to the world
+    pub fn apply(&self, world: &mut World) {
+        self.write(world, SmoothPose::current, |flight| flight.pose);
+    }
+
+    /// Puts the real poses back
+    pub fn restore(&self, world: &mut World) {
+        self.write(world, |smooth| smooth.to, |flight| flight.real_pose);
+    }
+
+    fn write(
+        &self,
+        world: &mut World,
+        pose: impl Fn(&SmoothPose) -> Pose,
+        projectile_pose: impl Fn(&Flight) -> Pose,
+    ) {
+        for (entity, motion) in &self.entities {
+            match motion {
+                Motion::Pose(smooth) => {
+                    if let Ok(target) = world.query_one_mut::<&mut Pose>(*entity) {
+                        *target = pose(smooth);
+                    }
+                }
+                Motion::Projectile(flight) => {
+                    if let Ok(target) = world.query_one_mut::<&mut ProjectileData>(*entity) {
+                        target.pose = projectile_pose(flight);
                     }
                 }
             }
         }
-    }
-
-    /// Same as `systems::geometry::get_shape`, except for where it is
-    pub fn get_shape(&self, world: &World, entity: Entity) -> Option<ShapeTransform> {
-        let shape = systems::geometry::get_shape(world, entity)?;
-        Some(match self.entities.get(&entity) {
-            Some(motion) => shape.with_transform(motion.current()),
-            None => shape,
-        })
     }
 
     pub fn clear(&mut self) {
@@ -96,7 +108,8 @@ struct Flight {
     /// The last flight time we got from the server
     known: f32,
     since_known: f32,
-    /// The flight time that's drawn
+    real_pose: Pose,
+    /// The flight time that `pose` is for
     drawn: f32,
     pose: Pose,
 }
@@ -106,12 +119,14 @@ impl Flight {
         Self {
             known: projectile.flight_time,
             since_known: 0.0,
+            real_pose: projectile.pose,
             drawn: projectile.flight_time,
             pose: projectile.trajectory.pose_at_time(projectile.flight_time),
         }
     }
 
     fn update(&mut self, projectile: &ProjectileData, delta_time: f32) {
+        self.real_pose = projectile.pose;
         if projectile.flight_time != self.known {
             self.known = projectile.flight_time;
             self.since_known = 0.0;
@@ -127,6 +142,7 @@ impl Flight {
 
 struct SmoothPose {
     from: Pose,
+    /// The real one
     to: Pose,
     elapsed: f32,
 }
@@ -155,7 +171,11 @@ impl SmoothPose {
     }
 
     fn current(&self) -> Pose {
-        let progress = (self.elapsed / CATCH_UP_TIME).min(1.0);
+        let progress = self.elapsed / CATCH_UP_TIME;
+        // Interpolating could give a slightly different pose, even at the very end
+        if progress >= 1.0 || self.from == self.to {
+            return self.to;
+        }
         // There's no single way to turn exactly half a circle, so then we just don't
         self.from
             .try_lerp_slerp(&self.to, progress, 1e-6)
@@ -259,6 +279,43 @@ mod tests {
             // At most one frame away from the target
             assert!(time_of_impact - flight.drawn < FRAME, "{}", flight.drawn);
         }
+    }
+
+    #[test]
+    fn real_poses_can_be_restored() {
+        let start = Pose::identity();
+        let end = Pose::translation(1.0, 0.0, 0.0);
+        let mut world = World::new();
+        let creature = world.spawn((start,));
+        let projectile = world.spawn((arrow(0.1, 10.0),));
+        let poses = |world: &World| {
+            (
+                *world.get::<&Pose>(creature).unwrap(),
+                world.get::<&ProjectileData>(projectile).unwrap().pose,
+            )
+        };
+
+        let mut smooth_poses = SmoothPoses::default();
+        smooth_poses.advance(&mut world, FRAME);
+        *world.get::<&mut Pose>(creature).unwrap() = end;
+        let real = poses(&world);
+
+        smooth_poses.advance(&mut world, FRAME);
+        let smoothed = poses(&world);
+        assert!(smoothed.0.translation.x > 0.0 && smoothed.0.translation.x < 1.0);
+        assert!(smoothed.1.translation.x > real.1.translation.x);
+
+        smooth_poses.restore(&mut world);
+        assert_eq!(poses(&world), real);
+        smooth_poses.apply(&mut world);
+        assert_eq!(poses(&world), smoothed);
+
+        // Without news from the server the creature still gets there, exactly
+        for _ in 0..10 {
+            smooth_poses.restore(&mut world);
+            smooth_poses.advance(&mut world, FRAME);
+        }
+        assert_eq!(poses(&world).0, end);
     }
 
     #[test]

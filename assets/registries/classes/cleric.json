@@ -102,7 +102,8 @@
             "nat20_core::spell.hold_person",
             "nat20_core::spell.inflict_wounds",
             "nat20_core::spell.revivify",
-            "nat20_core::spell.sacred_flame"
+            "nat20_core::spell.sacred_flame",
+            "nat20_core::spell.spirit_guardians"
         ]
     },
     "effects_by_level": {},

@@ -166,7 +166,8 @@ id_newtypes!(
     AIControllerId => "ai_controller",
     FactionId => "faction",
     MonsterId => "monster",
-    ScriptId => "script"
+    ScriptId => "script",
+    ZoneId => "zone"
 );
 
 impl From<SpellId> for ActionId {

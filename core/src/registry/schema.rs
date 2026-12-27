@@ -23,6 +23,7 @@ use crate::{
             feat::FeatDefinition,
             species::{SpeciesDefinition, SubspeciesDefinition},
             spell::SpellDefinition,
+            zone::ZoneDefinition,
         },
     },
 };
@@ -71,6 +72,7 @@ pub fn registry_schemas() -> Vec<RegistrySchema> {
         schema_for::<SpellDefinition>("spells"),
         schema_for::<Subclass>("subclasses"),
         schema_for::<SubspeciesDefinition>("subspecies"),
+        schema_for::<ZoneDefinition>("zones"),
     ]
 }
 

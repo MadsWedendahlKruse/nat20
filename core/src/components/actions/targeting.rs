@@ -354,6 +354,8 @@ pub enum AreaShape {
     Line { length: Length, width: Length },
     // Mainly used for unoccupied area targeting
     Capsule { half_height: Length, radius: Length },
+    // Sphere plus the caster's radius (emanates from the caster), e.g. Spirit Guardians
+    Emmanation { radius: Length },
 }
 
 impl AreaShape {
@@ -481,11 +483,24 @@ impl AreaShape {
                     transform: Isometry3::new(translation, Vector3::zeros()),
                 }
             }
+
+            AreaShape::Emmanation { radius } => {
+                let actor_radius = if let Some(capsule) = actor_shape.shape.as_capsule() {
+                    capsule.radius
+                } else {
+                    0.0
+                };
+
+                ShapeTransform {
+                    shape: Box::new(Ball::new(radius.get::<meter>() + actor_radius)),
+                    transform: Isometry3::new(translation, Vector3::zeros()),
+                }
+            }
         }
     }
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum EntityFilter {
     All,
     Creatures,
@@ -678,6 +693,8 @@ pub enum TargetFilter {
 pub enum TargetInstance {
     Entity {
         entity: EntityIdentifier,
+        // TODO: This is an absolute position, so it doesn't follow the entity if
+        // they move later
         point_on_entity: Option<Point3<f32>>,
     },
     Point(Point3<f32>),

@@ -45,21 +45,31 @@ pub fn recommeneded_target_attitude(
             {
                 match component {
                     ActionPayloadComponent::Damage { .. } => return Attitude::Hostile,
+
                     ActionPayloadComponent::Effect(effect_instance_template) => {
                         return match effect_instance_template.effect().kind {
                             EffectKind::Buff => Attitude::Friendly,
                             EffectKind::Debuff => Attitude::Hostile,
                         };
                     }
+
                     ActionPayloadComponent::Healing(_) | ActionPayloadComponent::Revive(_) => {
                         return Attitude::Friendly;
                     }
+
                     ActionPayloadComponent::Reaction(_) => {
                         // TODO: Reactions can be hostile or friendly
                     }
+
                     ActionPayloadComponent::Displacement(_) => todo!(),
-                    // TODO: Scripts can be hostile or friendly
-                    ActionPayloadComponent::Script(_) => {}
+
+                    ActionPayloadComponent::Script(_) => {
+                        // TODO: Scripts can be hostile or friendly
+                    }
+
+                    ActionPayloadComponent::Zone(_) => {
+                        // TODO: Zones can be hostile or friendly
+                    }
                 }
             }
             Attitude::Neutral

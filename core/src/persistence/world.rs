@@ -15,7 +15,7 @@ use crate::{
         ability::AbilityScoreMap,
         actions::{
             action::{ActionCooldownMap, ActionMap},
-            execution::ActionExecutor,
+            execution::{ActionExecutor, Executing},
         },
         activity::ActivityState,
         damage::DamageResistances,
@@ -45,7 +45,11 @@ use crate::{
         time::EntityClock,
     },
     engine::engine_state::EngineState,
-    entities::{item::WorldItem, projectile::ProjectileData},
+    entities::{
+        item::WorldItem,
+        projectile::ProjectileData,
+        zone::{ZoneInstance, ZoneOccupants},
+    },
     registry::registry_reference,
     systems::{self, combat::CombatState, entities::EntityKind, geometry::Pose, time::RestKind},
 };
@@ -242,6 +246,10 @@ saved_components! {
     "resting" => Resting(Option<RestKind>),
     "projectile_data" => ProjectileData(ProjectileData),
     "world_item" => WorldItem(WorldItem),
+    "zone" => Zone(ZoneInstance),
+    "zone_occupants" => ZoneOccupants(ZoneOccupants),
+    // Never in a save, but replicas need it
+    "executing" => Executing(Executing),
 }
 
 /// Only used while executing an action, so it's always empty at a save point and
@@ -252,7 +260,7 @@ pub(crate) fn transient_components(
     entity_kind: Option<&EntityKind>,
 ) -> Option<TransientComponents> {
     entity_kind
-        .is_some_and(|kind| kind.is_creature())
+        .is_some_and(|kind| kind.is_creature() || *kind == EntityKind::Zone)
         .then(Default::default)
 }
 
@@ -291,11 +299,13 @@ pub enum WorldSaveBlocker {
 }
 
 pub fn can_save(world: &World) -> Result<(), WorldSaveBlocker> {
-    // A replica never has an execution, only the activity shows that there is one
-    for (entity, (action_executor, activity)) in
-        world.query::<(&ActionExecutor, &ActivityState)>().iter()
+    // Clients save from their replica, which has neither the execution itself nor
+    // anything else that isn't replicated
+    for (entity, (executing, activity)) in world
+        .query::<(Option<&Executing>, Option<&ActivityState>)>()
+        .iter()
     {
-        if action_executor.execution.is_some() || activity.is_acting() {
+        if executing.is_some() || activity.is_some_and(ActivityState::is_acting) {
             return Err(WorldSaveBlocker::ActionExecutionInProgress {
                 actor: EntityIdentifier::from_world(world, entity),
             });

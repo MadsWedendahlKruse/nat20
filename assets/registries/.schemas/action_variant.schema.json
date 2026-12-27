@@ -81,24 +81,8 @@
                                 {
                                     "type": "null"
                                 }
-                            ]
-                        }
-                    },
-                    "required": [
-                        "damage"
-                    ]
-                },
-                {
-                    "type": "object",
-                    "properties": {
-                        "damage": {
-                            "description": "Damage roll: `<dice expression>;<damage type>` (e.g. `8d6;fire`, `(1 + spell_level)d6;cold`) or `attack_context` to derive the damage roll from the used attack context. Expressions may use the variables `spell_level`, `caster_level`, `character_level`, `<class>.level` (e.g. `class.wizard.level`), `<ability>.modifier` (e.g. `wisdom.modifier`) and `spellcasting_ability.modifier`.",
-                            "type": "string",
-                            "examples": [
-                                "8d6;fire",
-                                "(1 + spell_level)d4;force",
-                                "melee_weapon_damage_roll"
-                            ]
+                            ],
+                            "default": null
                         }
                     },
                     "required": [
@@ -184,6 +168,17 @@
                     },
                     "required": [
                         "script"
+                    ]
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "zone": {
+                            "$ref": "#/definitions/ZoneId"
+                        }
+                    },
+                    "required": [
+                        "zone"
                     ]
                 }
             ]
@@ -376,6 +371,27 @@
                     "additionalProperties": false,
                     "required": [
                         "line"
+                    ]
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "emmanation": {
+                            "type": "object",
+                            "properties": {
+                                "radius": {
+                                    "description": "`<integer expression> <unit>` (e.g. `10 + spell_level ft` for a length) where the unit is one of `m`/`meter(s)`, `ft`/`foot`/`feet`. Expressions may use the variables `spell_level`, `caster_level`, `character_level`, `<class>.level` (e.g. `class.wizard.level`), `<ability>.modifier` (e.g. `wisdom.modifier`) and `spellcasting_ability.modifier`.",
+                                    "type": "string"
+                                }
+                            },
+                            "required": [
+                                "radius"
+                            ]
+                        }
+                    },
+                    "additionalProperties": false,
+                    "required": [
+                        "emmanation"
                     ]
                 }
             ]
@@ -863,6 +879,11 @@
                 "start",
                 "end"
             ]
+        },
+        "ZoneId": {
+            "description": "Registry id `[namespace::]zone.<name>`, e.g. `nat20_core::zone.example`. The namespace defaults to `nat20_core`.",
+            "type": "string",
+            "pattern": "^([A-Za-z0-9_]+::)?zone[A-Za-z0-9_.]*$"
         }
     }
 }

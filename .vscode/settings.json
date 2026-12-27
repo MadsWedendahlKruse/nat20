@@ -59,6 +59,10 @@
         {
             "fileMatch": ["/assets/registries/rules.json"],
             "url": "./assets/registries/.schemas/rules.schema.json"
+        },
+        {
+            "fileMatch": ["/assets/registries/zones/**/*.json"],
+            "url": "./assets/registries/.schemas/zone.schema.json"
         }
     ]
 }

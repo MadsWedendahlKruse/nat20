@@ -22,13 +22,14 @@ use crate::{
         id::{
             ActionId, ActionVariantId, BackgroundId, ClassId, EffectId, FactionId, FeatId,
             IdProvider, ItemId, MonsterId, ResourceId, ScriptId, SpeciesId, SpellId, SubclassId,
-            SubspeciesId,
+            SubspeciesId, ZoneId,
         },
         items::inventory::ItemInstance,
         resource::Resource,
         species::{Species, Subspecies},
         spells::spell::Spell,
     },
+    entities::zone::Zone,
     registry::{
         content_hash::hash_directory,
         registry_reference::{self, ReferenceLabel, ReferenceMap, RegistryReference},
@@ -40,6 +41,7 @@ use crate::{
             effect::EffectDefinition,
             species::{SpeciesDefinition, SubspeciesDefinition},
             spell::SpellDefinition,
+            zone::ZoneDefinition,
         },
     },
     scripts::script::{LUA_FILE_EXTENSION, Script, ScriptError},
@@ -334,6 +336,7 @@ pub struct RegistrySet {
     pub spells: Registry<SpellId, Spell, SpellDefinition>,
     pub subclasses: Registry<SubclassId, Subclass, Subclass>,
     pub subspecies: Registry<SubspeciesId, Subspecies, SubspeciesDefinition>,
+    pub zones: Registry<ZoneId, Zone, ZoneDefinition>,
 
     pub rules: Rules,
 
@@ -362,6 +365,7 @@ impl RegistrySet {
         let spells_directory = root_directory.join("spells");
         let subclasses_directory = root_directory.join("subclasses");
         let subspecies_directory = root_directory.join("subspecies");
+        let zones_directory = root_directory.join("zones");
 
         let all_directories: Vec<&Path> = vec![
             actions_directory.as_path(),
@@ -378,6 +382,7 @@ impl RegistrySet {
             spells_directory.as_path(),
             subclasses_directory.as_path(),
             subspecies_directory.as_path(),
+            zones_directory.as_path(),
         ];
 
         let rules_path = root_directory.join("rules.json");
@@ -401,6 +406,7 @@ impl RegistrySet {
                 spells,
                 subclasses,
                 subspecies,
+                zones,
                 rules,
             ),
             references,
@@ -422,6 +428,7 @@ impl RegistrySet {
                 Registry::load_registry(&spells_directory, &mut errors),
                 Registry::load_registry(&subclasses_directory, &mut errors),
                 Registry::load_registry(&subspecies_directory, &mut errors),
+                Registry::load_registry(&zones_directory, &mut errors),
                 Rules::load(&rules_path, &mut errors),
             )
         });
@@ -459,6 +466,7 @@ impl RegistrySet {
             spells: spells.expect("validated"),
             subclasses: subclasses.expect("validated"),
             subspecies: subspecies.expect("validated"),
+            zones: zones.expect("validated"),
             rules: rules.expect("validated"),
             content_hash: content_hash.expect("validated"),
         };
@@ -484,6 +492,9 @@ impl RegistrySet {
                 &definition.targeting,
                 &set.action_variants,
             );
+        }
+        for entry in set.zones.entries.values() {
+            entry.definition.validate();
         }
         let max_level = set.rules.max_level();
         for entry in set.classes.entries.values() {
@@ -680,6 +691,7 @@ impl RegistrySet {
 
                 found
             }
+            RegistryReference::Zone(id) => self.zones.entries.contains_key(id),
         }
     }
 
@@ -713,6 +725,7 @@ impl RegistrySet {
                     .map(|k| format!("{}", k))
                     .collect(),
             ),
+            RegistryReference::Zone(id) => (id.to_string(), self.zones.all_keys_strings()),
         };
 
         let mut best_match = String::new();
@@ -770,6 +783,7 @@ define_registry!(SpeciesRegistry, SpeciesId, Species, species);
 define_registry!(SpellsRegistry, SpellId, Spell, spells);
 define_registry!(SubclassesRegistry, SubclassId, Subclass, subclasses);
 define_registry!(SubspeciesRegistry, SubspeciesId, Subspecies, subspecies);
+define_registry!(ZonesRegistry, ZoneId, Zone, zones);
 
 pub fn rules() -> &'static Rules {
     &REGISTRIES.rules

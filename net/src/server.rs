@@ -35,7 +35,7 @@ const TICK_DURATION: Duration = Duration::from_nanos(1_000_000_000 / TICK_RATE a
 pub(crate) const REPLICATION_INTERVAL: u64 = 3;
 
 /// How often clients hear about changes
-pub const UPDATE_PERIOD: Duration =
+pub(crate) const UPDATE_PERIOD: Duration =
     Duration::from_nanos(TICK_DURATION.as_nanos() as u64 * REPLICATION_INTERVAL);
 
 pub struct Server {

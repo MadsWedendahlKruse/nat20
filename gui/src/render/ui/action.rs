@@ -215,6 +215,9 @@ impl ImguiRenderableWithContext<(&World, Entity, &ActionContext, Option<&ActionV
                     ActionPayloadComponent::Script(_) => {
                         /* The script doesn't have an obvious description to render */
                     }
+                    ActionPayloadComponent::Zone(zone) => {
+                        // TODO: Render what the ZONE does
+                    }
                 }
             }
         }
@@ -298,6 +301,12 @@ impl ImguiRenderable for TargetingKind {
                         "AoE: Capsule\n\tRadius: {:.1} meters, Half Height: {:.1} meters",
                         radius.get::<meter>(),
                         half_height.get::<meter>()
+                    )
+                }
+                AreaShape::Emmanation { radius } => {
+                    format!(
+                        "AoE: Emmanation\n\tRadius: {:.1} meters",
+                        radius.get::<meter>()
                     )
                 }
             },
@@ -565,6 +574,9 @@ impl ImguiRenderableWithContext<(&EngineState, Option<&EntityIdentifier>, &str)>
                 // The script should be responsible for affecting the game state
                 // or entities involved in such a way that the outcome is reflected
                 // in the other events that are triggered as a result.
+            }
+            ActionResultComponent::Zone(zone) => {
+                // The zone should do something, which then triggers other events.
             }
         }
     }

@@ -1971,6 +1971,7 @@ version = "0.1.0"
 dependencies = [
  "hecs",
  "nat20_core",
+ "parry3d",
  "serde",
  "serde_json",
  "tracing",

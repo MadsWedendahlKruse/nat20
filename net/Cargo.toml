@@ -11,3 +11,6 @@ serde_json = "1.0.145"
 tracing = "0.1.43"
 uuid = { version = "1.16.0", features = ["v4", "v5", "serde"] }
 
+[dev-dependencies]
+parry3d = "0.24"
+

@@ -32,7 +32,7 @@ use crate::{
         spells::spellbook::{GrantedSpellSource, SpellSource, Spellbook},
     },
     engine::engine_state::EngineState,
-    entities::item::WorldItem,
+    entities::{item::WorldItem, zone::ZoneInstance},
     persistence::engine::{SaveFile, SaveFileSource},
     registry::{
         registry::{REGISTRIES, RegistryError},
@@ -344,6 +344,31 @@ fn missing_policy(reference: &RegistryReference) -> MissingPolicy {
                     for (_source, spells) in spellbook.granted_spells_mut() {
                         spells.spells.remove(&spell_id);
                     }
+                }
+            }
+        })),
+
+        RegistryReference::Zone(zone_id) => MissingPolicy::Droppable(Box::new({
+            let zone_id = zone_id.clone();
+            move |engine_state| {
+                let zones = engine_state
+                    .world
+                    .query_mut::<&mut ZoneInstance>()
+                    .into_iter()
+                    .filter_map(|(entity, zone)| {
+                        if zone.id == zone_id {
+                            Some(entity)
+                        } else {
+                            None
+                        }
+                    })
+                    .collect::<Vec<_>>();
+
+                for zone in zones {
+                    engine_state
+                        .world
+                        .despawn(zone)
+                        .expect("Zone entity was just queried");
                 }
             }
         })),

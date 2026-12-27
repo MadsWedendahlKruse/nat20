@@ -16,7 +16,7 @@ use crate::{
         mesh::{Mesh, MeshRenderMode},
         program::BasicProgram,
     },
-    state::{settings::GuiSettings, smooth_poses::SmoothPoses},
+    state::settings::GuiSettings,
     windows::anchor::WindowManager,
 };
 
@@ -56,12 +56,9 @@ pub struct GuiState {
     /// it lives here in the GUI state :^)
     pub selected_entity: Option<Entity>,
 
-    /// Where to draw everything
-    pub smooth_poses: SmoothPoses,
-
-    /// The render mode for each creature entity. Mostly used for highlighting
-    /// creatures within an AoE, etc.
-    pub creature_render_mode: HashMap<Entity, MeshRenderMode>,
+    /// The render mode for each entity. Mostly used for highlighting creatures
+    /// within an AoE, etc.
+    pub entity_render_mode: HashMap<Entity, MeshRenderMode>,
 }
 
 impl GuiState {
@@ -107,8 +104,7 @@ impl GuiState {
             mesh_cache: BTreeMap::new(),
             cursor_ray_result: None,
             selected_entity: None,
-            smooth_poses: SmoothPoses::default(),
-            creature_render_mode: HashMap::default(),
+            entity_render_mode: HashMap::default(),
         }
     }
 
@@ -137,6 +133,6 @@ impl GuiState {
 
         self.window_manager.new_frame();
 
-        self.creature_render_mode = HashMap::default()
+        self.entity_render_mode = HashMap::default()
     }
 }

@@ -181,6 +181,9 @@ pub fn get_shape(world: &World, entity: Entity) -> Option<ShapeTransform> {
                 transform: shape_pose,
             })
         }
+
+        // Zones shouldn't e.g. block line of sight, so they don't have a collision shape
+        EntityKind::Zone => None,
     }
 }
 

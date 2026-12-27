@@ -9,7 +9,9 @@ use crate::{
                 Action, ActionContext, ActionCooldownMap, ActionKind, ActionMap, ActionProvider,
                 AreaShapeFunction, PhaseTargets,
             },
-            execution::{ActionExecution, ActionExecutor, ExecutionStatus, PhaseState, WaitReason},
+            execution::{
+                ActionExecution, ActionExecutor, Executing, ExecutionStatus, PhaseState, WaitReason,
+            },
             reaction::ReactionTargets,
             targeting::{
                 AreaFilter, AreaShape, EntityFilter, LineOfSightTrajectory, TargetInstance,
@@ -469,6 +471,15 @@ pub fn start_execution(
     systems::helpers::get_component_mut::<ActionExecutor>(&mut engine_state.world, executor)
         .execution
         .replace(ActionExecution::new(executor, action_data, phases));
+    systems::helpers::set_component(&mut engine_state.world, executor, Executing);
+}
+
+pub fn finish_execution(engine_state: &mut EngineState, executor: Entity) {
+    systems::helpers::get_component_mut::<ActionExecutor>(&mut engine_state.world, executor)
+        .execution
+        .take();
+    // It's not there if the action had nothing to execute
+    let _ = engine_state.world.remove_one::<Executing>(executor);
 }
 
 pub fn execution_status(engine_state: &EngineState, entity: Entity) -> Option<ExecutionStatus> {
@@ -501,10 +512,20 @@ fn with_execution(
         .replace(execution);
 }
 
+/// Safe to call every frame: only a running execution advances, and a finished
+/// one is cleaned up
 pub fn advance_execution(engine_state: &mut EngineState, entity: Entity) {
-    with_execution(engine_state, entity, |execution, engine_state| {
-        execution.advance(engine_state)
-    });
+    match execution_status(engine_state, entity) {
+        Some(ExecutionStatus::Running) => {
+            with_execution(engine_state, entity, |execution, engine_state| {
+                execution.advance(engine_state)
+            });
+        }
+        Some(ExecutionStatus::Done) => {
+            finish_execution(engine_state, entity);
+        }
+        Some(ExecutionStatus::Waiting(_)) | None => {}
+    }
 }
 
 pub fn projectile_impact(engine_state: &mut EngineState, entity: Entity) {
@@ -526,8 +547,9 @@ pub fn resume_waiting_executions(engine_state: &mut EngineState, scope: EventSco
                 return false;
             };
 
+            // The executor might not have a scope of its own, e.g. a zone acting
+            // on behalf of its owner
             execution.status() == ExecutionStatus::Waiting(WaitReason::EventResolution)
-                // Not the executor's, since it might not have a scope of its own
                 && engine_state.scope_id_for_entity(execution.action.actor.id()) == scope
         })
         .map(|(entity, _)| entity)

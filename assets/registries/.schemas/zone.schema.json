@@ -1,0 +1,1077 @@
+{
+    "$schema": "http://json-schema.org/draft-07/schema#",
+    "title": "ZoneDefinition",
+    "type": "object",
+    "properties": {
+        "allowed_targets": {
+            "description": "Who the zone affects. Attitudes are towards the zone's owner",
+            "type": "array",
+            "items": {
+                "$ref": "#/definitions/EntityFilterDefinition"
+            }
+        },
+        "id": {
+            "$ref": "#/definitions/ZoneId"
+        },
+        "phases": {
+            "description": "What happens to everyone the zone affects",
+            "type": "array",
+            "items": {
+                "$ref": "#/definitions/ActionPhaseDefinition"
+            }
+        },
+        "shape": {
+            "$ref": "#/definitions/AreaShapeDefinition"
+        }
+    },
+    "required": [
+        "id",
+        "shape",
+        "allowed_targets",
+        "phases"
+    ],
+    "definitions": {
+        "ActionConditionDefinition": {
+            "anyOf": [
+                {
+                    "type": "object",
+                    "properties": {
+                        "attack_roll": {
+                            "description": "How the attack roll is made.",
+                            "type": "string",
+                            "enum": [
+                                "attack_context",
+                                "spell_attack_roll"
+                            ]
+                        }
+                    },
+                    "required": [
+                        "attack_roll"
+                    ]
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "saving_throw": {
+                            "description": "`<dc provider>;<ability>` where the DC provider is `spell_save_dc` or `weapon_save_dc`, e.g. `spell_save_dc;dexterity`.",
+                            "type": "string",
+                            "examples": [
+                                "spell_save_dc;dexterity",
+                                "weapon_save_dc;constitution"
+                            ]
+                        }
+                    },
+                    "required": [
+                        "saving_throw"
+                    ]
+                }
+            ]
+        },
+        "ActionPayloadComponentDefinition": {
+            "anyOf": [
+                {
+                    "type": "object",
+                    "properties": {
+                        "damage": {
+                            "description": "Damage roll: `<dice expression>;<damage type>` (e.g. `8d6;fire`, `(1 + spell_level)d6;cold`) or `attack_context` to derive the damage roll from the used attack context. Expressions may use the variables `spell_level`, `caster_level`, `character_level`, `<class>.level` (e.g. `class.wizard.level`), `<ability>.modifier` (e.g. `wisdom.modifier`) and `spellcasting_ability.modifier`.",
+                            "type": "string",
+                            "examples": [
+                                "8d6;fire",
+                                "(1 + spell_level)d4;force",
+                                "melee_weapon_damage_roll"
+                            ]
+                        },
+                        "damage_on_failure": {
+                            "anyOf": [
+                                {
+                                    "$ref": "#/definitions/DamageOnFailureDefinition"
+                                },
+                                {
+                                    "type": "null"
+                                }
+                            ],
+                            "default": null
+                        }
+                    },
+                    "required": [
+                        "damage"
+                    ]
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "effect": {
+                            "$ref": "#/definitions/EffectInstanceTemplate"
+                        }
+                    },
+                    "required": [
+                        "effect"
+                    ]
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "healing": {
+                            "description": "Healing roll as a dice expression. Expressions may use the variables `spell_level`, `caster_level`, `character_level`, `<class>.level` (e.g. `class.wizard.level`), `<ability>.modifier` (e.g. `wisdom.modifier`) and `spellcasting_ability.modifier`.",
+                            "type": "string",
+                            "examples": [
+                                "1d8 + spell_level",
+                                "2d4 + 2"
+                            ]
+                        }
+                    },
+                    "required": [
+                        "healing"
+                    ]
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "revive": {
+                            "description": "Healing roll as a dice expression. Expressions may use the variables `spell_level`, `caster_level`, `character_level`, `<class>.level` (e.g. `class.wizard.level`), `<ability>.modifier` (e.g. `wisdom.modifier`) and `spellcasting_ability.modifier`.",
+                            "type": "string",
+                            "examples": [
+                                "1d8 + spell_level",
+                                "2d4 + 2"
+                            ]
+                        }
+                    },
+                    "required": [
+                        "revive"
+                    ]
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "reaction": {
+                            "description": "Script id of a Lua reaction body, e.g. `nat20_core::script.shield`, or the built-in `cancel_event`.",
+                            "type": "string",
+                            "examples": [
+                                "nat20_core::script.shield",
+                                "cancel_event"
+                            ]
+                        }
+                    },
+                    "required": [
+                        "reaction"
+                    ]
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "displacement": {
+                            "$ref": "#/definitions/DisplacementTemplateDefinition"
+                        }
+                    },
+                    "required": [
+                        "displacement"
+                    ]
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "script": {
+                            "$ref": "#/definitions/ScriptId"
+                        }
+                    },
+                    "required": [
+                        "script"
+                    ]
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "zone": {
+                            "$ref": "#/definitions/ZoneId"
+                        }
+                    },
+                    "required": [
+                        "zone"
+                    ]
+                }
+            ]
+        },
+        "ActionPayloadDefinition": {
+            "type": "object",
+            "properties": {
+                "components": {
+                    "type": "array",
+                    "default": [],
+                    "items": {
+                        "$ref": "#/definitions/ActionPayloadComponentDefinition"
+                    }
+                },
+                "delivery": {
+                    "$ref": "#/definitions/PayloadDeliveryDefinition"
+                }
+            },
+            "required": [
+                "delivery"
+            ]
+        },
+        "ActionPhaseDefinition": {
+            "type": "object",
+            "properties": {
+                "condition": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/definitions/ActionConditionDefinition"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ],
+                    "default": null
+                },
+                "payload": {
+                    "$ref": "#/definitions/ActionPayloadDefinition"
+                },
+                "requires": {
+                    "description": "Gate on the previous phase's condition outcome (per target)",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/PhaseRequirement"
+                        }
+                    ],
+                    "default": "none"
+                },
+                "targets": {
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/PhaseTargetsDefinition"
+                        }
+                    ],
+                    "default": "inherited"
+                }
+            },
+            "required": [
+                "payload"
+            ]
+        },
+        "AreaShapeDefinition": {
+            "oneOf": [
+                {
+                    "type": "string",
+                    "enum": [
+                        "actor"
+                    ]
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "sphere": {
+                            "type": "object",
+                            "properties": {
+                                "radius": {
+                                    "description": "`<integer expression> <unit>` (e.g. `10 + spell_level ft` for a length) where the unit is one of `m`/`meter(s)`, `ft`/`foot`/`feet`. Expressions may use the variables `spell_level`, `caster_level`, `character_level`, `<class>.level` (e.g. `class.wizard.level`), `<ability>.modifier` (e.g. `wisdom.modifier`) and `spellcasting_ability.modifier`.",
+                                    "type": "string"
+                                }
+                            },
+                            "required": [
+                                "radius"
+                            ]
+                        }
+                    },
+                    "additionalProperties": false,
+                    "required": [
+                        "sphere"
+                    ]
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "cone": {
+                            "type": "object",
+                            "properties": {
+                                "angle": {
+                                    "description": "`<integer expression> <unit>` (e.g. `10 + spell_level ft` for a length) where the unit is one of `deg`/`degree(s)`, `rad`/`radian(s)`. Expressions may use the variables `spell_level`, `caster_level`, `character_level`, `<class>.level` (e.g. `class.wizard.level`), `<ability>.modifier` (e.g. `wisdom.modifier`) and `spellcasting_ability.modifier`.",
+                                    "type": "string"
+                                },
+                                "length": {
+                                    "description": "`<integer expression> <unit>` (e.g. `10 + spell_level ft` for a length) where the unit is one of `m`/`meter(s)`, `ft`/`foot`/`feet`. Expressions may use the variables `spell_level`, `caster_level`, `character_level`, `<class>.level` (e.g. `class.wizard.level`), `<ability>.modifier` (e.g. `wisdom.modifier`) and `spellcasting_ability.modifier`.",
+                                    "type": "string"
+                                }
+                            },
+                            "required": [
+                                "angle",
+                                "length"
+                            ]
+                        }
+                    },
+                    "additionalProperties": false,
+                    "required": [
+                        "cone"
+                    ]
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "cube": {
+                            "type": "object",
+                            "properties": {
+                                "side": {
+                                    "description": "`<integer expression> <unit>` (e.g. `10 + spell_level ft` for a length) where the unit is one of `m`/`meter(s)`, `ft`/`foot`/`feet`. Expressions may use the variables `spell_level`, `caster_level`, `character_level`, `<class>.level` (e.g. `class.wizard.level`), `<ability>.modifier` (e.g. `wisdom.modifier`) and `spellcasting_ability.modifier`.",
+                                    "type": "string"
+                                }
+                            },
+                            "required": [
+                                "side"
+                            ]
+                        }
+                    },
+                    "additionalProperties": false,
+                    "required": [
+                        "cube"
+                    ]
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "cylinder": {
+                            "type": "object",
+                            "properties": {
+                                "height": {
+                                    "description": "`<integer expression> <unit>` (e.g. `10 + spell_level ft` for a length) where the unit is one of `m`/`meter(s)`, `ft`/`foot`/`feet`. Expressions may use the variables `spell_level`, `caster_level`, `character_level`, `<class>.level` (e.g. `class.wizard.level`), `<ability>.modifier` (e.g. `wisdom.modifier`) and `spellcasting_ability.modifier`.",
+                                    "type": "string"
+                                },
+                                "radius": {
+                                    "description": "`<integer expression> <unit>` (e.g. `10 + spell_level ft` for a length) where the unit is one of `m`/`meter(s)`, `ft`/`foot`/`feet`. Expressions may use the variables `spell_level`, `caster_level`, `character_level`, `<class>.level` (e.g. `class.wizard.level`), `<ability>.modifier` (e.g. `wisdom.modifier`) and `spellcasting_ability.modifier`.",
+                                    "type": "string"
+                                }
+                            },
+                            "required": [
+                                "radius",
+                                "height"
+                            ]
+                        }
+                    },
+                    "additionalProperties": false,
+                    "required": [
+                        "cylinder"
+                    ]
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "line": {
+                            "type": "object",
+                            "properties": {
+                                "length": {
+                                    "description": "`<integer expression> <unit>` (e.g. `10 + spell_level ft` for a length) where the unit is one of `m`/`meter(s)`, `ft`/`foot`/`feet`. Expressions may use the variables `spell_level`, `caster_level`, `character_level`, `<class>.level` (e.g. `class.wizard.level`), `<ability>.modifier` (e.g. `wisdom.modifier`) and `spellcasting_ability.modifier`.",
+                                    "type": "string"
+                                },
+                                "width": {
+                                    "description": "`<integer expression> <unit>` (e.g. `10 + spell_level ft` for a length) where the unit is one of `m`/`meter(s)`, `ft`/`foot`/`feet`. Expressions may use the variables `spell_level`, `caster_level`, `character_level`, `<class>.level` (e.g. `class.wizard.level`), `<ability>.modifier` (e.g. `wisdom.modifier`) and `spellcasting_ability.modifier`.",
+                                    "type": "string"
+                                }
+                            },
+                            "required": [
+                                "length",
+                                "width"
+                            ]
+                        }
+                    },
+                    "additionalProperties": false,
+                    "required": [
+                        "line"
+                    ]
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "emmanation": {
+                            "type": "object",
+                            "properties": {
+                                "radius": {
+                                    "description": "`<integer expression> <unit>` (e.g. `10 + spell_level ft` for a length) where the unit is one of `m`/`meter(s)`, `ft`/`foot`/`feet`. Expressions may use the variables `spell_level`, `caster_level`, `character_level`, `<class>.level` (e.g. `class.wizard.level`), `<ability>.modifier` (e.g. `wisdom.modifier`) and `spellcasting_ability.modifier`.",
+                                    "type": "string"
+                                }
+                            },
+                            "required": [
+                                "radius"
+                            ]
+                        }
+                    },
+                    "additionalProperties": false,
+                    "required": [
+                        "emmanation"
+                    ]
+                }
+            ]
+        },
+        "Attitude": {
+            "type": "string",
+            "enum": [
+                "friendly",
+                "neutral",
+                "hostile"
+            ]
+        },
+        "CreatureSize": {
+            "type": "string",
+            "enum": [
+                "tiny",
+                "small",
+                "medium",
+                "large",
+                "huge",
+                "gargantuan"
+            ]
+        },
+        "CreatureType": {
+            "type": "string",
+            "enum": [
+                "aberration",
+                "beast",
+                "celestial",
+                "construct",
+                "dragon",
+                "elemental",
+                "fey",
+                "fiend",
+                "giant",
+                "humanoid",
+                "monstrosity",
+                "ooze",
+                "plant",
+                "undead"
+            ]
+        },
+        "D20CheckKindTag": {
+            "type": "string",
+            "enum": [
+                "saving_throw",
+                "skill",
+                "attack_roll"
+            ]
+        },
+        "DamageOnFailureDefinition": {
+            "oneOf": [
+                {
+                    "type": "string",
+                    "enum": [
+                        "half"
+                    ]
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "custom": {
+                            "description": "Damage roll: `<dice expression>;<damage type>` (e.g. `8d6;fire`, `(1 + spell_level)d6;cold`) or `attack_context` to derive the damage roll from the used attack context. Expressions may use the variables `spell_level`, `caster_level`, `character_level`, `<class>.level` (e.g. `class.wizard.level`), `<ability>.modifier` (e.g. `wisdom.modifier`) and `spellcasting_ability.modifier`.",
+                            "type": "string",
+                            "examples": [
+                                "8d6;fire",
+                                "(1 + spell_level)d4;force",
+                                "melee_weapon_damage_roll"
+                            ]
+                        }
+                    },
+                    "additionalProperties": false,
+                    "required": [
+                        "custom"
+                    ]
+                }
+            ]
+        },
+        "DeathSavingThrows": {
+            "type": "object",
+            "properties": {
+                "failures": {
+                    "type": "integer",
+                    "format": "uint8",
+                    "maximum": 255,
+                    "minimum": 0
+                },
+                "successes": {
+                    "type": "integer",
+                    "format": "uint8",
+                    "maximum": 255,
+                    "minimum": 0
+                }
+            },
+            "required": [
+                "successes",
+                "failures"
+            ]
+        },
+        "DisplacementTemplateDefinition": {
+            "oneOf": [
+                {
+                    "type": "string",
+                    "enum": [
+                        "teleport"
+                    ]
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "push": {
+                            "type": "object",
+                            "properties": {
+                                "distance": {
+                                    "description": "`<integer expression> <unit>` (e.g. `10 + spell_level ft` for a length) where the unit is one of `m`/`meter(s)`, `ft`/`foot`/`feet`. Expressions may use the variables `spell_level`, `caster_level`, `character_level`, `<class>.level` (e.g. `class.wizard.level`), `<ability>.modifier` (e.g. `wisdom.modifier`) and `spellcasting_ability.modifier`.",
+                                    "type": "string"
+                                }
+                            },
+                            "required": [
+                                "distance"
+                            ]
+                        }
+                    },
+                    "additionalProperties": false,
+                    "required": [
+                        "push"
+                    ]
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "pull": {
+                            "type": "object",
+                            "properties": {
+                                "distance": {
+                                    "description": "`<integer expression> <unit>` (e.g. `10 + spell_level ft` for a length) where the unit is one of `m`/`meter(s)`, `ft`/`foot`/`feet`. Expressions may use the variables `spell_level`, `caster_level`, `character_level`, `<class>.level` (e.g. `class.wizard.level`), `<ability>.modifier` (e.g. `wisdom.modifier`) and `spellcasting_ability.modifier`.",
+                                    "type": "string"
+                                }
+                            },
+                            "required": [
+                                "distance"
+                            ]
+                        }
+                    },
+                    "additionalProperties": false,
+                    "required": [
+                        "pull"
+                    ]
+                }
+            ]
+        },
+        "EffectEndCondition": {
+            "type": "object",
+            "properties": {
+                "event_filter": {
+                    "description": "The filter that determines when this end condition is triggered.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/EffectEventFilter"
+                        }
+                    ]
+                },
+                "on_trigger": {
+                    "description": "The action to perform when this end condition is triggered.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/EffectEndVerb"
+                        }
+                    ]
+                }
+            },
+            "required": [
+                "event_filter",
+                "on_trigger"
+            ]
+        },
+        "EffectEndVerb": {
+            "oneOf": [
+                {
+                    "description": "Remove the effect instance when the event fires",
+                    "type": "string",
+                    "const": "remove"
+                },
+                {
+                    "description": "Re-roll the applying action's condition and remove the effect on a\nsuccess (e.g. Hold Person's repeat save)",
+                    "type": "string",
+                    "const": "repeat_apply_condition"
+                }
+            ]
+        },
+        "EffectEntiyReference": {
+            "type": "string",
+            "enum": [
+                "applier",
+                "target"
+            ]
+        },
+        "EffectEventFilter": {
+            "oneOf": [
+                {
+                    "type": "object",
+                    "properties": {
+                        "turn_boundary": {
+                            "type": "object",
+                            "properties": {
+                                "boundary": {
+                                    "$ref": "#/definitions/TurnBoundary"
+                                },
+                                "entity": {
+                                    "$ref": "#/definitions/EffectEntiyReference"
+                                }
+                            },
+                            "required": [
+                                "entity",
+                                "boundary"
+                            ]
+                        }
+                    },
+                    "additionalProperties": false,
+                    "required": [
+                        "turn_boundary"
+                    ]
+                },
+                {
+                    "description": "A d20 roll of a given flavor was made, optionally by and/or against a\nspecific entity. The bread and butter of \"until the next roll\" effects\n(Studied Attacks, Vex/Sap, Sundering Blow).",
+                    "type": "object",
+                    "properties": {
+                        "d20_check": {
+                            "type": "object",
+                            "properties": {
+                                "against": {
+                                    "description": "Who the roll is made against. Only attack rolls have a target, so a\nfilter with `against` never matches saving throws or skill checks.",
+                                    "anyOf": [
+                                        {
+                                            "$ref": "#/definitions/EffectEntiyReference"
+                                        },
+                                        {
+                                            "type": "null"
+                                        }
+                                    ],
+                                    "default": null
+                                },
+                                "kind": {
+                                    "$ref": "#/definitions/D20CheckKindTag"
+                                },
+                                "roller": {
+                                    "description": "Who makes the roll. `None` matches any roller.",
+                                    "anyOf": [
+                                        {
+                                            "$ref": "#/definitions/EffectEntiyReference"
+                                        },
+                                        {
+                                            "type": "null"
+                                        }
+                                    ],
+                                    "default": null
+                                }
+                            },
+                            "required": [
+                                "kind"
+                            ]
+                        }
+                    },
+                    "additionalProperties": false,
+                    "required": [
+                        "d20_check"
+                    ]
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "script": {
+                            "type": "object",
+                            "properties": {
+                                "events": {
+                                    "description": "Event kinds this filter can match",
+                                    "type": "array",
+                                    "items": {
+                                        "$ref": "#/definitions/EventKindTag"
+                                    }
+                                },
+                                "script": {
+                                    "$ref": "#/definitions/ScriptId"
+                                }
+                            },
+                            "required": [
+                                "events",
+                                "script"
+                            ]
+                        }
+                    },
+                    "additionalProperties": false,
+                    "required": [
+                        "script"
+                    ]
+                }
+            ]
+        },
+        "EffectId": {
+            "description": "Registry id `[namespace::]effect.<name>`, e.g. `nat20_core::effect.example`. The namespace defaults to `nat20_core`.",
+            "type": "string",
+            "pattern": "^([A-Za-z0-9_]+::)?effect[A-Za-z0-9_.]*$"
+        },
+        "EffectInstanceTemplate": {
+            "type": "object",
+            "properties": {
+                "effect_id": {
+                    "$ref": "#/definitions/EffectId"
+                },
+                "end_condition": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/definitions/EffectEndCondition"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ],
+                    "default": null
+                },
+                "lifetime": {
+                    "$ref": "#/definitions/EffectLifetimeTemplate"
+                }
+            },
+            "required": [
+                "effect_id",
+                "lifetime"
+            ]
+        },
+        "EffectLifetimeTemplate": {
+            "description": "Effect lifetimes are unique in the sense that they can refer to different entities,\nbut those entities are only known at runtime. Therefore, we need a template\nthat can be instantiated into a concrete `EffectLifetime` when the effect is applied.",
+            "oneOf": [
+                {
+                    "type": "string",
+                    "enum": [
+                        "permanent"
+                    ]
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "turn_boundary": {
+                            "type": "object",
+                            "properties": {
+                                "boundary": {
+                                    "$ref": "#/definitions/TurnBoundary"
+                                },
+                                "duration": {
+                                    "$ref": "#/definitions/TimeDurationDefinition"
+                                },
+                                "entity": {
+                                    "$ref": "#/definitions/EffectEntiyReference"
+                                }
+                            },
+                            "required": [
+                                "entity",
+                                "boundary",
+                                "duration"
+                            ]
+                        }
+                    },
+                    "additionalProperties": false,
+                    "required": [
+                        "turn_boundary"
+                    ]
+                }
+            ]
+        },
+        "EntityFilterDefinition": {
+            "anyOf": [
+                {
+                    "type": "object",
+                    "properties": {
+                        "tag": {
+                            "$ref": "#/definitions/EntityFilterTag"
+                        }
+                    },
+                    "required": [
+                        "tag"
+                    ]
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "invert": {
+                            "type": "boolean",
+                            "default": false
+                        },
+                        "life_states": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/LifeState"
+                            },
+                            "uniqueItems": true
+                        }
+                    },
+                    "required": [
+                        "life_states"
+                    ]
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "creature_types": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/CreatureType"
+                            },
+                            "uniqueItems": true
+                        },
+                        "invert": {
+                            "type": "boolean",
+                            "default": false
+                        }
+                    },
+                    "required": [
+                        "creature_types"
+                    ]
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "invert": {
+                            "type": "boolean",
+                            "default": false
+                        },
+                        "sizes": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/CreatureSize"
+                            },
+                            "uniqueItems": true
+                        }
+                    },
+                    "required": [
+                        "sizes"
+                    ]
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "attitudes": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/Attitude"
+                            },
+                            "uniqueItems": true
+                        },
+                        "invert": {
+                            "type": "boolean",
+                            "default": false
+                        }
+                    },
+                    "required": [
+                        "attitudes"
+                    ]
+                }
+            ]
+        },
+        "EntityFilterTag": {
+            "type": "string",
+            "enum": [
+                "all",
+                "characters",
+                "monsters",
+                "creatures",
+                "not_self",
+                "world_items"
+            ]
+        },
+        "EventKindTag": {
+            "oneOf": [
+                {
+                    "type": "string",
+                    "enum": [
+                        "encounter",
+                        "life_state_changed",
+                        "damage_roll_performed",
+                        "damage_roll_resolved",
+                        "turn_boundary",
+                        "rest_started",
+                        "rest_finished",
+                        "lost_concentration",
+                        "moving_out_of_reach",
+                        "equipment_changed",
+                        "item_picked_up"
+                    ]
+                },
+                {
+                    "description": "An entity has declared they want to take an action. The engine can then\nvalidate that the entity can perform the action and either approve or\ndeny it. Other entities might also react to the request, e.g. if someone\nis casting a spell, another entity might use their reaction to Counterspell\nthe action.",
+                    "type": "string",
+                    "const": "action_requested"
+                },
+                {
+                    "description": "The result of performing an action.\nDespite the name it can also be used outside of actions.\nTODO: Maybe a better name then?",
+                    "type": "string",
+                    "const": "action_result"
+                },
+                {
+                    "description": "Emitted as a child of whatever granted the experience (for now always the\n`LifeStateChanged` of a defeated creature).",
+                    "type": "string",
+                    "const": "experience_gained"
+                },
+                {
+                    "description": "Only for characters already in the world, not for the levels a new one is\ncreated with",
+                    "type": "string",
+                    "const": "leveled_up"
+                },
+                {
+                    "description": "The initial D20 roll which can be reacted to, e.g. with the Lucky feat.",
+                    "type": "string",
+                    "const": "d20_check_performed"
+                },
+                {
+                    "description": "The final result of a D20 check after reactions have been applied.",
+                    "type": "string",
+                    "const": "d20_check_resolved"
+                }
+            ]
+        },
+        "LifeState": {
+            "oneOf": [
+                {
+                    "type": "string",
+                    "enum": [
+                        "normal",
+                        "stable",
+                        "dead"
+                    ]
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "unconscious": {
+                            "$ref": "#/definitions/DeathSavingThrows"
+                        }
+                    },
+                    "additionalProperties": false,
+                    "required": [
+                        "unconscious"
+                    ]
+                }
+            ]
+        },
+        "PayloadDeliveryDefinition": {
+            "oneOf": [
+                {
+                    "type": "string",
+                    "enum": [
+                        "immediate"
+                    ]
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "projectile": {
+                            "type": "object",
+                            "properties": {
+                                "trajectory": {
+                                    "$ref": "#/definitions/TrajectoryTemplateDefinition"
+                                },
+                                "velocity": {
+                                    "description": "`<integer expression> <unit>` (e.g. `10 + spell_level ft` for a length) where the unit is one of `m/s`, `ft/s`, `km/h`, `mph`. Expressions may use the variables `spell_level`, `caster_level`, `character_level`, `<class>.level` (e.g. `class.wizard.level`), `<ability>.modifier` (e.g. `wisdom.modifier`) and `spellcasting_ability.modifier`.",
+                                    "type": "string"
+                                }
+                            },
+                            "required": [
+                                "trajectory",
+                                "velocity"
+                            ]
+                        }
+                    },
+                    "additionalProperties": false,
+                    "required": [
+                        "projectile"
+                    ]
+                }
+            ]
+        },
+        "PhaseRequirement": {
+            "description": "In case of multiple phases, this describes the requirement for a phase to be\nexecuted, e.g. only execute if the previous phase succeeded or failed.",
+            "type": "string",
+            "enum": [
+                "none",
+                "success",
+                "failure"
+            ]
+        },
+        "PhaseTargetsDefinition": {
+            "description": "How a phase derives its targets. Follow-up phases never re-select targets;\nthey either inherit the action's chosen targets or expand each of them into\nthe entities inside a shape centered on it (e.g. Ice Knife's 5 ft AoE damage).",
+            "oneOf": [
+                {
+                    "type": "string",
+                    "enum": [
+                        "inherited",
+                        "actor"
+                    ]
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "shape": {
+                            "$ref": "#/definitions/AreaShapeDefinition"
+                        }
+                    },
+                    "additionalProperties": false,
+                    "required": [
+                        "shape"
+                    ]
+                }
+            ]
+        },
+        "ScriptId": {
+            "description": "Registry id `[namespace::]script.<name>`, e.g. `nat20_core::script.example`. The namespace defaults to `nat20_core`.",
+            "type": "string",
+            "pattern": "^([A-Za-z0-9_]+::)?script[A-Za-z0-9_.]*$"
+        },
+        "TimeDurationDefinition": {
+            "anyOf": [
+                {
+                    "type": "object",
+                    "properties": {
+                        "time": {
+                            "description": "`<integer expression> <unit>` (e.g. `10 + spell_level ft` for a length) where the unit is one of `s`/`sec`/`second(s)`, `min`/`minute(s)`, `hr`/`hour(s)`. Expressions may use the variables `spell_level`, `caster_level`, `character_level`, `<class>.level` (e.g. `class.wizard.level`), `<ability>.modifier` (e.g. `wisdom.modifier`) and `spellcasting_ability.modifier`.",
+                            "type": "string"
+                        }
+                    },
+                    "required": [
+                        "time"
+                    ]
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "turns": {
+                            "type": "integer",
+                            "format": "uint32",
+                            "minimum": 0
+                        }
+                    },
+                    "required": [
+                        "turns"
+                    ]
+                },
+                {
+                    "description": "TODO: Bit of a hack to allow deserializing a `TimeDuration` which was serialized\ndirectly rather than through a `TimeDurationDefinition`",
+                    "type": "object",
+                    "properties": {
+                        "seconds": {
+                            "type": "number",
+                            "format": "float"
+                        }
+                    },
+                    "required": [
+                        "seconds"
+                    ]
+                }
+            ]
+        },
+        "TrajectoryTemplateDefinition": {
+            "type": "string",
+            "enum": [
+                "ray",
+                "parabola"
+            ]
+        },
+        "TurnBoundary": {
+            "type": "string",
+            "enum": [
+                "start",
+                "end"
+            ]
+        },
+        "ZoneId": {
+            "description": "Registry id `[namespace::]zone.<name>`, e.g. `nat20_core::zone.example`. The namespace defaults to `nat20_core`.",
+            "type": "string",
+            "pattern": "^([A-Za-z0-9_]+::)?zone[A-Za-z0-9_.]*$"
+        }
+    }
+}

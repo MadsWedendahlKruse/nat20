@@ -16,7 +16,7 @@ use nat20_core::{
         engine_state::EngineState,
         event::EventScope,
     },
-    entities::item::WorldItem,
+    entities::{item::WorldItem, zone::get_zone_shape},
     registry::registry::ItemsRegistry,
     systems::{
         self,
@@ -49,7 +49,7 @@ use crate::{
             mesh::{Mesh, MeshRenderMode},
         },
     },
-    state::{self, gui_state::GuiState, smooth_poses::SmoothPoses},
+    state::{self, gui_state::GuiState},
     windows::{
         action_bar::action_bar::{self, ActionBarWindow},
         anchor::{self, WindowManager},
@@ -131,7 +131,7 @@ impl WorldScreen {
     }
 
     pub fn render(&mut self, ui: &imgui::Ui, gui_state: &mut GuiState) -> Option<MenuAction> {
-        self.update_client(gui_state);
+        self.update_client(gui_state, ui.io().delta_time);
 
         if let ClientStatus::Disconnected { reason } = self.client.status() {
             let reason = reason.as_deref().unwrap_or("Lost the server");
@@ -145,7 +145,7 @@ impl WorldScreen {
         self.game_menu.render(ui, gui_state, &mut self.client)
     }
 
-    fn update_client(&mut self, gui_state: &mut GuiState) {
+    fn update_client(&mut self, gui_state: &mut GuiState, delta_time: f32) {
         self.client.set_paused(
             !*gui_state
                 .settings
@@ -157,7 +157,7 @@ impl WorldScreen {
                 .get::<bool>(state::parameters::RENDER_ENGINE_STATE_DEBUG),
         );
 
-        let update = self.client.update();
+        let update = self.client.update(delta_time);
         for rejected in update.rejected {
             error!("{:?} was rejected: {}", rejected.id, rejected.reason);
             self.rejections.add(rejected.reason);
@@ -165,7 +165,6 @@ impl WorldScreen {
         if update.new_world {
             // These refer to entities and events of the previous one
             gui_state.selected_entity = None;
-            gui_state.smooth_poses.clear();
             self.log_source = 0;
             self.encounter = None;
             self.level_up
@@ -224,10 +223,6 @@ impl WorldScreen {
             (engine_state, client.debug_info(), &mut commands),
         );
 
-        gui_state
-            .smooth_poses
-            .update(&engine_state.world, ui.io().delta_time);
-
         // Creatures can be despawned or change hands at any time, so check before
         // the render functions try to access them
         let is_gone = |entity| !engine_state.world.contains(entity);
@@ -244,9 +239,7 @@ impl WorldScreen {
 
         Self::handle_new_turns(gui_state, engine_state, player, seen_turns);
         if let Some(entity) = gui_state.camera.following() {
-            let position = gui_state
-                .smooth_poses
-                .get_shape(&engine_state.world, entity)
+            let position = systems::geometry::get_shape(&engine_state.world, entity)
                 .map(|shape| shape.position());
             gui_state.camera.update(ui.io().delta_time, position);
         }
@@ -350,7 +343,7 @@ impl WorldScreen {
                 RaycastHitKind::Entity { entity, kind } => {
                     take_ray_result = true;
                     // Highlight the entity under the cursor
-                    gui_state.creature_render_mode.insert(
+                    gui_state.entity_render_mode.insert(
                         *entity,
                         MeshRenderMode::MeshWithWireFrame {
                             color: Color::White.into(),
@@ -403,6 +396,8 @@ impl WorldScreen {
                                 }
                             }
                         }
+
+                        EntityKind::Zone => {}
                     }
                 }
 
@@ -740,32 +735,44 @@ impl WorldScreen {
 
         // TODO: I feel like this should be somewhere else
         for (entity, kind) in engine_state.world.query::<&EntityKind>().iter() {
-            let Some(shape) = gui_state
-                .smooth_poses
-                .get_shape(&engine_state.world, entity)
-            else {
+            let shape = match kind {
+                EntityKind::Zone => get_zone_shape(&engine_state.world, entity),
+                _ => systems::geometry::get_shape(&engine_state.world, entity),
+            };
+            let Some(shape) = shape else {
                 continue;
             };
 
-            let color = match kind {
-                EntityKind::Projectile => Color::Cyan.into(),
+            let (color, render_mode) = match kind {
+                EntityKind::Projectile => (Color::Cyan.into(), None),
 
                 EntityKind::WorldItem => {
                     let world_item =
                         systems::helpers::get_component::<WorldItem>(&engine_state.world, entity);
-                    ItemsRegistry::get(&world_item.item)
+                    let color = ItemsRegistry::get(&world_item.item)
                         .map(|item| item_rarity_color(&item.item().rarity))
-                        .unwrap_or(Color::Red.into())
+                        .unwrap_or(Color::Red.into());
+                    (color, None)
                 }
 
-                EntityKind::Character | EntityKind::Monster => Color::LightGray.into(),
+                EntityKind::Character | EntityKind::Monster => (Color::LightGray.into(), None),
+
+                EntityKind::Zone => {
+                    let color = Color::Green.with_alpha(0.5).into();
+                    (
+                        color,
+                        Some(MeshRenderMode::WireFrameOnly { color, width: 0.1 }),
+                    )
+                }
             };
 
-            let render_mode = gui_state
-                .creature_render_mode
-                .get(&entity)
-                .cloned()
-                .unwrap_or(MeshRenderMode::MeshOnly);
+            let render_mode = render_mode.unwrap_or(
+                gui_state
+                    .entity_render_mode
+                    .get(&entity)
+                    .cloned()
+                    .unwrap_or(MeshRenderMode::MeshOnly),
+            );
 
             shape.render_with_context(ui, gui_state, (color, &render_mode));
 
@@ -789,7 +796,7 @@ impl WorldScreen {
             }
         }
 
-        Self::render_creature_labels(ui, engine_state, &gui_state.smooth_poses, &gui_state.camera);
+        Self::render_creature_labels(ui, engine_state, &gui_state.camera);
 
         // TODO: Not sure where to put this?
         gui_state.line_renderer.draw(
@@ -799,14 +806,9 @@ impl WorldScreen {
         );
     }
 
-    fn render_creature_labels(
-        ui: &imgui::Ui,
-        engine_state: &EngineState,
-        smooth_poses: &SmoothPoses,
-        camera: &OrbitCamera,
-    ) {
+    fn render_creature_labels(ui: &imgui::Ui, engine_state: &EngineState, camera: &OrbitCamera) {
         for (entity, name) in engine_state.world.query::<&Name>().iter() {
-            if let Some(shape) = smooth_poses.get_shape(&engine_state.world, entity) {
+            if let Some(shape) = systems::geometry::get_shape(&engine_state.world, entity) {
                 let center = shape.position();
                 let pos = camera.world_to_screen(&Point3::new(
                     center.x,

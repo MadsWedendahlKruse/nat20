@@ -1,10 +1,7 @@
 use std::time::SystemTime;
 
 use nat20_core::{
-    engine::{
-        command::{Command, HostCommand},
-        engine_state::EngineState,
-    },
+    engine::command::{Command, HostCommand},
     persistence::{
         engine::can_save,
         saves::{self, SavesFolder},
@@ -93,7 +90,7 @@ impl GameMenu {
             GameMenuPage::Main => self.render_main(ui, client),
 
             GameMenuPage::Save { .. } => {
-                self.render_save(ui, client.replica());
+                self.render_save(ui, client);
                 None
             }
 
@@ -142,7 +139,7 @@ impl GameMenu {
         None
     }
 
-    fn render_save(&mut self, ui: &imgui::Ui, engine_state: Option<&EngineState>) {
+    fn render_save(&mut self, ui: &imgui::Ui, client: &mut Client) {
         let saves = SavesFolder::default();
 
         ui.separator_with_text("Save game");
@@ -150,7 +147,7 @@ impl GameMenu {
         ui.input_text("Name", &mut self.save_name).build();
         width_token.end();
 
-        let problem = match engine_state {
+        let problem = match client.replica() {
             None => Some("The world is still loading".to_string()),
             Some(_) if !saves::is_valid_name(&self.save_name) => {
                 Some("A name can only have letters, numbers, spaces and -_'()".to_string())
@@ -181,8 +178,11 @@ impl GameMenu {
             ui.text(error);
         }
 
-        if clicked && let Some(engine_state) = engine_state {
-            match saves.save(engine_state, &self.save_name) {
+        if clicked
+            && let Some(result) =
+                client.with_real_poses(|engine_state| saves.save(engine_state, &self.save_name))
+        {
+            match result {
                 Ok(()) => {
                     self.last_saved = Some(SystemTime::now());
                     self.close();

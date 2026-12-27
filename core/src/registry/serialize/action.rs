@@ -13,7 +13,7 @@ use crate::{
             PhaseRequirement, PhaseTargets, TargetUsabilityFunction,
         },
         effects::effect::EffectInstanceTemplate,
-        id::{ActionId, ActionVariantId, ScriptId},
+        id::{ActionId, ActionVariantId, ScriptId, ZoneId},
         items::equipment::slots::EquipmentSlot,
         resource::{RechargeRule, ResourceAmountMap},
     },
@@ -78,7 +78,7 @@ impl ActionKindDefinition {
     ) {
         match self {
             ActionKindDefinition::Standard { phases } => {
-                validate_phase_sequence(id, targeting, phases.iter())
+                validate_phase_sequence(id, targeting.is_area(), phases.iter())
             }
 
             ActionKindDefinition::Variant {
@@ -104,7 +104,11 @@ impl ActionKindDefinition {
                         .get(variant_id)
                         .expect("variant references are validated before phase requirements")
                         .definition;
-                    validate_phase_sequence(id, targeting, phases.iter().chain(&variant.phases));
+                    validate_phase_sequence(
+                        id,
+                        targeting.is_area(),
+                        phases.iter().chain(&variant.phases),
+                    );
                 }
             }
 
@@ -113,9 +117,10 @@ impl ActionKindDefinition {
     }
 }
 
-fn validate_phase_sequence<'a>(
+/// `inherits_area`: whether phases with inherited targets affect an area
+pub(crate) fn validate_phase_sequence<'a>(
     id: &dyn Display,
-    targeting: &TargetingDefinition,
+    inherits_area: bool,
     phases: impl Iterator<Item = &'a ActionPhaseDefinition>,
 ) {
     let mut previous: Option<&ActionPhaseDefinition> = None;
@@ -129,11 +134,7 @@ fn validate_phase_sequence<'a>(
             };
             let previous_is_area = match &previous.targets {
                 PhaseTargetsDefinition::Shape { .. } => true,
-                PhaseTargetsDefinition::Inherited => matches!(
-                    targeting,
-                    TargetingDefinition::Custom(custom)
-                        if matches!(custom.kind, TargetingKindDefinition::Area { .. })
-                ),
+                PhaseTargetsDefinition::Inherited => inherits_area,
                 PhaseTargetsDefinition::Actor => false,
             };
             assert!(
@@ -330,12 +331,10 @@ impl Evaluable for DisplacementTemplateDefinition {
 #[derive(Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(untagged)]
 pub enum ActionPayloadComponentDefinition {
-    DamageFailure {
-        damage: DamageEquation,
-        damage_on_failure: Option<DamageOnFailureDefinition>,
-    },
     Damage {
         damage: DamageEquation,
+        #[serde(default)]
+        damage_on_failure: Option<DamageOnFailureDefinition>,
     },
     Effect {
         effect: EffectInstanceTemplate,
@@ -356,16 +355,15 @@ pub enum ActionPayloadComponentDefinition {
         #[serde(deserialize_with = "script::action_payload")]
         script: ScriptId,
     },
+    Zone {
+        zone: ZoneId,
+    },
 }
 
 impl From<ActionPayloadComponentDefinition> for ActionPayloadComponent {
     fn from(value: ActionPayloadComponentDefinition) -> Self {
         match value {
-            ActionPayloadComponentDefinition::Damage { damage } => ActionPayloadComponent::Damage {
-                damage: damage.function,
-                damage_on_failure: None,
-            },
-            ActionPayloadComponentDefinition::DamageFailure {
+            ActionPayloadComponentDefinition::Damage {
                 damage,
                 damage_on_failure,
             } => ActionPayloadComponent::Damage {
@@ -396,6 +394,7 @@ impl From<ActionPayloadComponentDefinition> for ActionPayloadComponent {
                     },
                 ))
             }
+            ActionPayloadComponentDefinition::Zone { zone } => ActionPayloadComponent::Zone(zone),
         }
     }
 }

@@ -9,6 +9,7 @@ use tracing::{info, warn};
 use crate::{
     debug_info::DebugSection,
     protocol::{ClientConnection, ClientMessage, CommandId, PlayerKey, ServerMessage},
+    smooth_poses::SmoothPoses,
 };
 
 /// One player's side of the game. Knows nothing about how it's drawn, so it can be
@@ -18,6 +19,7 @@ pub struct Client {
     name: String,
     status: ClientStatus,
     replica: Option<EngineState>,
+    smooth_poses: SmoothPoses,
     players: BTreeMap<PlayerId, String>,
     next_command_id: CommandId,
     paused: bool,
@@ -67,6 +69,7 @@ impl Client {
             name: name.into(),
             status: ClientStatus::Joining,
             replica: None,
+            smooth_poses: SmoothPoses::default(),
             players: BTreeMap::new(),
             next_command_id: CommandId(0),
             paused: false,
@@ -77,9 +80,14 @@ impl Client {
         client
     }
 
-    /// Handles everything that arrived since the last call. Never blocks, so it's fine
-    /// to call every frame.
-    pub fn update(&mut self) -> ClientUpdate {
+    /// Handles everything that arrived since the last call, and keeps things moving
+    /// smoothly in between. Never blocks, so it's fine to call every frame.
+    pub fn update(&mut self, delta_time: f32) -> ClientUpdate {
+        // The changes are relative to the real poses
+        if let Some(replica) = &mut self.replica {
+            self.smooth_poses.restore(&mut replica.world);
+        }
+
         let mut update = ClientUpdate::default();
         while !matches!(self.status, ClientStatus::Disconnected { .. }) {
             match self.connection.try_recv() {
@@ -87,6 +95,10 @@ impl Client {
                 Err(TryRecvError::Empty) => break,
                 Err(TryRecvError::Disconnected) => self.disconnected(None),
             }
+        }
+
+        if let Some(replica) = &mut self.replica {
+            self.smooth_poses.advance(&mut replica.world, delta_time);
         }
         update
     }
@@ -104,6 +116,7 @@ impl Client {
             ServerMessage::World(snapshot) => match snapshot.into_replica() {
                 Ok(replica) => {
                     self.replica = Some(replica);
+                    self.smooth_poses.clear();
                     update.new_world = true;
                 }
                 Err(error) => {
@@ -182,9 +195,19 @@ impl Client {
     }
 
     /// The world as the server last told us about it, or `None` if it hasn't yet. Only
-    /// the server can change it, so use `send` for that.
+    /// the server can change it, so use `send` for that. The poses are smoothed, so
+    /// whatever just moved isn't exactly where the server has it.
     pub fn replica(&self) -> Option<&EngineState> {
         self.replica.as_ref()
+    }
+
+    /// For when it has to be exactly what the server told us, e.g. to save it
+    pub fn with_real_poses<T>(&mut self, function: impl FnOnce(&EngineState) -> T) -> Option<T> {
+        let replica = self.replica.as_mut()?;
+        self.smooth_poses.restore(&mut replica.world);
+        let result = function(replica);
+        self.smooth_poses.apply(&mut replica.world);
+        Some(result)
     }
 
     /// Whether the server is ours. Only known once we have the world.
@@ -249,6 +272,8 @@ mod tests {
 
     use super::*;
 
+    const FRAME: f32 = 1.0 / 60.0;
+
     fn joined(player: PlayerId) -> ClientStatus {
         ClientStatus::Joined { player }
     }
@@ -289,7 +314,7 @@ mod tests {
         assert!(server.tick().is_continue());
         clients
             .iter_mut()
-            .map(|client| client.update().rejected.iter().map(|r| r.id).collect())
+            .map(|client| client.update(FRAME).rejected.iter().map(|r| r.id).collect())
             .collect()
     }
 
@@ -302,7 +327,9 @@ mod tests {
             assert!(rejected.iter().all(Vec::is_empty), "{rejected:?}");
         }
         for client in clients {
-            assert_replica_matches(client.replica().unwrap(), server.engine_state());
+            client
+                .with_real_poses(|replica| assert_replica_matches(replica, server.engine_state()))
+                .unwrap();
         }
     }
 
@@ -464,7 +491,9 @@ mod tests {
         sync(&mut server, &mut [&mut host, &mut guest]);
 
         // Any replica will do, it has everything that goes into a save
-        let save = save_engine_state(host.replica().unwrap(), SaveFileTarget::String).unwrap();
+        let save = host
+            .with_real_poses(|replica| save_engine_state(replica, SaveFileTarget::String).unwrap())
+            .unwrap();
         let hero = owned_by(host.replica().unwrap(), HOST)[0];
         host.send(Command::Debug(DebugCommand::Despawn { entity: hero }));
         guest.send(Command::Character(CharacterCommand::Create {
@@ -633,7 +662,7 @@ mod tests {
         };
         // The closed connection that follows shouldn't overwrite it
         for _ in 0..2 {
-            client.update();
+            client.update(FRAME);
             assert_eq!(*client.status(), refused);
         }
     }
@@ -647,7 +676,7 @@ mod tests {
             .unwrap();
         drop(server_end);
 
-        client.update();
+        client.update(FRAME);
         assert_eq!(
             *client.status(),
             ClientStatus::Disconnected { reason: None }
@@ -664,7 +693,7 @@ mod tests {
             let mut rejected = Vec::new();
             while !done(client, &rejected) {
                 assert!(Instant::now() < deadline, "stuck at {:?}", client.status());
-                rejected.extend(client.update().rejected);
+                rejected.extend(client.update(FRAME).rejected);
                 thread::sleep(Duration::from_millis(1));
             }
         }
