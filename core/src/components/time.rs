@@ -118,6 +118,12 @@ impl EntityClock {
         }
     }
 
+    /// How many turns the entity has started. Outside of combat there's a new one every
+    /// [`TURN_DURATION`].
+    pub fn turns(&self) -> u32 {
+        (self.turn_starts.as_nanos() / TURN_DURATION.as_nanos()) as u32
+    }
+
     /// Boundaries are those of the entity's own turns. Returns whether any time passed,
     /// which depends on the mode.
     pub fn advance(&mut self, time_step: TimeStep) -> bool {

@@ -25,26 +25,35 @@ pub fn set_time_mode(world: &mut World, entity: Entity, mode: TimeMode) {
 
 /// Turn boundaries are those of the entity's own turns
 pub fn advance_time(engine_state: &mut EngineState, entity: Entity, time_step: TimeStep) {
-    // TODO: Recharge resources on time advance?
-    let time_passed =
-        systems::helpers::get_component_mut::<EntityClock>(&mut engine_state.world, entity)
-            .advance(time_step);
-    if !time_passed {
+    let clock = systems::helpers::get_component_mut::<EntityClock>(&mut engine_state.world, entity);
+    let turns_before = clock.turns();
+    if !clock.advance(time_step) {
         return;
     }
 
-    if let TimeStep::TurnBoundary(boundary) = time_step {
-        debug!("Turn boundary {:?} for entity {:?}", boundary, entity);
-
-        engine_state.process_event(Event::new(EventKind::TurnBoundary {
-            entity: EntityIdentifier::from_world(&engine_state.world, entity),
-            boundary,
-        }));
-
-        match boundary {
-            TurnBoundary::Start => systems::time::on_turn_start(engine_state, entity),
-            TurnBoundary::End => systems::time::on_turn_end(&mut engine_state.world, entity),
+    match time_step {
+        TimeStep::TurnBoundary(boundary) => on_turn_boundary(engine_state, entity, boundary),
+        // Nobody ends their turn out of combat, so it's up to the clock
+        TimeStep::RealTime { .. } => {
+            for _ in turns_before..clock.turns() {
+                on_turn_boundary(engine_state, entity, TurnBoundary::End);
+                on_turn_boundary(engine_state, entity, TurnBoundary::Start);
+            }
         }
+    }
+}
+
+fn on_turn_boundary(engine_state: &mut EngineState, entity: Entity, boundary: TurnBoundary) {
+    debug!("Turn boundary {:?} for entity {:?}", boundary, entity);
+
+    engine_state.process_event(Event::new(EventKind::TurnBoundary {
+        entity: EntityIdentifier::from_world(&engine_state.world, entity),
+        boundary,
+    }));
+
+    match boundary {
+        TurnBoundary::Start => systems::time::on_turn_start(engine_state, entity),
+        TurnBoundary::End => systems::time::on_turn_end(&mut engine_state.world, entity),
     }
 }
 

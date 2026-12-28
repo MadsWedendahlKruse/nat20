@@ -222,6 +222,19 @@ pub enum EventKind {
     },
 }
 
+impl EventKind {
+    /// Some events only exist for listeners and reactions to act on. They're left out of
+    /// the log, and therefore out of saves and what clients get.
+    pub fn is_logged(&self) -> bool {
+        match self {
+            // Every creature has two of these every 6 seconds, and they don't tell the
+            // player anything
+            EventKind::TurnBoundary { .. } => false,
+            _ => true,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum EncounterEvent {
     EncounterStarted(EncounterId),

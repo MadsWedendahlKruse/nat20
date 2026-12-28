@@ -421,11 +421,17 @@ fn should_update(engine_state: &EngineState, entity: Entity) -> bool {
 }
 
 fn update(engine_state: &mut EngineState, delta_time: f32, entity: Entity) {
-    let time_step = TimeStep::RealTime {
-        delta_seconds: delta_time,
-    };
-
-    systems::time::advance_time(engine_state, entity, time_step);
+    // Whoever can react is still updated, so they can perform their reaction, but they
+    // shouldn't get a new turn just because someone takes their time to decide
+    let is_waiting_for_reactions = engine_state
+        .scope_for_entity(entity)
+        .is_some_and(|scope| !scope.pending_events().is_empty());
+    if !is_waiting_for_reactions {
+        let time_step = TimeStep::RealTime {
+            delta_seconds: delta_time,
+        };
+        systems::time::advance_time(engine_state, entity, time_step);
+    }
 
     systems::effects::remove_expired_effects(engine_state, entity);
 

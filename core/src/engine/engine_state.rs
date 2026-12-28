@@ -341,7 +341,9 @@ impl EngineState {
 
     pub(crate) fn process_event_scoped(&mut self, scope_id: EventScope, event: Event) {
         let event = event.with_scope(scope_id);
-        self.event_log.push(event.clone());
+        if event.kind.is_logged() {
+            self.event_log.push(event.clone());
+        }
 
         let triggerd_listeners = self.event_dispatcher.dispatch(&event);
         for listener_id in &triggerd_listeners {

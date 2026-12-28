@@ -6,8 +6,7 @@ use nat20_core::{
     components::{
         actions::{
             action::{
-                ActionCondition, ActionContext, ActionPayloadComponent, ActionResultComponent,
-                ActionResultComponentKind, AttackRollFunction, EffectResultKind,
+                ActionCondition, ActionContext, ActionPayloadComponent, AttackRollFunction,
                 SavingThrowFunction,
             },
             action_builder::{ActionBuilder, ActionBuilderState},
@@ -19,15 +18,12 @@ use nat20_core::{
         modifier::{FlatModifiable, Modifiable, ModifierSource},
         range::Range,
         resource::{ResourceAmountMap, ResourceMap},
-        time::TurnBoundary,
     },
     engine::{
         action_prompt::{ActionData, ActionPromptKind},
         command::{ActionCommand, Command, PlayerId},
         engine_state::EngineState,
-        event::{Event, EventKind},
     },
-    registry::registry::EffectsRegistry,
     systems::{
         self,
         actions::{ActionUsabilityCheck, ActionUsabilityError},
@@ -70,7 +66,6 @@ const ACTION_LIST_HEIGHT: f32 = MAX_ACTIONS as f32 * ACTION_HEIGHT;
 pub struct ActionBarWindow {
     pub builder: ActionBuilder,
     pub movement_preview: MovementPreview,
-    seen_events: usize,
 }
 
 /// Bottom center: what you can do right now. Shows the selected creature's actions,
@@ -141,7 +136,6 @@ impl ActionBarWindow {
         Self {
             builder: ActionBuilder::all(engine_state, entity),
             movement_preview: MovementPreview::new(entity),
-            seen_events: engine_state.event_log.events.len(),
         }
     }
 
@@ -154,9 +148,8 @@ impl ActionBarWindow {
     ) {
         let disabled_token = ui.begin_disabled(self.is_disabled(engine_state));
 
-        if matches!(self.builder.state(), Ok(ActionBuilderState::Action { .. }))
-            && self.invalidated(engine_state)
-        {
+        // Nothing has been chosen yet, so there's nothing to lose by keeping it up to date
+        if matches!(self.builder.state(), Ok(ActionBuilderState::Action { .. })) {
             self.builder = ActionBuilder::all(engine_state, self.actor());
         }
 
@@ -222,71 +215,6 @@ impl ActionBarWindow {
             gui_state.cursor_ray_result.take();
         }
         disabled_token.end();
-    }
-
-    fn invalidated(&mut self, engine_state: &EngineState) -> bool {
-        let events = &engine_state.event_log.events;
-        if events.len() < self.seen_events {
-            // the log was replaced (load / full sync)
-            self.seen_events = 0;
-            return true;
-        }
-        let new = &events[self.seen_events..];
-        self.seen_events = events.len();
-        new.iter().any(|event| self.event_affects_actions(event))
-    }
-
-    fn event_affects_actions(&self, event: &Event) -> bool {
-        match &event.kind {
-            EventKind::ActionResult { result, actor, .. } => {
-                if let Some(actor) = actor
-                    && actor.id() == self.actor()
-                {
-                    return true;
-                }
-
-                if result.target.id() == self.actor() {
-                    let components = result.components_kind(ActionResultComponentKind::Effect);
-                    for component in components {
-                        let ActionResultComponent::Effect(effect_result) = component else {
-                            continue;
-                        };
-                        if let Some(effect) = EffectsRegistry::get(effect_result.root())
-                            && !effect.actions.is_empty()
-                            && effect_result.result != EffectResultKind::None
-                        {
-                            return true;
-                        }
-                    }
-                }
-            }
-
-            EventKind::EquipmentChanged {
-                entity: event_entity,
-                item,
-                equipped,
-            } if event_entity.id() == self.actor() => {
-                return true;
-            }
-
-            EventKind::LeveledUp {
-                entity: event_entity,
-                ..
-            } if event_entity.id() == self.actor() => {
-                return true;
-            }
-
-            EventKind::TurnBoundary {
-                entity: event_entity,
-                boundary,
-            } if event_entity.id() == self.actor() && *boundary == TurnBoundary::Start => {
-                return true;
-            }
-
-            _ => {}
-        }
-
-        false
     }
 
     pub fn actor(&self) -> Entity {
