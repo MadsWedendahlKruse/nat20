@@ -13,7 +13,7 @@ use nat20_core::{
         resource::{ResourceBudget, ResourceBudgetKind, ResourceMap, ResourceMergePolicy},
         saving_throw::SavingThrowKind,
     },
-    engine::event::{EventKindTag, ListenerSource},
+    engine::event::ListenerSource,
     entities::{self, item::WorldItem},
     persistence::{
         engine::{EngineLoadBlocker, SaveFile, SaveFileSource, SaveFileTarget, load_engine_state},
@@ -109,46 +109,9 @@ fn load_rebuilds_effect_end_condition() {
 
     scenario.act("barbarian", "action.barbarian.rage").perform();
 
-    assert_event_listeners(&scenario);
-
+    // Loading panics if any listeners are missing
     scenario.save().unwrap();
     scenario.load(true).unwrap();
-
-    assert_event_listeners(&scenario);
-}
-
-// TODO: Not the nicest solution, but might also not be needed anywhere else
-fn assert_event_listeners(scenario: &Scenario) {
-    let listeners = scenario.engine_state.event_dispatcher.listeners();
-
-    let filtered_listeners = listeners
-        .filter(|(_, listener)| {
-            match listener.source {
-                ListenerSource::EffectInstance { entity, .. } => {
-                    // Rage
-                    if entity == scenario.entity("barbarian") {
-                        return listener.kinds.as_ref().is_some_and(|kinds| {
-                            kinds.contains(&EventKindTag::EquipmentChanged)
-                                && kinds.contains(&EventKindTag::ActionResult)
-                        });
-                    }
-
-                    // Hold person
-                    if entity == scenario.entity("fighter") {
-                        return listener
-                            .kinds
-                            .as_ref()
-                            .is_some_and(|kinds| kinds.contains(&EventKindTag::TurnEnded));
-                    }
-
-                    false
-                }
-                _ => false,
-            }
-        })
-        .collect::<Vec<_>>();
-
-    assert_eq!(filtered_listeners.len(), 2);
 }
 
 #[test]

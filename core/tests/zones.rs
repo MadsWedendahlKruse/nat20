@@ -28,12 +28,16 @@ const INSIDE: [f32; 3] = [2.0, 0.0, 0.0];
 
 fn cleric() -> Scenario {
     let mut scenario = Scenario::new();
+    spawn_cleric(&mut scenario);
+    scenario
+}
+
+fn spawn_cleric(scenario: &mut Scenario) {
     scenario
         .spawn_hero("cleric", "hero.cleric")
         .level(5)
         .position([0.0, 0.0, 0.0], false)
         .spawn();
-    scenario
 }
 
 fn spawn_dummy(scenario: &mut Scenario, handle: &str, position: [f32; 3]) {
@@ -429,6 +433,28 @@ fn ending_a_turn_in_a_busy_zone_from_outside_the_encounter() {
     scenario.update(0.0);
     assert_eq!(zone_results_for(&scenario, "fighter"), 1);
     assert_eq!(zone_results_for(&scenario, "late"), 1);
+}
+
+#[test]
+fn zone_finishes_after_a_reaction_from_inside_an_encounter() {
+    let mut scenario = Scenario::new();
+    spawn_fighter(&mut scenario, INSIDE);
+    scenario
+        .encounter()
+        .initiative_order(vec!["fighter"])
+        .build();
+    // Too late to be part of the encounter
+    spawn_cleric(&mut scenario);
+
+    scenario
+        .probe("cleric")
+        .act("action.spirit_guardians")
+        .perform();
+    assert_can_save(&scenario, false);
+
+    scenario.react("fighter").option_none().perform();
+    assert_eq!(zone_results_for(&scenario, "fighter"), 1);
+    assert_can_save(&scenario, true);
 }
 
 #[test]

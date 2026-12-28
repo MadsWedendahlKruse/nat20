@@ -12,6 +12,7 @@ use nat20_core::{
     systems,
     test_utils::scenario::{Operator, Scenario},
 };
+use rstest::rstest;
 
 const SACRED_FLAME: &str = "action.sacred_flame";
 const DEXTERITY_SAVE: D20CheckKind =
@@ -147,4 +148,46 @@ fn executor_and_actor_can_wait_at_the_same_time() {
 
     scenario.probe("first").react().option_none().perform();
     assert_damaged(&mut scenario, "first", true);
+}
+
+/// The save belongs to the fighter's scope, but it's the cleric who's waiting for it
+#[rstest]
+#[case::caster_in_encounter("cleric", "fighter")]
+#[case::target_in_encounter("fighter", "cleric")]
+fn waiting_for_someone_in_another_scope(#[case] in_encounter: &str, #[case] outside: &str) {
+    let mut scenario = Scenario::new();
+    let spawn = |scenario: &mut Scenario, handle: &str| match handle {
+        "cleric" => scenario.spawn_hero(handle, "hero.cleric").spawn(),
+        _ => scenario
+            .spawn_hero(handle, "hero.fighter")
+            .level(9)
+            .position([3.0, 0.0, 0.0], false)
+            .spawn(),
+    };
+    spawn(&mut scenario, in_encounter);
+    scenario
+        .encounter()
+        .initiative_order(vec![in_encounter])
+        .build();
+    // Too late to be part of the encounter
+    spawn(&mut scenario, outside);
+    scenario
+        .probe("fighter")
+        .d20_force_outcome(DEXTERITY_SAVE, D20CheckOutcome::CriticalFailure);
+
+    scenario
+        .probe("cleric")
+        .act(SACRED_FLAME)
+        .target_entity("fighter")
+        .perform();
+    let cleric = scenario.entity("cleric");
+    assert_eq!(
+        systems::actions::execution_status(&scenario.engine_state, cleric),
+        Some(ExecutionStatus::Waiting(WaitReason::EventResolution))
+    );
+
+    scenario.probe("fighter").react().option_none().perform();
+
+    assert!(is_done(&scenario, cleric));
+    assert_damaged(&mut scenario, "fighter", true);
 }

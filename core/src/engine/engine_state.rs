@@ -491,7 +491,7 @@ impl EngineState {
 
         // The event advance may have delivered results the waiting
         // executions were parked on; drive them forward
-        systems::actions::resume_waiting_executions(self, scope);
+        systems::actions::resume_waiting_executions(self);
 
         // Only now, since the executions might have more to do before the next event
         self.resume_pending_events_if_ready(scope);

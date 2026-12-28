@@ -9,9 +9,7 @@ use crate::{
                 Action, ActionContext, ActionCooldownMap, ActionKind, ActionMap, ActionProvider,
                 AreaShapeFunction, PhaseTargets,
             },
-            execution::{
-                ActionExecution, ActionExecutor, Executing, ExecutionStatus, PhaseState, WaitReason,
-            },
+            execution::{ActionExecution, ActionExecutor, Executing, ExecutionStatus, PhaseState},
             reaction::ReactionTargets,
             targeting::{
                 AreaFilter, AreaShape, EntityFilter, LineOfSightTrajectory, TargetInstance,
@@ -27,7 +25,7 @@ use crate::{
     engine::{
         action_prompt::ActionData,
         engine_state::EngineState,
-        event::{Event, EventId, EventKindTag, EventScope},
+        event::{Event, EventId, EventKindTag},
     },
     registry::registry::{ActionsRegistry, SpellsRegistry},
     systems::{self, geometry::RaycastFilter},
@@ -526,31 +524,19 @@ pub fn projectile_impact(engine_state: &mut EngineState, entity: Entity) {
     });
 }
 
-/// Re-run executions in this scope that are waiting on an event resolution.
-/// Safe to call speculatively: an execution whose result hasn't arrived yet
-/// simply parks again.
-pub fn resume_waiting_executions(engine_state: &mut EngineState, scope: EventScope) {
+/// Resumes the executions that got the result they were waiting for. The event that
+/// delivered it can be from a different scope than the actor's, e.g. a saving throw
+/// belongs to the scope of whoever makes it.
+pub fn resume_waiting_executions(engine_state: &mut EngineState) {
     let waiting: Vec<Entity> = engine_state
         .world
         .query::<&ActionExecutor>()
         .iter()
-        .filter(|(_, executor)| {
-            let Some(execution) = &executor.execution else {
-                return false;
-            };
-
-            // The executor might not have a scope of its own, e.g. a zone acting
-            // on behalf of its owner
-            execution.status() == ExecutionStatus::Waiting(WaitReason::EventResolution)
-                && engine_state.scope_id_for_entity(execution.action.actor.id()) == scope
-        })
+        .filter(|(_, executor)| executor.mailbox().is_some())
         .map(|(entity, _)| entity)
         .collect();
 
-    debug!(
-        "Resuming waiting executions in scope {:?}: {:?}",
-        scope, waiting
-    );
+    debug!("Resuming waiting executions: {:?}", waiting);
 
     for entity in waiting {
         with_execution(engine_state, entity, |execution, engine_state| {
