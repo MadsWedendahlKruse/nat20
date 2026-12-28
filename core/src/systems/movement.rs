@@ -53,6 +53,8 @@ pub enum MovementError {
     // Strictly speaking this isn't a movement error, but it makes it easier to
     // handle in the engine state if we put it here ;)
     NotYourTurn,
+    /// Waiting for reactions before the next turn starts
+    TurnEnding,
     NotAlive,
 }
 

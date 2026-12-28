@@ -15,7 +15,7 @@ use crate::{
         encounter::{Encounter, EncounterId},
         engine_state::EngineState,
         entity_census::EntityCensus,
-        event::{EventDispatcher, EventLog},
+        event::{EventDispatcher, EventId, EventKind, EventLog},
         geometry::{GeometrySourceError, WorldGeometry, WorldGeometrySource},
         prompt::PromptManager,
         session::Session,
@@ -180,6 +180,8 @@ where
 #[derive(Debug)]
 pub enum EngineSaveBlocker {
     World(WorldSaveBlocker),
+    /// What a roll is for is often a callback, which can't be saved
+    PendingRolls(Vec<EventId>),
     Io(std::io::Error),
     SerdeJson(serde_json::Error),
 }
@@ -203,7 +205,26 @@ impl From<serde_json::Error> for EngineSaveBlocker {
 }
 
 pub fn can_save(engine_state: &EngineState) -> Result<(), EngineSaveBlocker> {
-    Ok(persistence::world::can_save(&engine_state.world)?)
+    persistence::world::can_save(&engine_state.world)?;
+
+    let pending_rolls: Vec<_> = engine_state
+        .prompts
+        .scopes()
+        .values()
+        .flat_map(|scope| scope.pending_events())
+        .filter(|pending| {
+            matches!(
+                pending.event.kind,
+                EventKind::D20CheckPerformed { .. } | EventKind::DamageRollPerformed { .. }
+            )
+        })
+        .map(|pending| pending.event.id)
+        .collect();
+    if !pending_rolls.is_empty() {
+        return Err(EngineSaveBlocker::PendingRolls(pending_rolls));
+    }
+
+    Ok(())
 }
 
 /// The actual save file structure that is deserialized when loading the engine state.

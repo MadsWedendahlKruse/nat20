@@ -2,7 +2,6 @@ use std::collections::HashSet;
 
 use hecs::{Entity, World};
 use serde::{Deserialize, Serialize};
-use tracing::warn;
 
 use crate::{
     components::{
@@ -14,9 +13,9 @@ use crate::{
     },
     engine::{
         action_prompt::{ActionPrompt, ActionPromptKind},
-        encounter::{Encounter, EncounterId},
+        encounter::{Encounter, EncounterId, TurnPhase},
         engine_state::EngineState,
-        event::{EncounterEvent, Event, EventScope},
+        event::{EncounterEvent, Event, EventId, EventScope},
     },
     systems,
 };
@@ -140,23 +139,13 @@ pub enum EndTurnError {
         entity: Entity,
         current_entity: Entity,
     },
-    PendingPrompt {
+    PendingEvents {
         entity: Entity,
-        prompt_for: Entity,
+        events: Vec<EventId>,
     },
 }
 
 pub fn end_turn(engine_state: &mut EngineState, entity: Entity) -> Result<(), EndTurnError> {
-    if let Some(scope) = engine_state.scope_for_entity(entity)
-        && !scope.pending_events().is_empty()
-    {
-        warn!(
-            "Ending turn for {:?} while there are pending events: {:#?}",
-            entity,
-            scope.pending_events()
-        );
-    }
-
     let Some(encounter) = engine_state.encounter_for_entity(entity) else {
         // TODO: Not in an encounter, should this be an error?
         return Ok(());
@@ -170,45 +159,62 @@ pub fn end_turn(engine_state: &mut EngineState, entity: Entity) -> Result<(), En
         });
     }
 
-    advance_time(engine_state, encounter_id, TurnBoundary::End);
-
-    // Whatever happened at the boundary might already have moved the turn on,
-    // e.g. if the entity got removed from the encounter
-    if engine_state
-        .encounter(&encounter_id)
-        .is_none_or(|encounter| encounter.current_entity() != entity)
-    {
-        return Ok(());
-    }
-
     let scope = engine_state
         .prompts
         .scope_mut(EventScope::Encounter(encounter_id));
-
-    for prompt in scope.pending_prompts().iter() {
-        for respondent in prompt.actors() {
-            if respondent != entity {
-                return Err(EndTurnError::PendingPrompt {
-                    entity,
-                    prompt_for: respondent,
-                });
-            }
-        }
+    if !scope.pending_events().is_empty() {
+        return Err(EndTurnError::PendingEvents {
+            entity,
+            events: scope
+                .pending_events()
+                .iter()
+                .map(|pending| pending.event.id)
+                .collect(),
+        });
     }
+    // With nothing pending this is only the prompt to act, which they're now done with
+    scope.clear_prompts();
 
-    advance_turn(engine_state, encounter_id);
-    start_turn(engine_state, encounter_id);
+    finish_turn(engine_state, encounter_id, entity);
 
     Ok(())
 }
 
+fn finish_turn(engine_state: &mut EngineState, encounter_id: EncounterId, entity: Entity) {
+    advance_time(engine_state, encounter_id, TurnBoundary::End);
+
+    // Leaving the encounter also hands over the turn, so whatever happened at the
+    // boundary might already have moved it on
+    let Some(encounter) = engine_state.encounter_mut(&encounter_id) else {
+        return;
+    };
+    if encounter.current_entity() != entity {
+        return;
+    }
+    encounter.set_turn_ending();
+
+    engine_state.resume_pending_events_if_ready(EventScope::Encounter(encounter_id));
+}
+
+/// Does nothing unless the current turn has ended and there's nothing left to wait for
+pub(crate) fn start_next_turn_if_ready(engine_state: &mut EngineState, encounter_id: EncounterId) {
+    let is_ending = engine_state
+        .encounter(&encounter_id)
+        .is_some_and(|encounter| encounter.turn_phase() == TurnPhase::Ending);
+    let is_waiting = engine_state
+        .prompts
+        .scope(&EventScope::Encounter(encounter_id))
+        .is_some_and(|scope| !scope.pending_events().is_empty());
+    if !is_ending || is_waiting {
+        return;
+    }
+
+    advance_turn(engine_state, encounter_id);
+    start_turn(engine_state, encounter_id);
+}
+
 /// Hands the turn to the next participant, without starting it
 fn advance_turn(engine_state: &mut EngineState, encounter_id: EncounterId) {
-    engine_state
-        .prompts
-        .scope_mut(EventScope::Encounter(encounter_id))
-        .clear_prompts();
-
     let encounter = engine_state
         .encounter_mut(&encounter_id)
         .expect("Inconsistent state: encounter not found");
@@ -225,8 +231,7 @@ fn start_turn(engine_state: &mut EngineState, encounter_id: EncounterId) {
     let current_entity = current_entity(engine_state, encounter_id);
 
     if should_skip_turn(&engine_state.world, current_entity) {
-        // TODO: EndTurnError?
-        end_turn(engine_state, current_entity);
+        finish_turn(engine_state, encounter_id, current_entity);
         return;
     }
 
@@ -272,6 +277,12 @@ pub fn remove_participant(
     let was_current = encounter.current_entity() == entity;
     let next_entity = encounter.next_in_initiative(entity);
 
+    let scope_id = EventScope::Encounter(encounter_id);
+    engine_state
+        .prompts
+        .scope_mut(scope_id)
+        .remove_entity(entity);
+
     // If the current participant is removed, effect lifetimes keyed on their turn
     // will never fire.
     // As a little trick, we therefore hand over the lifetimes to the next participant
@@ -314,6 +325,8 @@ pub fn remove_participant(
             next_entity,
         );
     }
+
+    engine_state.settle_after_departure(scope_id);
 }
 
 fn handover_lifetimes(

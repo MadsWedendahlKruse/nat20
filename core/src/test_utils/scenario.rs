@@ -60,6 +60,7 @@ use crate::{
     systems::{
         self,
         actions::ActionUsabilityError,
+        combat::EndTurnError,
         entities::EntityKind,
         inventory::{InventoryEquipError, ItemLocation, TakeItemError},
         time::RestKind,
@@ -875,6 +876,19 @@ impl ScenarioProbe<'_> {
         let event = systems::d20::check(&mut self.scenario.engine_state, entity, dc);
         self.scenario.engine_state.process_event(event);
         self
+    }
+
+    pub fn try_end_turn(&mut self) -> Result<(), EndTurnError> {
+        let entity = self.entity();
+        systems::combat::end_turn(&mut self.scenario.engine_state, entity)
+    }
+
+    pub fn try_move_to(&mut self, goal: impl Into<Point3<f32>>) -> Result<(), ActivityError> {
+        let entity = self.entity();
+        self.scenario.engine_state.submit_activity(Activity::Move {
+            entity,
+            goal: goal.into(),
+        })
     }
 
     pub fn d20_check_with_callback(

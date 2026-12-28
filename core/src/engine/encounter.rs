@@ -8,6 +8,16 @@ use crate::components::{actions::targeting::EntityFilter, d20::D20CheckResult};
 
 pub type EncounterId = Uuid;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TurnPhase {
+    #[default]
+    Active,
+    /// The turn is over, but the next one can't start until everything pending in the
+    /// encounter has resolved, e.g. reactions to a save at the end of the turn
+    Ending,
+}
+
 /// Represents a turn-based combat encounter. Primarily responsible for tracking
 /// the turn order and round number
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -16,6 +26,7 @@ pub struct Encounter {
     participants: HashSet<Entity>,
     round: usize,
     turn_index: usize,
+    turn_phase: TurnPhase,
     initiative_order: Vec<(Entity, D20CheckResult)>,
 }
 
@@ -30,6 +41,7 @@ impl Encounter {
             participants,
             round: 1,
             turn_index: 0,
+            turn_phase: TurnPhase::default(),
             initiative_order,
         }
     }
@@ -45,6 +57,14 @@ impl Encounter {
     pub fn current_entity(&self) -> Entity {
         let (idx, _) = self.initiative_order[self.turn_index];
         idx
+    }
+
+    pub fn turn_phase(&self) -> TurnPhase {
+        self.turn_phase
+    }
+
+    pub(crate) fn set_turn_ending(&mut self) {
+        self.turn_phase = TurnPhase::Ending;
     }
 
     pub fn participants(&self, world: &World, filters: &[EntityFilter]) -> Vec<Entity> {
@@ -79,6 +99,7 @@ impl Encounter {
     /// Returns true if this was the last turn of the round
     pub(crate) fn advance_turn(&mut self) -> bool {
         self.turn_index = (self.turn_index + 1) % self.participants.len();
+        self.turn_phase = TurnPhase::Active;
         let new_round = self.turn_index == 0;
         if new_round {
             self.round += 1;

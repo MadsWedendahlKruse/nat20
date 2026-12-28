@@ -4,7 +4,7 @@ use hecs::Entity;
 use serde::{Deserialize, Serialize};
 
 use crate::engine::{
-    action_prompt::{ActionDecision, ActionPrompt, ActionPromptId},
+    action_prompt::{ActionDecision, ActionPrompt, ActionPromptId, ActionPromptKind},
     event::{Event, EventId, EventScope},
 };
 
@@ -182,6 +182,34 @@ impl PromptScope {
     pub fn clear_prompts(&mut self) {
         self.pending_prompts.clear();
         self.decisions_by_prompt.clear();
+    }
+
+    /// Drops everything the entity started and stops waiting for it to respond
+    pub fn remove_entity(&mut self, entity: Entity) {
+        self.pending_events
+            .retain(|pending| pending.event.actor() != Some(entity));
+        for pending in &mut self.pending_events {
+            pending.blocked_by.remove(&entity);
+        }
+
+        self.pending_prompts
+            .retain_mut(|prompt| match &mut prompt.kind {
+                ActionPromptKind::Action { actor } => *actor != entity,
+                ActionPromptKind::Reactions { event, options } => {
+                    options.remove(&entity);
+                    !options.is_empty()
+                        && self
+                            .pending_events
+                            .iter()
+                            .any(|pending| pending.event.id == event.id)
+                }
+            });
+
+        self.decisions_by_prompt
+            .retain(|id, _| self.pending_prompts.iter().any(|prompt| prompt.id == *id));
+        for decisions in self.decisions_by_prompt.values_mut() {
+            decisions.remove(&entity);
+        }
     }
 
     pub fn clear_blocker(&mut self, event_id: &EventId, reactor: Entity) {

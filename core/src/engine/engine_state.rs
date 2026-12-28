@@ -5,7 +5,7 @@ use std::{
 
 use hecs::{Entity, NoSuchEntity, World};
 use parry3d::{na::Point3, shape::Ball};
-use tracing::{debug, info};
+use tracing::{debug, info, warn};
 use uom::si::{f32::Length, length::meter};
 
 use crate::{
@@ -24,7 +24,7 @@ use crate::{
             ActionData, ActionDecision, ActionDecisionKind, ActionError, ActionPrompt,
             ActionPromptId, ActionPromptKind,
         },
-        encounter::{Encounter, EncounterId},
+        encounter::{Encounter, EncounterId, TurnPhase},
         entity_census::EntityCensus,
         event::{
             Event, EventCallback, EventDispatcher, EventFilter, EventKind, EventListener, EventLog,
@@ -128,10 +128,13 @@ impl EngineState {
             return Err(MovementError::NotAlive);
         }
 
-        if let Some(encounter) = self.encounter_for_entity(entity)
-            && encounter.current_entity() != entity
-        {
-            return Err(MovementError::NotYourTurn);
+        if let Some(encounter) = self.encounter_for_entity(entity) {
+            if encounter.current_entity() != entity {
+                return Err(MovementError::NotYourTurn);
+            }
+            if encounter.turn_phase() == TurnPhase::Ending {
+                return Err(MovementError::TurnEnding);
+            }
         }
 
         info!("Submitting movement for {:?} to goal {:?}", entity, goal);
@@ -382,7 +385,7 @@ impl EngineState {
         }
 
         // No reaction window -> advance now
-        self.advance_event(event, false);
+        self.advance_event(event);
     }
 
     fn validate_or_refill_prompt_queue(&mut self, scope_id: EventScope) {
@@ -430,13 +433,14 @@ impl EngineState {
         match scope_id {
             EventScope::Global => { /* don't auto-refill */ }
             EventScope::Encounter(encounter_id) => {
-                let current_entity = self
+                let encounter = self
                     .encounters
                     .get(&encounter_id)
-                    .expect("Inconsistent state: encounter not found")
-                    .current_entity();
+                    .expect("Inconsistent state: encounter not found");
+                let current_entity = encounter.current_entity();
 
-                if scope.pending_prompts().is_empty() {
+                if scope.pending_prompts().is_empty() && encounter.turn_phase() == TurnPhase::Active
+                {
                     scope.queue_prompt(
                         ActionPrompt::new(ActionPromptKind::Action {
                             actor: current_entity,
@@ -450,6 +454,9 @@ impl EngineState {
 
     pub(crate) fn resume_pending_events_if_ready(&mut self, scope: EventScope) {
         let Some(pending_event) = self.prompts.scope_mut(scope).pop_front_if_ready() else {
+            if let EventScope::Encounter(encounter_id) = scope {
+                systems::combat::start_next_turn_if_ready(self, encounter_id);
+            }
             return;
         };
 
@@ -480,11 +487,32 @@ impl EngineState {
 
         debug!("Resuming pending event: {:?}", event.id);
 
-        self.advance_event(event, true);
+        self.advance_event(event);
 
         // The event advance may have delivered results the waiting
         // executions were parked on; drive them forward
         systems::actions::resume_waiting_executions(self, scope);
+
+        // Only now, since the executions might have more to do before the next event
+        self.resume_pending_events_if_ready(scope);
+    }
+
+    /// Settles whatever was only waiting for someone who left the scope
+    pub(crate) fn settle_after_departure(&mut self, scope_id: EventScope) {
+        let prompt_ids: Vec<_> = self
+            .prompts
+            .scope_mut(scope_id)
+            .pending_prompts()
+            .iter()
+            .map(|prompt| prompt.id)
+            .collect();
+        for prompt_id in prompt_ids {
+            if let Err(error) = self.try_process_prompt_decisions(scope_id, prompt_id) {
+                warn!("Failed to process decisions after departure: {:?}", error);
+            }
+        }
+
+        self.resume_pending_events_if_ready(scope_id);
     }
 
     fn collect_reactions(
@@ -575,7 +603,7 @@ impl EngineState {
 
     // TODO: I guess this is where the event actually "does" something? New name?
     // TODO: Maybe this function should live in the events
-    fn advance_event(&mut self, event: Event, process_pending_events: bool) {
+    fn advance_event(&mut self, event: Event) {
         match &event.kind {
             EventKind::ActionRequested { action } => {
                 systems::actions::perform_action(self, action);
@@ -654,16 +682,6 @@ impl EngineState {
             }
 
             _ => {} // No follow-up event
-        }
-
-        if process_pending_events {
-            self.resume_pending_events_if_ready(
-                self.scope_id_for_entity(
-                    event
-                        .actor()
-                        .expect("Event must have an actor to resume pending events"),
-                ),
-            );
         }
     }
 
