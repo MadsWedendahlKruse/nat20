@@ -1,7 +1,7 @@
 use hecs::Entity;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
-use std::{collections::HashMap, hash::Hash, sync::Arc};
+use std::{collections::HashMap, hash::Hash, sync::Arc, time::Duration};
 use strum::IntoEnumIterator;
 
 use crate::{
@@ -69,9 +69,8 @@ pub enum TimeDurationDefinition {
     },
     /// TODO: Bit of a hack to allow deserializing a `TimeDuration` which was serialized
     /// directly rather than through a `TimeDurationDefinition`
-    Seconds {
-        seconds: f32,
-    },
+    #[schemars(skip)]
+    Saved(Duration),
 }
 
 impl From<TimeDurationDefinition> for TimeDuration {
@@ -81,7 +80,7 @@ impl From<TimeDurationDefinition> for TimeDuration {
                 TimeDuration::from_seconds(time.evaluate_without_variables().unwrap().value)
             }
             TimeDurationDefinition::Turns { turns } => TimeDuration::from_turns(turns),
-            TimeDurationDefinition::Seconds { seconds } => TimeDuration::from_seconds(seconds),
+            TimeDurationDefinition::Saved(duration) => duration.into(),
         }
     }
 }

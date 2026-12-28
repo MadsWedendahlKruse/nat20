@@ -1,4 +1,4 @@
-use std::{collections::BTreeMap, str::FromStr};
+use std::{collections::BTreeMap, str::FromStr, time::Duration};
 
 use hecs::{Entity, World};
 use mlua::{
@@ -1392,20 +1392,15 @@ impl UserData for EffectLifetime {
             let time = expression.evaluate_without_variables().map_err(|e| {
                 LuaError::RuntimeError(format!("Failed to evaluate time expression: {e}"))
             })?;
-            match this {
-                EffectLifetime::TurnBoundary {
-                    duration,
-                    remaining,
-                    ..
-                } => {
-                    *duration = TimeDuration::from_seconds(time.value);
-                    *remaining = *duration;
-                    Ok(())
-                }
-                EffectLifetime::Permanent => Err(LuaError::RuntimeError(
+            if matches!(this, EffectLifetime::Permanent) {
+                return Err(LuaError::RuntimeError(
                     "Cannot set a duration on a permanent effect lifetime".into(),
-                )),
+                ));
             }
+            let duration = Duration::try_from_secs_f32(time.value)
+                .map_err(|e| LuaError::RuntimeError(format!("Invalid duration: {e}")))?;
+            this.set_duration(duration.into());
+            Ok(())
         });
     }
 }

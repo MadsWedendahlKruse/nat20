@@ -18,7 +18,6 @@ use crate::{
         modifier::{Modifiable, ModifierSource},
         resource::ResourceAmountMap,
         speed::Speed,
-        time::{TimeStep, TurnBoundary},
     },
     engine::{action_prompt::ActionData, engine_state::EngineState},
     systems,
@@ -27,14 +26,12 @@ use crate::{
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct EffectManager {
     pub effects: EffectsMap,
-    pub marked_for_removal: HashSet<EffectInstanceId>,
 }
 
 impl EffectManager {
     pub fn new() -> Self {
         Self {
             effects: EffectsMap::new(),
-            marked_for_removal: HashSet::new(),
         }
     }
 
@@ -47,9 +44,7 @@ impl EffectManager {
     }
 
     pub fn remove(&mut self, instance_id: &EffectInstanceId) -> Option<EffectInstance> {
-        let removed = self.effects.shift_remove(instance_id);
-        self.marked_for_removal.remove(instance_id);
-        removed
+        self.effects.shift_remove(instance_id)
     }
 
     pub fn iter(&self) -> impl Iterator<Item = (&EffectInstanceId, &EffectInstance)> {
@@ -58,25 +53,6 @@ impl EffectManager {
 
     pub fn values(&self) -> impl Iterator<Item = &EffectInstance> {
         self.effects.values()
-    }
-
-    pub fn advance_time(&mut self, time_step: TimeStep) {
-        for instance in self.effects.values_mut() {
-            instance.advance_time(time_step);
-            if instance.is_expired() {
-                self.marked_for_removal.insert(instance.instance_id);
-            }
-        }
-    }
-
-    pub fn handover_lifetimes(&mut self, from: Entity, boundary: TurnBoundary, to: Entity) {
-        for instance in self.effects.values_mut() {
-            instance.handover_lifetime(from, boundary, to);
-        }
-    }
-
-    pub fn take_marked_for_removal(&mut self) -> HashSet<EffectInstanceId> {
-        std::mem::take(&mut self.marked_for_removal)
     }
 
     pub fn relatives(&self, instance_id: &EffectInstanceId) -> HashSet<EffectInstanceId> {

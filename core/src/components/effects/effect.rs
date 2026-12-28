@@ -2,6 +2,7 @@ use std::{
     collections::{HashMap, HashSet},
     fmt::Debug,
     hash::Hash,
+    time::Duration,
 };
 
 use hecs::{Entity, World};
@@ -26,7 +27,7 @@ use crate::{
         modifier::ModifierSource,
         saving_throw::SavingThrowKind,
         skill::Skill,
-        time::{TimeDuration, TimeStep, TurnBoundary},
+        time::{EntityClock, TimeDuration, TurnBoundary},
     },
     engine::event::{
         CallbackResult, EventCallback, EventFilter, EventKind, EventKindTag, ListenerSource,
@@ -191,94 +192,12 @@ impl EffectInstance {
             .unwrap_or_else(|| panic!("Effect definition not found for ID `{}`", self.effect_id))
     }
 
-    pub fn advance_time(&mut self, time_step: TimeStep) {
-        match self.lifetime {
-            EffectLifetime::Permanent => { /* Do nothing */ }
-
-            EffectLifetime::TurnBoundary {
-                entity: life_time_entity,
-                boundary: lifetime_boundary,
-                ref mut remaining,
-                ..
-            } => {
-                match time_step {
-                    TimeStep::TurnBoundary {
-                        entity: time_step_entity,
-                        boundary: time_step_boundary,
-                    } => {
-                        if !(time_step_entity == life_time_entity
-                            && time_step_boundary == lifetime_boundary)
-                        {
-                            return;
-                        }
-                    }
-                    _ => { /* Do nothing */ }
-                }
-                remaining.decrement(&time_step);
-            }
-        }
-    }
-
-    pub fn handover_lifetime(&mut self, from: Entity, boundary: TurnBoundary, to: Entity) {
-        if let EffectLifetime::TurnBoundary {
-            entity,
-            boundary: lifetime_boundary,
-            ..
-        } = &mut self.lifetime
-            && *entity == from
-            && *lifetime_boundary == boundary
-        {
-            *entity = to;
-            *lifetime_boundary = TurnBoundary::Start;
-        }
-    }
-
-    pub fn is_expired(&self) -> bool {
-        match self.lifetime {
-            EffectLifetime::Permanent => false,
-
-            EffectLifetime::TurnBoundary { ref remaining, .. } => remaining.as_turns() == 0,
-        }
-    }
-
     pub fn is_permanent(&self) -> bool {
         matches!(self.lifetime, EffectLifetime::Permanent)
     }
 
     pub fn is_parent(&self) -> bool {
         self.parent.is_none()
-    }
-
-    pub fn extend_remaing_duration(&mut self, additional_duration: &TimeDuration) {
-        match self.lifetime {
-            EffectLifetime::Permanent => { /* Do nothing */ }
-
-            EffectLifetime::TurnBoundary {
-                duration,
-                ref mut remaining,
-                ..
-            } => {
-                let new_remaining = TimeDuration::from_turns(
-                    (remaining.as_turns() + additional_duration.as_turns())
-                        .min(duration.as_turns()),
-                );
-                *remaining = new_remaining;
-            }
-        }
-    }
-
-    pub fn refresh_remaining_duration(&mut self) {
-        match self.lifetime {
-            EffectLifetime::Permanent => { /* Do nothing */ }
-
-            EffectLifetime::TurnBoundary {
-                ref mut remaining,
-                duration,
-                ..
-            } => {
-                *remaining = duration;
-            }
-        }
     }
 }
 
@@ -294,12 +213,13 @@ impl EffectInstanceTemplate {
     /// Return multiple instantiated effects in case the effect spawns child effects.
     pub fn instantiate(
         &self,
+        world: &World,
         applier: EntityIdentifier,
         target: Entity,
         source: ModifierSource,
         action_resolution: ActionConditionResolution,
     ) -> (EffectInstanceId, EffectsMap) {
-        let parent_lifetime = self.lifetime.instantiate(applier.id(), target);
+        let parent_lifetime = self.lifetime.instantiate(world, applier.id(), target);
         let mut parent_instance = EffectInstance::new(
             self.effect_id.clone(),
             source.clone(),
@@ -322,6 +242,7 @@ impl EffectInstanceTemplate {
             };
 
             let (child_root_id, child_instances) = child_template.instantiate(
+                world,
                 applier,
                 target,
                 source.clone(),
@@ -363,14 +284,19 @@ pub enum EffectKind {
 pub enum EffectLifetime {
     Permanent,
 
-    /// Expire at Start/End of `entity`'s turn, after `remaining` boundaries.
-    /// - remaining = 1 => expire at the next matching boundary
+    /// Expires once `entity`'s clock reaches `expires_at`, as counted at the Start/End
+    /// of its turns
     TurnBoundary {
         entity: Entity,
         boundary: TurnBoundary,
         duration: TimeDuration,
-        remaining: TimeDuration,
+        expires_at: Duration,
     },
+}
+
+fn clock_time(world: &World, entity: Entity, boundary: TurnBoundary) -> Option<Duration> {
+    let clock = world.get::<&EntityClock>(entity).ok()?;
+    Some(clock.time(boundary))
 }
 
 impl EffectLifetime {
@@ -378,6 +304,87 @@ impl EffectLifetime {
         match self {
             EffectLifetime::Permanent => TimeDuration::permanent(),
             EffectLifetime::TurnBoundary { duration, .. } => *duration,
+        }
+    }
+
+    /// `None` if there's no clock to compare with, i.e. in a sandbox without the entity
+    /// the lifetime belongs to
+    pub fn remaining(&self, world: &World) -> Option<TimeDuration> {
+        match self {
+            EffectLifetime::Permanent => Some(TimeDuration::permanent()),
+            EffectLifetime::TurnBoundary {
+                entity,
+                boundary,
+                expires_at,
+                ..
+            } => {
+                let time = clock_time(world, *entity, *boundary)?;
+                Some(expires_at.saturating_sub(time).into())
+            }
+        }
+    }
+
+    pub fn is_expired(&self, world: &World) -> bool {
+        self.remaining(world)
+            .is_some_and(|remaining| remaining.as_turns() == 0)
+    }
+
+    /// Changes how long it lasts, as if it had been that long from the beginning
+    pub fn set_duration(&mut self, new_duration: TimeDuration) {
+        if let EffectLifetime::TurnBoundary {
+            duration,
+            expires_at,
+            ..
+        } = self
+        {
+            *expires_at = (*expires_at + Duration::from(new_duration))
+                .saturating_sub(Duration::from(*duration));
+            *duration = new_duration;
+        }
+    }
+
+    pub fn extend(&mut self, world: &World, additional_duration: &TimeDuration) {
+        if let Some(remaining) = self.remaining(world) {
+            // A permanent one is already as long as it gets
+            let turns = remaining
+                .as_turns()
+                .saturating_add(additional_duration.as_turns());
+            self.set_remaining(
+                world,
+                TimeDuration::from_turns(turns.min(self.duration().as_turns())),
+            );
+        }
+    }
+
+    pub fn refresh(&mut self, world: &World) {
+        self.set_remaining(world, self.duration());
+    }
+
+    fn set_remaining(&mut self, world: &World, remaining: TimeDuration) {
+        if let EffectLifetime::TurnBoundary {
+            entity,
+            boundary,
+            expires_at,
+            ..
+        } = self
+            && let Some(time) = clock_time(world, *entity, *boundary)
+        {
+            *expires_at = time + Duration::from(remaining);
+        }
+    }
+
+    /// Follows another boundary from now on, without changing how much time is left
+    pub fn handover(&mut self, world: &World, to: Entity, to_boundary: TurnBoundary) {
+        let Some(remaining) = self.remaining(world) else {
+            return;
+        };
+        if let EffectLifetime::TurnBoundary {
+            entity, boundary, ..
+        } = self
+        {
+            *entity = to;
+            *boundary = to_boundary;
+            self.set_remaining(world, remaining);
         }
     }
 }
@@ -413,7 +420,7 @@ pub enum EffectLifetimeTemplate {
 }
 
 impl EffectLifetimeTemplate {
-    pub fn instantiate(&self, applier: Entity, target: Entity) -> EffectLifetime {
+    pub fn instantiate(&self, world: &World, applier: Entity, target: Entity) -> EffectLifetime {
         match self {
             EffectLifetimeTemplate::Permanent => EffectLifetime::Permanent,
 
@@ -426,11 +433,13 @@ impl EffectLifetimeTemplate {
                     EffectEntiyReference::Applier => applier,
                     EffectEntiyReference::Target => target,
                 };
+                let time =
+                    systems::helpers::get_component::<EntityClock>(world, entity).time(*boundary);
                 EffectLifetime::TurnBoundary {
                     entity,
                     boundary: *boundary,
                     duration: *duration,
-                    remaining: *duration,
+                    expires_at: time + Duration::from(*duration),
                 }
             }
         }

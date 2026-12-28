@@ -427,23 +427,11 @@ fn update(engine_state: &mut EngineState, delta_time: f32, entity: Entity) {
 
     systems::time::advance_time(engine_state, entity, time_step);
 
-    update_effects(engine_state, entity);
+    systems::effects::remove_expired_effects(engine_state, entity);
 
     handle_ai(engine_state, entity);
 
     update_activity(engine_state, delta_time, entity);
-}
-
-fn update_effects(engine_state: &mut EngineState, entity: Entity) {
-    let marked_effects =
-        systems::effects::effects_mut(&mut engine_state.world, entity).take_marked_for_removal();
-    if !marked_effects.is_empty() {
-        systems::effects::remove_effects(
-            engine_state,
-            entity,
-            &marked_effects.into_iter().collect::<Vec<_>>(),
-        );
-    }
 }
 
 fn handle_ai(engine_state: &mut EngineState, entity: Entity) {

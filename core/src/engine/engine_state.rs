@@ -17,6 +17,7 @@ use crate::{
         health::life_state::LifeState,
         id::{EntityIdentifier, Name},
         spells::spellbook::Spellbook,
+        time::TurnBoundary,
     },
     engine::{
         action_prompt::{
@@ -722,13 +723,36 @@ impl EngineState {
 
         systems::effects::unregister_all_end_conditions(self, entity);
 
-        self.entity_census.record_departure(&self.world, entity);
-        self.world.despawn(entity)?;
-
+        // Before it's gone, since the lifetimes it hands over are measured on its clock
         if let Some(encounter_id) = encounter_id {
             systems::combat::remove_participant(self, encounter_id, entity);
         }
+        self.keep_lifetimes_after_departure(entity);
 
-        Ok(())
+        self.entity_census.record_departure(&self.world, entity);
+        self.world.despawn(entity)
+    }
+
+    /// Whatever the encounter didn't hand over to the next participant continues on the
+    /// clock of whoever has the effect
+    fn keep_lifetimes_after_departure(&mut self, departing: Entity) {
+        let creatures: Vec<Entity> = self
+            .world
+            .query::<&EffectManager>()
+            .iter()
+            .map(|(entity, _)| entity)
+            .filter(|entity| *entity != departing)
+            .collect();
+
+        for creature in creatures {
+            for boundary in [TurnBoundary::Start, TurnBoundary::End] {
+                systems::effects::handover_lifetimes(
+                    &mut self.world,
+                    creature,
+                    (departing, boundary),
+                    (creature, boundary),
+                );
+            }
+        }
     }
 }

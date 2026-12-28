@@ -210,7 +210,7 @@ fn render_overview(
 fn render_effects(ui: &imgui::Ui, world: &World, entity: Entity) {
     let time_mode = systems::helpers::get_component::<EntityClock>(world, entity).mode();
     if let Ok(effects) = world.get::<&EffectManager>(entity) {
-        effects.effects.render_with_context(ui, &time_mode);
+        effects.effects.render_with_context(ui, (world, &time_mode));
     }
 }
 
@@ -232,7 +232,7 @@ fn render_effects_compact(ui: &imgui::Ui, world: &World, entity: Entity) {
                 ui.table_next_column();
                 render_effect(ui, effect, effects);
                 ui.table_next_column();
-                effect.lifetime.render_with_context(ui, &time_mode);
+                effect.lifetime.render_with_context(ui, (world, &time_mode));
             }
             table.end();
         }

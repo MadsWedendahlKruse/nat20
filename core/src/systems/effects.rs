@@ -17,7 +17,7 @@ use crate::{
         id::{EffectId, EntityIdentifier},
         modifier::ModifierSource,
         spells::spellbook::{GrantedSpellSource, SpellSource},
-        time::TimeDuration,
+        time::{TimeDuration, TurnBoundary},
     },
     engine::{
         engine_state::EngineState,
@@ -63,6 +63,7 @@ pub fn add_effect_template(
     action_resolution: ActionConditionResolution,
 ) -> EffectApplicationResult {
     let (parent_id, mut effect_instances) = template.instantiate(
+        &engine_state.world,
         EntityIdentifier::from_world(&engine_state.world, applier),
         target,
         source,
@@ -470,16 +471,8 @@ pub fn effect_remaining_duration(
 ) -> Option<TimeDuration> {
     effects(&engine_state.world, entity)
         .iter()
-        .find_map(|(_, effect_instance)| {
-            if effect_instance.effect_id == *effect_id {
-                match effect_instance.lifetime {
-                    EffectLifetime::Permanent => Some(TimeDuration::permanent()),
-                    EffectLifetime::TurnBoundary { remaining, .. } => Some(remaining),
-                }
-            } else {
-                None
-            }
-        })
+        .find(|(_, effect_instance)| effect_instance.effect_id == *effect_id)
+        .and_then(|(_, effect_instance)| effect_instance.lifetime.remaining(&engine_state.world))
 }
 
 fn instances_by_id(
@@ -539,13 +532,12 @@ pub fn extend_effect_duration(
     duration: &TimeDuration,
 ) {
     let instance_ids = instances_and_children_by_id(engine_state, entity, effect_id);
-
-    let effects = effects_mut(&mut engine_state.world, entity);
-    for instance_id in instance_ids {
-        if let Some(effect_instance) = effects.effects.get_mut(&instance_id) {
-            effect_instance.extend_remaing_duration(duration);
-        }
-    }
+    update_lifetimes(
+        &mut engine_state.world,
+        entity,
+        &instance_ids,
+        |world, lifetime| lifetime.extend(world, duration),
+    );
 }
 
 pub fn refresh_effect_duration(
@@ -554,13 +546,63 @@ pub fn refresh_effect_duration(
     effect_id: &EffectId,
 ) {
     let instance_ids = instances_and_children_by_id(engine_state, entity, effect_id);
+    update_lifetimes(
+        &mut engine_state.world,
+        entity,
+        &instance_ids,
+        |world, lifetime| lifetime.refresh(world),
+    );
+}
 
-    let effects = effects_mut(&mut engine_state.world, entity);
+/// Makes the lifetimes on `entity` that follow this boundary of `from`'s turns follow
+/// another one instead, since `from` is leaving and takes its clock with it
+pub fn handover_lifetimes(
+    world: &mut World,
+    entity: Entity,
+    (from, from_boundary): (Entity, TurnBoundary),
+    (to, to_boundary): (Entity, TurnBoundary),
+) {
+    let instance_ids: Vec<_> = effects(world, entity)
+        .iter()
+        .filter(|(_, instance)| {
+            matches!(instance.lifetime, EffectLifetime::TurnBoundary { entity, boundary, .. }
+                if entity == from && boundary == from_boundary)
+        })
+        .map(|(id, _)| *id)
+        .collect();
+    update_lifetimes(world, entity, &instance_ids, |world, lifetime| {
+        lifetime.handover(world, to, to_boundary)
+    });
+}
+
+fn update_lifetimes(
+    world: &mut World,
+    entity: Entity,
+    instance_ids: &[EffectInstanceId],
+    update: impl Fn(&World, &mut EffectLifetime),
+) {
     for instance_id in instance_ids {
-        if let Some(effect_instance) = effects.effects.get_mut(&instance_id) {
-            effect_instance.refresh_remaining_duration();
+        let Some(mut lifetime) = effects(world, entity)
+            .get(instance_id)
+            .map(|instance| instance.lifetime)
+        else {
+            continue;
+        };
+        update(world, &mut lifetime);
+        if let Some(instance) = effects_mut(world, entity).effects.get_mut(instance_id) {
+            instance.lifetime = lifetime;
         }
     }
+}
+
+pub fn remove_expired_effects(engine_state: &mut EngineState, entity: Entity) {
+    let world = &engine_state.world;
+    let expired: Vec<_> = effects(world, entity)
+        .iter()
+        .filter(|(_, instance)| instance.lifetime.is_expired(world))
+        .map(|(id, _)| *id)
+        .collect();
+    remove_effects(engine_state, entity, &expired);
 }
 
 pub fn effect_id_and_children(effect_id: &EffectId) -> Vec<EffectId> {

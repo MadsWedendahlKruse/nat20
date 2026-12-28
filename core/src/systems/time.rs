@@ -23,50 +23,29 @@ pub fn set_time_mode(world: &mut World, entity: Entity, mode: TimeMode) {
     clock.set_mode(mode);
 }
 
+/// Turn boundaries are those of the entity's own turns
 pub fn advance_time(engine_state: &mut EngineState, entity: Entity, time_step: TimeStep) {
     // TODO: Recharge resources on time advance?
-    {
-        let clock =
-            systems::helpers::get_component_mut::<EntityClock>(&mut engine_state.world, entity);
-
-        match (clock.mode(), time_step) {
-            (TimeMode::Paused, _) | (TimeMode::TurnBased { .. }, TimeStep::RealTime { .. }) => {
-                return;
-            }
-            _ => { /* valid combination, continue */ }
-        }
-
-        clock.update(time_step);
+    let time_passed =
+        systems::helpers::get_component_mut::<EntityClock>(&mut engine_state.world, entity)
+            .advance(time_step);
+    if !time_passed {
+        return;
     }
 
-    match time_step {
-        TimeStep::TurnBoundary {
-            entity: turn_entity,
+    if let TimeStep::TurnBoundary(boundary) = time_step {
+        debug!("Turn boundary {:?} for entity {:?}", boundary, entity);
+
+        engine_state.process_event(Event::new(EventKind::TurnBoundary {
+            entity: EntityIdentifier::from_world(&engine_state.world, entity),
             boundary,
-        } => {
-            debug!(
-                "Advancing turn-based time for entity {:?} at turn boundary {:?} of entity {:?}",
-                entity, boundary, turn_entity
-            );
+        }));
 
-            if turn_entity == entity {
-                engine_state.process_event(Event::new(EventKind::TurnBoundary {
-                    entity: EntityIdentifier::from_world(&engine_state.world, entity),
-                    boundary,
-                }));
-
-                match boundary {
-                    TurnBoundary::Start => systems::time::on_turn_start(engine_state, entity),
-                    TurnBoundary::End => {
-                        systems::time::on_turn_end(&mut engine_state.world, entity)
-                    }
-                }
-            }
+        match boundary {
+            TurnBoundary::Start => systems::time::on_turn_start(engine_state, entity),
+            TurnBoundary::End => systems::time::on_turn_end(&mut engine_state.world, entity),
         }
-        _ => { /* no special logging for other time steps */ }
     }
-
-    systems::effects::effects_mut(&mut engine_state.world, entity).advance_time(time_step);
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]

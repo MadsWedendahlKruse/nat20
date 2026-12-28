@@ -251,10 +251,7 @@ mod tests {
             }),
             Command::Debug(DebugCommand::TimeStep {
                 entity,
-                time_step: TimeStep::TurnBoundary {
-                    entity,
-                    boundary: TurnBoundary::End,
-                },
+                time_step: TimeStep::TurnBoundary(TurnBoundary::End),
             }),
             Command::Debug(DebugCommand::RechargeResources {
                 entity,

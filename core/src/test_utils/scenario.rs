@@ -696,7 +696,7 @@ impl ScenarioProbe<'_> {
         systems::time::advance_time(
             &mut self.scenario.engine_state,
             entity,
-            TimeStep::TurnBoundary { entity, boundary },
+            TimeStep::TurnBoundary(boundary),
         );
         // The update sweeps any effects that expired at the boundary
         self.scenario.engine_state.update(0.0);

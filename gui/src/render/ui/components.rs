@@ -673,8 +673,8 @@ fn render_effect_tooltip(ui: &imgui::Ui, effect: &EffectInstance) {
     });
 }
 
-impl ImguiRenderableWithContext<&TimeMode> for EffectsMap {
-    fn render_with_context(&self, ui: &imgui::Ui, time_mode: &TimeMode) {
+impl ImguiRenderableWithContext<(&World, &TimeMode)> for EffectsMap {
+    fn render_with_context(&self, ui: &imgui::Ui, (world, time_mode): (&World, &TimeMode)) {
         let (permanent_effects, temporary_effects): (Vec<&EffectInstance>, Vec<&EffectInstance>) =
             self.values().partition(|e| e.is_permanent());
 
@@ -694,7 +694,7 @@ impl ImguiRenderableWithContext<&TimeMode> for EffectsMap {
                 ui.text(effect.source.to_string());
                 // Duration column
                 ui.table_next_column();
-                effect.lifetime.render_with_context(ui, time_mode);
+                effect.lifetime.render_with_context(ui, (world, time_mode));
             }
             table.end();
         }
@@ -1256,18 +1256,16 @@ impl ImguiRenderable for DamageMitigationEffect {
     }
 }
 
-impl ImguiRenderableWithContext<&TimeMode> for EffectLifetime {
-    fn render_with_context(&self, ui: &imgui::Ui, time_mode: &TimeMode) {
+impl ImguiRenderableWithContext<(&World, &TimeMode)> for EffectLifetime {
+    fn render_with_context(&self, ui: &imgui::Ui, (world, time_mode): (&World, &TimeMode)) {
         match self {
-            EffectLifetime::TurnBoundary {
-                remaining,
-                duration,
-                ..
-            } => {
-                remaining.render_with_context(ui, time_mode);
-                ui.same_line();
-                TextSegment::new("/", TextKind::Details).render(ui);
-                ui.same_line();
+            EffectLifetime::TurnBoundary { duration, .. } => {
+                if let Some(remaining) = self.remaining(world) {
+                    remaining.render_with_context(ui, time_mode);
+                    ui.same_line();
+                    TextSegment::new("/", TextKind::Details).render(ui);
+                    ui.same_line();
+                }
                 duration.render_with_context(ui, time_mode);
             }
             // TODO: Does it make sense to render the other durations?

@@ -270,10 +270,13 @@ impl ImguiRenderableMutWithContext<(&EngineState, &mut Vec<Command>, &BTreeMap<P
                     );
                     ui.separator_with_text("Creature Clock");
                     ui.text(format!("Mode: {:?}", clock.mode()));
-                    ui.text(format!(
-                        "Local Time: {:.2} seconds",
-                        clock.local_time_seconds()
-                    ));
+                    for boundary in [TurnBoundary::Start, TurnBoundary::End] {
+                        ui.text(format!(
+                            "Turn {:?}: {:.2} seconds",
+                            boundary,
+                            clock.time(boundary).as_secs_f32()
+                        ));
+                    }
                     ui.separator();
                 }
 
@@ -286,10 +289,7 @@ impl ImguiRenderableMutWithContext<(&EngineState, &mut Vec<Command>, &BTreeMap<P
                         0 => {
                             commands.push(Command::Debug(DebugCommand::TimeStep {
                                 entity: self.creature,
-                                time_step: TimeStep::TurnBoundary {
-                                    entity: self.creature,
-                                    boundary: TurnBoundary::Start,
-                                },
+                                time_step: TimeStep::TurnBoundary(TurnBoundary::Start),
                             }));
                         }
                         1 | 2 => {

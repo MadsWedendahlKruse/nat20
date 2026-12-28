@@ -251,21 +251,8 @@ fn current_entity(engine_state: &EngineState, encounter_id: EncounterId) -> Enti
 }
 
 fn advance_time(engine_state: &mut EngineState, encounter_id: EncounterId, boundary: TurnBoundary) {
-    let encounter = engine_state
-        .encounter(&encounter_id)
-        .expect("Inconsistent state: encounter not found");
-    let current_entity = encounter.current_entity();
-
-    for entity in encounter.participants(&engine_state.world, &[EntityFilter::All]) {
-        systems::time::advance_time(
-            engine_state,
-            entity,
-            TimeStep::TurnBoundary {
-                entity: current_entity,
-                boundary,
-            },
-        );
-    }
+    let entity = current_entity(engine_state, encounter_id);
+    systems::time::advance_time(engine_state, entity, TimeStep::TurnBoundary(boundary));
 }
 
 // TODO: Some of this feels like it should belong somewhere else?
@@ -413,11 +400,14 @@ fn handover_lifetimes(
     let Some(encounter) = engine_state.encounter(&encounter_id) else {
         return;
     };
-    // `from` may already be gone from the world (despawned) but not yet from the encounter
     for participant in encounter.participants(&engine_state.world, &[EntityFilter::All]) {
         if participant != from {
-            systems::effects::effects_mut(&mut engine_state.world, participant)
-                .handover_lifetimes(from, boundary, to);
+            systems::effects::handover_lifetimes(
+                &mut engine_state.world,
+                participant,
+                (from, boundary),
+                (to, TurnBoundary::Start),
+            );
         }
     }
 }

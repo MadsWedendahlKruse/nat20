@@ -1,4 +1,5 @@
-use hecs::Entity;
+use std::time::Duration;
+
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -7,7 +8,7 @@ use crate::{
     registry::serialize::{effect::TimeDurationDefinition, schema::impl_schema_via},
 };
 
-pub const TURN_DURATION_SECONDS: f32 = 6.0;
+pub const TURN_DURATION: Duration = Duration::from_secs(6);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
@@ -27,65 +28,63 @@ pub enum TurnBoundary {
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub enum TimeStep {
     // TODO: uom time?
-    RealTime {
-        delta_seconds: f32,
-    },
-    TurnBoundary {
-        entity: Entity,
-        boundary: TurnBoundary,
-    },
+    RealTime { delta_seconds: f32 },
+    TurnBoundary(TurnBoundary),
 }
 
 impl_schema_via!(TimeDuration, TimeDurationDefinition);
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(from = "TimeDurationDefinition")]
-pub struct TimeDuration {
-    seconds: f32,
-}
+pub struct TimeDuration(Duration);
 
 impl TimeDuration {
     pub fn from_seconds(seconds: f32) -> Self {
-        Self { seconds }
+        Self(Duration::from_secs_f32(seconds))
     }
 
     pub fn from_turns(turns: u32) -> Self {
-        Self {
-            seconds: turns as f32 * TURN_DURATION_SECONDS,
-        }
+        Self(TURN_DURATION * turns)
     }
 
     pub fn as_seconds(&self) -> f32 {
-        self.seconds
+        self.0.as_secs_f32()
     }
 
+    /// Rounded up, so it's only 0 once there's no time left
     pub fn as_turns(&self) -> u32 {
-        (self.seconds / TURN_DURATION_SECONDS).ceil() as u32
-    }
-
-    pub fn decrement(&mut self, step: &TimeStep) {
-        match step {
-            TimeStep::RealTime { delta_seconds } => {
-                self.seconds -= *delta_seconds;
-            }
-            TimeStep::TurnBoundary { .. } => {
-                self.seconds -= TURN_DURATION_SECONDS;
-            }
-        }
-        if self.seconds < 0.0 {
-            self.seconds = 0.0;
-        }
+        let turns = self.0.as_nanos().div_ceil(TURN_DURATION.as_nanos());
+        u32::try_from(turns).unwrap_or(u32::MAX)
     }
 
     pub fn permanent() -> Self {
-        Self { seconds: f32::MAX }
+        Self(Duration::MAX)
     }
 }
 
+impl From<TimeDuration> for Duration {
+    fn from(value: TimeDuration) -> Self {
+        value.0
+    }
+}
+
+impl From<Duration> for TimeDuration {
+    fn from(value: Duration) -> Self {
+        Self(value)
+    }
+}
+
+/// How much time has passed for an entity. Anything else that has to keep track of time
+/// should compare against this instead of counting for itself.
+///
+/// In combat time passes one turn at a time, but "one turn from now" isn't the same moment
+/// for something that ends at the start of a turn and something that ends at the end of
+/// one. The clock therefore counts both. Outside of combat they pass at the same rate.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct EntityClock {
     mode: TimeMode,
-    local_time_seconds: f32,
+    turn_starts: Duration,
+    turn_ends: Duration,
 }
 
 impl Default for EntityClock {
@@ -98,7 +97,8 @@ impl EntityClock {
     pub fn new() -> Self {
         Self {
             mode: TimeMode::RealTime,
-            local_time_seconds: 0.0,
+            turn_starts: Duration::ZERO,
+            turn_ends: Duration::ZERO,
         }
     }
 
@@ -110,31 +110,37 @@ impl EntityClock {
         self.mode = mode;
     }
 
-    pub fn local_time_seconds(&self) -> f32 {
-        self.local_time_seconds
+    /// The time that has passed, as counted at this boundary of the entity's turns
+    pub fn time(&self, boundary: TurnBoundary) -> Duration {
+        match boundary {
+            TurnBoundary::Start => self.turn_starts,
+            TurnBoundary::End => self.turn_ends,
+        }
     }
 
-    pub fn update(&mut self, time_step: TimeStep) {
+    /// Boundaries are those of the entity's own turns. Returns whether any time passed,
+    /// which depends on the mode.
+    pub fn advance(&mut self, time_step: TimeStep) -> bool {
         match (self.mode, time_step) {
+            (TimeMode::Paused, _) | (TimeMode::TurnBased { .. }, TimeStep::RealTime { .. }) => {
+                return false;
+            }
             (TimeMode::RealTime, TimeStep::RealTime { delta_seconds }) => {
-                self.local_time_seconds += delta_seconds;
+                let delta = Duration::from_secs_f32(delta_seconds);
+                self.turn_starts += delta;
+                self.turn_ends += delta;
             }
-            (TimeMode::TurnBased { .. }, TimeStep::TurnBoundary { boundary, .. }) => {
-                // TODO: For now we only increment time on turn start. I'm not
-                // sure if this will have unintended consequences.
-                if boundary == TurnBoundary::Start {
-                    self.local_time_seconds += TURN_DURATION_SECONDS;
-                }
-            }
-            _ => {}
+            (_, TimeStep::TurnBoundary(boundary)) => match boundary {
+                TurnBoundary::Start => self.turn_starts += TURN_DURATION,
+                TurnBoundary::End => self.turn_ends += TURN_DURATION,
+            },
         }
+        true
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use hecs::World;
-
     use super::*;
 
     #[test]
@@ -151,86 +157,39 @@ mod tests {
         assert_eq!(TimeDuration::from_seconds(11.9).as_turns(), 2);
         assert_eq!(TimeDuration::from_seconds(12.0).as_turns(), 2);
         assert_eq!(TimeDuration::from_turns(7).as_turns(), 7);
+        assert_eq!(TimeDuration::permanent().as_turns(), u32::MAX);
+    }
+
+    fn times(clock: &EntityClock) -> [f32; 2] {
+        [TurnBoundary::Start, TurnBoundary::End].map(|boundary| clock.time(boundary).as_secs_f32())
     }
 
     #[test]
-    fn time_duration_decrement_real_time_clamps_to_zero() {
-        let mut duration = TimeDuration::from_seconds(1.0);
-        duration.decrement(&TimeStep::RealTime {
-            delta_seconds: 0.25,
-        });
-
-        duration.decrement(&TimeStep::RealTime {
-            delta_seconds: 10.0,
-        });
-    }
-
-    #[test]
-    fn time_duration_decrement() {
-        let mut world = World::new();
-        let entity = world.spawn(());
-
-        let mut duration = TimeDuration::from_seconds(20.0);
-        duration.decrement(&TimeStep::RealTime { delta_seconds: 5.0 });
-        assert_eq!(duration.as_seconds(), 15.0);
-
-        duration.decrement(&TimeStep::TurnBoundary {
-            entity,
-            boundary: TurnBoundary::Start,
-        });
-        assert_eq!(duration.as_seconds(), 9.0);
-
-        duration.decrement(&TimeStep::TurnBoundary {
-            entity,
-            boundary: TurnBoundary::End,
-        });
-        assert_eq!(duration.as_seconds(), 3.0);
-
-        duration.decrement(&TimeStep::TurnBoundary {
-            entity,
-            boundary: TurnBoundary::Start,
-        });
-        assert_eq!(duration.as_seconds(), 0.0);
-    }
-
-    #[test]
-    fn entity_clock_updates_only_in_its_mode() {
-        let mut world = World::new();
-        let entity = world.spawn(());
-
+    fn real_time_only_passes_out_of_combat() {
+        let step = TimeStep::RealTime { delta_seconds: 1.5 };
         let mut clock = EntityClock::new();
-        assert_eq!(clock.mode(), TimeMode::RealTime);
-        assert_eq!(clock.local_time_seconds(), 0.0);
+        assert!(clock.advance(step));
+        assert_eq!(times(&clock), [1.5, 1.5]);
 
-        clock.update(TimeStep::RealTime { delta_seconds: 1.0 });
-        assert_eq!(clock.local_time_seconds(), 1.0);
+        for mode in [TimeMode::TurnBased { encounter_id: None }, TimeMode::Paused] {
+            clock.set_mode(mode);
+            assert!(!clock.advance(step));
+            assert_eq!(times(&clock), [1.5, 1.5]);
+        }
+    }
 
-        // Turn boundaries are ignored in real-time mode.
-        clock.update(TimeStep::TurnBoundary {
-            entity,
-            boundary: TurnBoundary::Start,
-        });
-        assert_eq!(clock.local_time_seconds(), 1.0);
-
+    #[test]
+    fn turns_are_counted_at_both_boundaries() {
+        let mut clock = EntityClock::new();
         clock.set_mode(TimeMode::TurnBased { encounter_id: None });
 
-        // Real-time steps are ignored in turn-based mode.
-        clock.update(TimeStep::RealTime {
-            delta_seconds: 999.0,
-        });
-        assert_eq!(clock.local_time_seconds(), 1.0);
+        assert!(clock.advance(TimeStep::TurnBoundary(TurnBoundary::Start)));
+        assert_eq!(times(&clock), [6.0, 0.0]);
+        assert!(clock.advance(TimeStep::TurnBoundary(TurnBoundary::End)));
+        assert_eq!(times(&clock), [6.0, 6.0]);
 
-        // Only turn start increments time.
-        clock.update(TimeStep::TurnBoundary {
-            entity,
-            boundary: TurnBoundary::End,
-        });
-        assert_eq!(clock.local_time_seconds(), 1.0);
-
-        clock.update(TimeStep::TurnBoundary {
-            entity,
-            boundary: TurnBoundary::Start,
-        });
-        assert_eq!(clock.local_time_seconds(), 1.0 + TURN_DURATION_SECONDS);
+        clock.set_mode(TimeMode::Paused);
+        assert!(!clock.advance(TimeStep::TurnBoundary(TurnBoundary::Start)));
+        assert_eq!(times(&clock), [6.0, 6.0]);
     }
 }
