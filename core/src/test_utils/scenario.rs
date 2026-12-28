@@ -45,7 +45,9 @@ use crate::{
         command::PlayerId,
         encounter::EncounterId,
         engine_state::EngineState,
-        event::{Event, EventCallback, EventFilter, EventKind, EventKindTag, EventScope},
+        event::{
+            Event, EventCallback, EventFilter, EventKind, EventKindTag, EventScope, ListenerSource,
+        },
     },
     entities::{
         common::EntityTemplate,
@@ -70,11 +72,14 @@ use crate::{
 
 pub const SAVE_FILE_PATH: &str = "save_file.json";
 
+type ListenerCounts = HashMap<(ListenerSource, Option<Vec<EventKindTag>>), usize>;
+
 pub struct Scenario {
     pub engine_state: EngineState,
     /// Every named entity, whatever its kind (creatures, world items)
     entities: HashMap<String, Entity>,
     pub encounter_id: Option<EncounterId>,
+    saved_listeners: ListenerCounts,
     _log_guard: DefaultGuard,
 }
 
@@ -90,6 +95,7 @@ impl Scenario {
             engine_state,
             entities: HashMap::default(),
             encounter_id: None,
+            saved_listeners: ListenerCounts::default(),
             _log_guard: Self::init_test_logging(),
         }
     }
@@ -319,13 +325,19 @@ impl Scenario {
         &mut self,
         save_target: impl Into<SaveFileTarget>,
     ) -> Result<SaveFileSource, EngineSaveBlocker> {
-        persistence::engine::save_engine_state(&self.engine_state, save_target)
+        let save = persistence::engine::save_engine_state(&self.engine_state, save_target)?;
+        self.saved_listeners = self.persistent_listeners();
+        Ok(save)
     }
 
     pub fn save(&mut self) -> Result<SaveFileSource, EngineSaveBlocker> {
         self.save_to_target(SAVE_FILE_PATH)
     }
 
+    /// Panics if the load didn't bring back the listeners there were when saving. Those
+    /// are closures, so it has to register them again, and forgetting to doesn't show
+    /// until something should have happened.
+    #[track_caller]
     pub fn load_from_source(
         &mut self,
         save_source: impl Into<SaveFileSource>,
@@ -350,9 +362,39 @@ impl Scenario {
             }
         }
 
+        // Other policies can drop whatever the listeners belong to
+        if policy == LoadPolicy::Strict {
+            assert_eq!(
+                self.persistent_listeners(),
+                self.saved_listeners,
+                "listeners after loading vs. when saving (see systems::entities::register_listeners)"
+            );
+        }
+
         Ok(())
     }
 
+    /// Those that belong to something in the world, and how many of each
+    fn persistent_listeners(&self) -> ListenerCounts {
+        let mut listeners = ListenerCounts::default();
+        for (_, listener) in self.engine_state.event_dispatcher.listeners() {
+            match listener.source {
+                ListenerSource::EffectInstance { .. } | ListenerSource::Entity(_) => {
+                    let mut kinds = listener.kinds.clone();
+                    if let Some(kinds) = &mut kinds {
+                        kinds.sort();
+                    }
+                    *listeners
+                        .entry((listener.source.clone(), kinds))
+                        .or_default() += 1;
+                }
+                ListenerSource::EventResponse { .. } | ListenerSource::Other => {}
+            }
+        }
+        listeners
+    }
+
+    #[track_caller]
     pub fn load(&mut self, delete_after_load: bool) -> Result<(), EngineLoadBlocker> {
         let result = self.load_from_source(SAVE_FILE_PATH, LoadPolicy::Strict, delete_after_load);
         result
