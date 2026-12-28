@@ -81,6 +81,40 @@ fn failed_death_saves_announce_death_under_the_save() {
 }
 
 #[test]
+fn rolling_a_20_on_a_death_save_wakes_the_creature_up_for_its_turn() {
+    let mut scenario = Scenario::new();
+    for (handle, hero) in [("fighter", "hero.fighter"), ("wizard", "hero.wizard")] {
+        scenario.spawn_hero(handle, hero).level(1).spawn();
+    }
+    scenario
+        .encounter()
+        .initiative_order(vec!["fighter", "wizard"])
+        .build();
+
+    scenario
+        .probe("fighter")
+        .d20_force_outcome(
+            D20CheckKind::SavingThrow(SavingThrowKind::Death),
+            D20CheckOutcome::CriticalSuccess,
+        )
+        .kill()
+        .end_turn();
+    scenario.probe("wizard").end_turn();
+
+    // `end_turn` panics if it isn't their turn
+    scenario
+        .probe("fighter")
+        .assert_life_state(LifeState::Normal)
+        .assert_hp(Operator::Equal(1))
+        .end_turn();
+    scenario
+        .event_filter()
+        .life_state_changed("fighter", LifeState::Normal)
+        .parent(EventKindTag::D20CheckResolved)
+        .assert_event_count(1);
+}
+
+#[test]
 fn rest_healing_announces_waking_up_under_the_rest() {
     let mut scenario = Scenario::new();
     scenario

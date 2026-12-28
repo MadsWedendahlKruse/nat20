@@ -1,7 +1,7 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::components::d20::{D20CheckOutcome, D20CheckResult};
+use crate::components::d20::{D20CheckDC, D20CheckOutcome, D20CheckResult};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
@@ -73,21 +73,17 @@ impl DeathSavingThrows {
         self.failures = 0;
     }
 
-    pub fn update(&mut self, check_result: &D20CheckResult) {
-        match check_result.outcome {
-            Some(D20CheckOutcome::CriticalSuccess) => {
-                self.record_success(2);
-            }
-            Some(D20CheckOutcome::CriticalFailure) => {
-                self.record_failure(2);
-            }
-            Some(D20CheckOutcome::Success) => {
-                self.record_success(1);
-            }
-            _ => {
-                self.record_failure(1);
-            }
+    /// Returns the state the roll leads to. If that's `Normal` they also regain 1 HP,
+    /// which is up to the caller
+    #[must_use]
+    pub fn update(&mut self, result: &D20CheckResult, dc: &D20CheckDC) -> LifeState {
+        match result.outcome {
+            Some(D20CheckOutcome::CriticalSuccess) => return LifeState::Normal,
+            Some(D20CheckOutcome::CriticalFailure) => self.record_failure(2),
+            _ if result.is_success(dc) => self.record_success(1),
+            _ => self.record_failure(1),
         }
+        self.next_state()
     }
 
     pub fn next_state(&self) -> LifeState {

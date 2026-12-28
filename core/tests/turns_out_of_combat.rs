@@ -2,16 +2,20 @@ use nat20_core::{
     components::{
         ability::Ability,
         d20::{D20CheckKind, D20CheckOutcome, RollMode},
+        health::life_state::LifeState,
         saving_throw::SavingThrowKind,
         time::{EntityClock, TurnBoundary},
     },
-    engine::event::EventKind,
+    engine::event::{EventKind, EventKindTag},
     systems::helpers::get_component,
     test_utils::scenario::{Operator, Scenario},
 };
+use rstest::rstest;
 
 const WISDOM_SAVE: D20CheckKind =
     D20CheckKind::SavingThrow(SavingThrowKind::Ability(Ability::Wisdom));
+
+const DEATH_SAVE: D20CheckKind = D20CheckKind::SavingThrow(SavingThrowKind::Death);
 
 fn wait_a_turn(scenario: &mut Scenario) {
     for _ in 0..12 {
@@ -92,6 +96,52 @@ fn save_is_repeated_at_the_end_of_every_turn() {
     scenario
         .probe("fighter")
         .assert_no_effect("effect.spell.hold_person");
+}
+
+#[rstest]
+#[case(D20CheckOutcome::Failure, LifeState::Dead)]
+#[case(D20CheckOutcome::Success, LifeState::Stable)]
+fn death_saves_are_made_every_turn(#[case] outcome: D20CheckOutcome, #[case] expected: LifeState) {
+    let mut scenario = Scenario::new();
+    scenario
+        .spawn_hero("fighter", "hero.fighter")
+        .level(1)
+        .spawn();
+    scenario
+        .probe("fighter")
+        .d20_force_outcome(DEATH_SAVE, outcome)
+        .kill();
+
+    let saves = |scenario: &Scenario| {
+        scenario
+            .event_filter()
+            .actor("fighter")
+            .d20_roll_mode(DEATH_SAVE, RollMode::Normal)
+            .filter()
+            .len()
+    };
+    // Each save is more than one event
+    wait_a_turn(&mut scenario);
+    let saves_per_turn = saves(&scenario);
+    assert!(saves_per_turn > 0);
+    wait_a_turn(&mut scenario);
+    assert_eq!(saves(&scenario), 2 * saves_per_turn);
+    scenario
+        .event_filter()
+        .life_state_changed("fighter", expected)
+        .assert_event_count(0);
+
+    wait_a_turn(&mut scenario);
+    scenario.probe("fighter").assert_life_state(expected);
+    scenario
+        .event_filter()
+        .life_state_changed("fighter", expected)
+        .parent(EventKindTag::D20CheckResolved)
+        .assert_event_count(1);
+
+    // They're either dead or stable, so there's nothing left to save against
+    wait_a_turn(&mut scenario);
+    assert_eq!(saves(&scenario), 3 * saves_per_turn);
 }
 
 #[test]

@@ -91,6 +91,8 @@ pub fn on_turn_start(engine_state: &mut EngineState, entity: Entity) {
     for hook in hooks {
         hook(engine_state, entity);
     }
+
+    systems::health::death_saving_throw(engine_state, entity);
 }
 
 pub fn on_turn_end(_world: &mut World, _entity: Entity) {
@@ -194,7 +196,12 @@ pub fn finish_rest(
     let rest_finished_id = rest_finished.id;
     engine_state.process_event(rest_finished);
 
-    on_rest_end(engine_state, &participants, first_kind, Some(&rest_finished_id));
+    on_rest_end(
+        engine_state,
+        &participants,
+        first_kind,
+        Some(&rest_finished_id),
+    );
 
     Ok(())
 }

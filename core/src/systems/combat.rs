@@ -1,16 +1,14 @@
 use std::collections::HashSet;
 
-use hecs::Entity;
+use hecs::{Entity, World};
 use serde::{Deserialize, Serialize};
 use tracing::warn;
 
 use crate::{
     components::{
         actions::targeting::EntityFilter,
-        d20::{D20CheckDC, D20CheckResult},
-        health::life_state::{DEATH_SAVING_THROW_DC, LifeState},
-        modifier::{ModifierMap, ModifierSource},
-        saving_throw::SavingThrowKind,
+        d20::D20CheckResult,
+        health::life_state::LifeState,
         skill::{Skill, SkillSet},
         time::{TimeMode, TimeStep, TurnBoundary},
     },
@@ -18,7 +16,7 @@ use crate::{
         action_prompt::{ActionPrompt, ActionPromptKind},
         encounter::{Encounter, EncounterId},
         engine_state::EngineState,
-        event::{CallbackResult, EncounterEvent, Event, EventCallback, EventKind, EventScope},
+        event::{EncounterEvent, Event, EventScope},
     },
     systems,
 };
@@ -226,7 +224,7 @@ fn start_turn(engine_state: &mut EngineState, encounter_id: EncounterId) {
 
     let current_entity = current_entity(engine_state, encounter_id);
 
-    if should_skip_turn(engine_state, current_entity) {
+    if should_skip_turn(&engine_state.world, current_entity) {
         // TODO: EndTurnError?
         end_turn(engine_state, current_entity);
         return;
@@ -255,81 +253,9 @@ fn advance_time(engine_state: &mut EngineState, encounter_id: EncounterId, bound
     systems::time::advance_time(engine_state, entity, TimeStep::TurnBoundary(boundary));
 }
 
-// TODO: Some of this feels like it should belong somewhere else?
-fn should_skip_turn(engine_state: &mut EngineState, current_entity: Entity) -> bool {
-    let is_unconscious = matches!(
-        *systems::helpers::get_component::<LifeState>(&engine_state.world, current_entity),
-        LifeState::Unconscious(_)
-    );
-
-    if is_unconscious {
-        let death_saving_throw_event = systems::d20::check(
-            engine_state,
-            current_entity,
-            &D20CheckDC::SavingThrow {
-                saving_throw: SavingThrowKind::Death,
-                dc: ModifierMap::from(
-                    ModifierSource::Custom("Death Saving Throw".to_string()),
-                    DEATH_SAVING_THROW_DC as i32,
-                )
-                .evaluate(),
-            },
-        );
-
-        engine_state.process_event_with_response_callback(
-            death_saving_throw_event,
-            EventCallback::new({
-                move |engine_state, event, _source| match &event.kind {
-                    EventKind::D20CheckResolved {
-                        actor,
-                        result,
-                        dc: _,
-                    } => {
-                        let life_state = systems::helpers::get_component_mut::<LifeState>(
-                            &mut engine_state.world,
-                            actor.id(),
-                        );
-
-                        if let LifeState::Unconscious(ref mut death_saving_throws) = *life_state {
-                            death_saving_throws.update(result);
-
-                            let next_state = death_saving_throws.next_state();
-
-                            if next_state != *life_state {
-                                *life_state = next_state;
-
-                                CallbackResult::Event(
-                                    Event::new(EventKind::LifeStateChanged {
-                                        entity: actor.clone(),
-                                        new_state: next_state,
-                                        actor: None,
-                                    })
-                                    .with_parent(Some(&event.id)),
-                                )
-                            } else {
-                                CallbackResult::None
-                            }
-                        } else {
-                            CallbackResult::None
-                        }
-                    }
-                    _ => panic!("Expected D20CheckResolved event"),
-                }
-            }),
-        );
-
-        return true;
-    }
-
-    if matches!(
-        *systems::helpers::get_component::<LifeState>(&engine_state.world, current_entity),
-        LifeState::Normal
-    ) {
-        return systems::resources::can_act(&engine_state.world, current_entity).is_err();
-    }
-
-    // Normal / other states => decide if they can act
-    true
+fn should_skip_turn(world: &World, entity: Entity) -> bool {
+    *systems::helpers::get_component::<LifeState>(world, entity) != LifeState::Normal
+        || systems::resources::can_act(world, entity).is_err()
 }
 
 pub fn remove_participant(

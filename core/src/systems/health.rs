@@ -11,7 +11,7 @@ use crate::{
         damage::{DamageMitigationResult, DamageResistances, DamageRollResult},
         health::{
             hit_points::HitPoints,
-            life_state::{DeathPolicy, LifeState},
+            life_state::{DEATH_SAVING_THROW_DC, DeathPolicy, LifeState},
         },
         level::CharacterLevels,
         modifier::{ModifierMap, ModifierSource},
@@ -21,7 +21,7 @@ use crate::{
     engine::{
         action_prompt::ActionData,
         engine_state::EngineState,
-        event::{CallbackResult, EventCallback, EventKind},
+        event::{CallbackResult, Event, EventCallback, EventKind},
     },
     registry::registry::ClassesRegistry,
     systems,
@@ -276,6 +276,61 @@ pub fn damage(
     }
 
     (Some(mitigation_result), new_life_state)
+}
+
+pub fn death_saving_throw(engine_state: &mut EngineState, entity: Entity) {
+    if !matches!(
+        *systems::helpers::get_component::<LifeState>(&engine_state.world, entity),
+        LifeState::Unconscious(_)
+    ) {
+        return;
+    }
+
+    let saving_throw_event = systems::d20::check(
+        engine_state,
+        entity,
+        &D20CheckDC::SavingThrow {
+            saving_throw: SavingThrowKind::Death,
+            dc: ModifierMap::from(
+                ModifierSource::Custom("Death Saving Throw".to_string()),
+                DEATH_SAVING_THROW_DC as i32,
+            )
+            .evaluate(),
+        },
+    );
+
+    let callback = EventCallback::new(|engine_state, event, _| {
+        let EventKind::D20CheckResolved { actor, result, dc } = &event.kind else {
+            panic!("Expected D20CheckResolved event");
+        };
+
+        let life_state =
+            systems::helpers::get_component_mut::<LifeState>(&mut engine_state.world, actor.id());
+        let LifeState::Unconscious(ref mut death_saving_throws) = *life_state else {
+            return CallbackResult::None;
+        };
+
+        let new_state = death_saving_throws.update(result, dc);
+        if new_state == *life_state {
+            return CallbackResult::None;
+        }
+
+        if new_state == LifeState::Normal {
+            heal(&mut engine_state.world, actor.id(), 1);
+        } else {
+            *life_state = new_state;
+        }
+
+        CallbackResult::Event(
+            Event::new(EventKind::LifeStateChanged {
+                entity: actor.clone(),
+                new_state,
+                actor: None,
+            })
+            .with_parent(Some(&event.id)),
+        )
+    });
+    engine_state.process_event_with_response_callback(saving_throw_event, callback);
 }
 
 pub fn is_alive(world: &World, entity: Entity) -> bool {
