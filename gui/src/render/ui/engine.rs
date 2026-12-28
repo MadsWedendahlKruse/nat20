@@ -7,7 +7,6 @@ use nat20_core::{
         d20::{D20CheckDC, D20CheckKind},
         id::EntityIdentifier,
         spells::concentration::ConcentrationInstance,
-        time::TurnBoundary,
     },
     engine::{
         action_prompt::ActionData,
@@ -55,7 +54,7 @@ pub fn event_log_level(event: &Event) -> LogLevel {
         },
         EventKind::DamageRollPerformed { .. } => LogLevel::Debug,
         EventKind::DamageRollResolved { .. } => LogLevel::Debug,
-        EventKind::TurnBoundary { .. } => LogLevel::Info,
+        EventKind::TurnStarted { .. } | EventKind::TurnEnded { .. } => LogLevel::Info,
         EventKind::RestStarted { .. } => LogLevel::Info,
         EventKind::RestFinished { .. } => LogLevel::Info,
         EventKind::LostConcentration { .. } => LogLevel::Info,
@@ -392,22 +391,8 @@ impl ImguiRenderableWithContext<&(&EngineState, &LogLevel)> for Event {
                     });
                 }
             }
-            // TODO: Not sure how to render this?
-            EventKind::TurnBoundary { entity, boundary } => {
-                let boundary_text = match boundary {
-                    TurnBoundary::Start => "Starting",
-                    TurnBoundary::End => "Ending",
-                };
-                TextSegments::new(vec![(
-                    format!(
-                        "{} the turn for {}",
-                        boundary_text,
-                        engine_state.entity_name(&entity).as_str()
-                    ),
-                    TextKind::Details,
-                )])
-                .render(ui);
-            }
+            // Never logged, so there's nothing to render
+            EventKind::TurnStarted { .. } | EventKind::TurnEnded { .. } => {}
             // TODO: Improve rest event rendering
             EventKind::RestStarted { kind, participants } => {
                 TextSegments::new(vec![

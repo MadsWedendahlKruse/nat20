@@ -25,11 +25,10 @@ fn wait_a_turn(scenario: &mut Scenario) {
 
 fn assert_no_turn_boundaries_logged(scenario: &Scenario) {
     let events = &scenario.engine_state.event_log.events;
-    assert!(
-        !events
-            .iter()
-            .any(|event| matches!(event.kind, EventKind::TurnBoundary { .. }))
-    );
+    assert!(!events.iter().any(|event| matches!(
+        event.kind,
+        EventKind::TurnStarted { .. } | EventKind::TurnEnded { .. }
+    )));
 }
 
 #[test]

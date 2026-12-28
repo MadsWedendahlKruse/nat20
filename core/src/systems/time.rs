@@ -46,14 +46,16 @@ pub fn advance_time(engine_state: &mut EngineState, entity: Entity, time_step: T
 fn on_turn_boundary(engine_state: &mut EngineState, entity: Entity, boundary: TurnBoundary) {
     debug!("Turn boundary {:?} for entity {:?}", boundary, entity);
 
-    engine_state.process_event(Event::new(EventKind::TurnBoundary {
-        entity: EntityIdentifier::from_world(&engine_state.world, entity),
-        boundary,
-    }));
-
+    let identifier = EntityIdentifier::from_world(&engine_state.world, entity);
     match boundary {
-        TurnBoundary::Start => systems::time::on_turn_start(engine_state, entity),
-        TurnBoundary::End => systems::time::on_turn_end(&mut engine_state.world, entity),
+        TurnBoundary::Start => {
+            engine_state.process_event(Event::new(EventKind::TurnStarted { entity: identifier }));
+            systems::time::on_turn_start(engine_state, entity);
+        }
+        TurnBoundary::End => {
+            engine_state.process_event(Event::new(EventKind::TurnEnded { entity: identifier }));
+            systems::time::on_turn_end(&mut engine_state.world, entity);
+        }
     }
 }
 

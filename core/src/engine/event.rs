@@ -18,7 +18,6 @@ use crate::{
         health::life_state::LifeState,
         id::{ActionId, EntityIdentifier, ItemId},
         spells::concentration::ConcentrationInstance,
-        time::TurnBoundary,
     },
     engine::{
         action_prompt::{ActionData, ActionExecutionInstanceId},
@@ -96,7 +95,9 @@ impl Event {
             EventKind::DamageRollPerformed { actor, .. } => Some(actor.id()),
             EventKind::DamageRollResolved { actor, .. } => Some(actor.id()),
             EventKind::Encounter(_) => None,
-            EventKind::TurnBoundary { entity, .. } => Some(entity.id()),
+            EventKind::TurnStarted { entity } | EventKind::TurnEnded { entity } => {
+                Some(entity.id())
+            }
             // TODO: Same problem as ReactionTriggered
             EventKind::RestStarted { participants, .. } => Some(participants.first()?.id()),
             EventKind::RestFinished { participants, .. } => Some(participants.first()?.id()),
@@ -186,9 +187,12 @@ pub enum EventKind {
         result: DamageRollResult,
     },
 
-    TurnBoundary {
+    /// Creatures have turns out of combat too, one every 6 seconds
+    TurnStarted {
         entity: EntityIdentifier,
-        boundary: TurnBoundary,
+    },
+    TurnEnded {
+        entity: EntityIdentifier,
     },
 
     RestStarted {
@@ -229,7 +233,7 @@ impl EventKind {
         match self {
             // Every creature has two of these every 6 seconds, and they don't tell the
             // player anything
-            EventKind::TurnBoundary { .. } => false,
+            EventKind::TurnStarted { .. } | EventKind::TurnEnded { .. } => false,
             _ => true,
         }
     }

@@ -814,7 +814,7 @@
                         "life_state_changed",
                         "damage_roll_performed",
                         "damage_roll_resolved",
-                        "turn_boundary",
+                        "turn_ended",
                         "rest_started",
                         "rest_finished",
                         "lost_concentration",
@@ -852,6 +852,11 @@
                     "description": "The final result of a D20 check after reactions have been applied.",
                     "type": "string",
                     "const": "d20_check_resolved"
+                },
+                {
+                    "description": "Creatures have turns out of combat too, one every 6 seconds",
+                    "type": "string",
+                    "const": "turn_started"
                 }
             ]
         },

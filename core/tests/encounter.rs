@@ -185,10 +185,8 @@ fn roll_at_turn_end(scenario: &mut Scenario, handle: &str, dc: D20CheckDC) {
         .event_dispatcher
         .register_listener(EventListener::new(
             EventFilter::new(move |event| {
-                matches!(&event.kind, EventKind::TurnBoundary {
-                    entity: turn_entity,
-                    boundary: TurnBoundary::End,
-                } if turn_entity.id() == entity)
+                matches!(&event.kind, EventKind::TurnEnded { entity: turn_entity }
+                    if turn_entity.id() == entity)
             }),
             EventCallback::new(move |engine_state, _, _| {
                 CallbackResult::Event(systems::d20::check(engine_state, entity, &dc))

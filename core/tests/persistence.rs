@@ -138,7 +138,7 @@ fn assert_event_listeners(scenario: &Scenario) {
                         return listener
                             .kinds
                             .as_ref()
-                            .is_some_and(|kinds| kinds.contains(&EventKindTag::TurnBoundary));
+                            .is_some_and(|kinds| kinds.contains(&EventKindTag::TurnEnded));
                     }
 
                     false

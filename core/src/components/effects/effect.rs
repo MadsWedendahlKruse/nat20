@@ -485,7 +485,10 @@ pub enum EffectEventFilter {
 impl EffectEventFilter {
     pub fn kinds(&self) -> Vec<EventKindTag> {
         match self {
-            EffectEventFilter::TurnBoundary { .. } => vec![EventKindTag::TurnBoundary],
+            EffectEventFilter::TurnBoundary { boundary, .. } => vec![match boundary {
+                TurnBoundary::Start => EventKindTag::TurnStarted,
+                TurnBoundary::End => EventKindTag::TurnEnded,
+            }],
             EffectEventFilter::D20Check { .. } => vec![EventKindTag::D20CheckPerformed],
             EffectEventFilter::Script { events, .. } => events.clone(),
         }
@@ -495,20 +498,11 @@ impl EffectEventFilter {
         match self {
             EffectEventFilter::TurnBoundary { entity, boundary } => {
                 let entity = entity.resolve(applier, target);
-                EventFilter::new({
-                    let entity = entity;
-                    let boundary = *boundary;
-                    move |event| {
-                        if let EventKind::TurnBoundary {
-                            entity: e,
-                            boundary: b,
-                        } = &event.kind
-                        {
-                            e.id() == entity && *b == boundary
-                        } else {
-                            false
-                        }
-                    }
+                let boundary = *boundary;
+                EventFilter::new(move |event| match (&event.kind, boundary) {
+                    (EventKind::TurnStarted { entity: e }, TurnBoundary::Start)
+                    | (EventKind::TurnEnded { entity: e }, TurnBoundary::End) => e.id() == entity,
+                    _ => false,
                 })
             }
 
