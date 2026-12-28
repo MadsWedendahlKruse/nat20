@@ -33,6 +33,10 @@ pub struct Rules {
     pub experience_by_challenge_rating: HashMap<ChallengeRating, u32>,
     /// Who receives the experience for defeating a creature, and how it's split
     pub experience_distribution: ExperienceDistribution,
+    /// Whether a player's turn ends by itself if their character can't take actions,
+    /// e.g. because they're Incapacitated. If not they have to end it themselves, which
+    /// lets them move if they still can. At 0 HP the turn always ends by itself.
+    pub auto_end_turn: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]

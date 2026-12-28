@@ -295,3 +295,74 @@ fn despawning_whoever_the_next_turn_waits_for_starts_it() {
 
     scenario.probe("wizard").end_turn();
 }
+
+/// More updates than it takes everyone to have a few turns
+fn update_a_few_rounds(scenario: &mut Scenario) {
+    for _ in 0..20 {
+        scenario.update(0.0);
+    }
+}
+
+fn round(scenario: &Scenario, handle: &str) -> usize {
+    scenario
+        .engine_state
+        .encounter_for_entity(scenario.entity(handle))
+        .unwrap()
+        .round()
+}
+
+fn two_fighters_in_combat() -> Scenario {
+    let mut scenario = Scenario::new();
+    for handle in ["first", "second"] {
+        scenario.spawn_hero(handle, "hero.fighter").level(1).spawn();
+    }
+    scenario
+        .encounter()
+        .initiative_order(vec!["first", "second"])
+        .build();
+    scenario
+}
+
+#[test]
+fn turns_stop_once_everyone_is_dead() {
+    let mut scenario = two_fighters_in_combat();
+    scenario.probe("second").kill_outright();
+    scenario.probe("first").kill_outright().end_turn();
+
+    update_a_few_rounds(&mut scenario);
+    let stopped_at = round(&scenario, "first");
+    update_a_few_rounds(&mut scenario);
+    assert_eq!(round(&scenario, "first"), stopped_at);
+}
+
+#[test]
+fn turns_pass_while_everyone_is_incapacitated() {
+    let mut scenario = two_fighters_in_combat();
+    for handle in ["first", "second"] {
+        scenario
+            .probe(handle)
+            .apply_effect("effect.condition.incapacitated");
+    }
+
+    update_a_few_rounds(&mut scenario);
+    assert!(round(&scenario, "first") > 2);
+}
+
+#[test]
+fn spending_everything_does_not_end_the_turn() {
+    let mut scenario = two_fighters_in_combat();
+    scenario.probe("first").act("action.dash").perform();
+    update_a_few_rounds(&mut scenario);
+
+    // Panics if it isn't their turn
+    scenario.probe("first").end_turn();
+}
+
+/// Whatever `auto_end_turn` says, since they can neither act nor move at 0 HP
+#[test]
+fn dropping_to_0_hp_ends_the_turn() {
+    let mut scenario = two_fighters_in_combat();
+    scenario.probe("first").kill();
+    scenario.update(0.0);
+    scenario.probe("second").end_turn();
+}

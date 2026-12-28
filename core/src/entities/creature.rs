@@ -45,7 +45,7 @@ use crate::{
         spells::spellbook::Spellbook,
         time::{EntityClock, TimeStep},
     },
-    engine::engine_state::EngineState,
+    engine::{action_prompt::ActionPromptKind, engine_state::EngineState},
     entities::{
         self,
         common::{EntityTemplate, EntityUpdater},
@@ -435,6 +435,8 @@ fn update(engine_state: &mut EngineState, delta_time: f32, entity: Entity) {
 
     systems::effects::remove_expired_effects(engine_state, entity);
 
+    systems::combat::end_turn_if_unable_to_act(engine_state, entity);
+
     handle_ai(engine_state, entity);
 
     update_activity(engine_state, delta_time, entity);
@@ -446,6 +448,12 @@ fn handle_ai(engine_state: &mut EngineState, entity: Entity) {
         && let Some(prompt) = engine_state.next_prompt_entity(entity).cloned()
         && prompt.kind.actors().contains(&entity)
     {
+        if matches!(prompt.kind, ActionPromptKind::Action { .. })
+            && !systems::health::is_alive(&engine_state.world, entity)
+        {
+            return;
+        }
+
         if let Some(activity) = systems::ai::decide_activity(engine_state, &prompt, entity) {
             let result = engine_state.submit_activity(activity);
             info!("AI submitted activity: {:?}", result);

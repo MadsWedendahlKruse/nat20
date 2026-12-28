@@ -56,7 +56,12 @@ pub fn restore(
     systems::helpers::get_component_mut::<ResourceMap>(world, entity).restore_all(restoration)
 }
 
-pub fn can_act(world: &World, entity: Entity) -> Result<(), Vec<ResourceId>> {
-    // Presumably the entity can't act if they don't have any of the default resources left
-    can_afford(world, entity, &rules().default_resources)
+/// Whether the entity is able to act at all, not whether they have anything left to act
+/// with this turn
+pub fn can_act(world: &World, entity: Entity) -> bool {
+    let resources = systems::helpers::get_component::<ResourceMap>(world, entity);
+    !rules()
+        .default_resources
+        .keys()
+        .any(|resource| resources.is_resource_disabled(resource).is_some())
 }

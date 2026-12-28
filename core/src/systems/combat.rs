@@ -1,11 +1,13 @@
 use std::collections::HashSet;
 
-use hecs::{Entity, World};
+use hecs::Entity;
 use serde::{Deserialize, Serialize};
+use tracing::warn;
 
 use crate::{
     components::{
         actions::targeting::EntityFilter,
+        activity::ActivityState,
         d20::D20CheckResult,
         health::life_state::LifeState,
         skill::{Skill, SkillSet},
@@ -17,6 +19,7 @@ use crate::{
         engine_state::EngineState,
         event::{EncounterEvent, Event, EventId, EventScope},
     },
+    registry::registry::rules,
     systems,
 };
 
@@ -175,25 +178,63 @@ pub fn end_turn(engine_state: &mut EngineState, entity: Entity) -> Result<(), En
     // With nothing pending this is only the prompt to act, which they're now done with
     scope.clear_prompts();
 
-    finish_turn(engine_state, encounter_id, entity);
-
-    Ok(())
-}
-
-fn finish_turn(engine_state: &mut EngineState, encounter_id: EncounterId, entity: Entity) {
     advance_time(engine_state, encounter_id, TurnBoundary::End);
 
     // Leaving the encounter also hands over the turn, so whatever happened at the
     // boundary might already have moved it on
-    let Some(encounter) = engine_state.encounter_mut(&encounter_id) else {
+    if let Some(encounter) = engine_state.encounter_mut(&encounter_id)
+        && encounter.current_entity() == entity
+    {
+        encounter.set_turn_ending();
+        engine_state.resume_pending_events_if_ready(EventScope::Encounter(encounter_id));
+    }
+
+    Ok(())
+}
+
+/// Those who can't act still get a turn, it just doesn't last longer than a tick. Ending
+/// it as soon as it starts would never stop if nobody in the encounter can act.
+pub fn end_turn_if_unable_to_act(engine_state: &mut EngineState, entity: Entity) {
+    let Some(encounter) = engine_state.encounter_for_entity(entity) else {
         return;
     };
-    if encounter.current_entity() != entity {
+    if encounter.current_entity() != entity
+        || encounter.turn_phase() == TurnPhase::Ending
+        || !should_auto_end_turn(engine_state, entity)
+        || !systems::helpers::get_component::<ActivityState>(&engine_state.world, entity).is_idle()
+        || engine_state
+            .scope_for_entity(entity)
+            .is_some_and(|scope| !scope.pending_events().is_empty())
+    {
         return;
     }
-    encounter.set_turn_ending();
 
-    engine_state.resume_pending_events_if_ready(EventScope::Encounter(encounter_id));
+    // With only the dead and the stable left, another round doesn't change anything
+    let anyone_left = encounter
+        .participants(&engine_state.world, &[EntityFilter::All])
+        .into_iter()
+        .any(|participant| {
+            matches!(
+                *systems::helpers::get_component::<LifeState>(&engine_state.world, participant),
+                LifeState::Normal | LifeState::Unconscious(_)
+            )
+        });
+    if !anyone_left {
+        return;
+    }
+
+    if let Err(error) = end_turn(engine_state, entity) {
+        warn!("Failed to end the turn of {:?}: {:?}", entity, error);
+    }
+}
+
+fn should_auto_end_turn(engine_state: &EngineState, entity: Entity) -> bool {
+    let world = &engine_state.world;
+    if *systems::helpers::get_component::<LifeState>(world, entity) != LifeState::Normal {
+        return true;
+    }
+    !systems::resources::can_act(world, entity)
+        && (rules().auto_end_turn || systems::control::controller(engine_state, entity).is_none())
 }
 
 /// Does nothing unless the current turn has ended and there's nothing left to wait for
@@ -230,11 +271,6 @@ fn start_turn(engine_state: &mut EngineState, encounter_id: EncounterId) {
 
     let current_entity = current_entity(engine_state, encounter_id);
 
-    if should_skip_turn(&engine_state.world, current_entity) {
-        finish_turn(engine_state, encounter_id, current_entity);
-        return;
-    }
-
     engine_state
         .prompts
         .scope_mut(EventScope::Encounter(encounter_id))
@@ -256,11 +292,6 @@ fn current_entity(engine_state: &EngineState, encounter_id: EncounterId) -> Enti
 fn advance_time(engine_state: &mut EngineState, encounter_id: EncounterId, boundary: TurnBoundary) {
     let entity = current_entity(engine_state, encounter_id);
     systems::time::advance_time(engine_state, entity, TimeStep::TurnBoundary(boundary));
-}
-
-fn should_skip_turn(world: &World, entity: Entity) -> bool {
-    *systems::helpers::get_component::<LifeState>(world, entity) != LifeState::Normal
-        || systems::resources::can_act(world, entity).is_err()
 }
 
 pub fn remove_participant(

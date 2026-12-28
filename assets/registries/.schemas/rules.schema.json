@@ -3,6 +3,10 @@
     "title": "Rules",
     "type": "object",
     "properties": {
+        "auto_end_turn": {
+            "description": "Whether a player's turn ends by itself if their character can't take actions,\ne.g. because they're Incapacitated. If not they have to end it themselves, which\nlets them move if they still can. At 0 HP the turn always ends by itself.",
+            "type": "boolean"
+        },
         "default_actions": {
             "description": "The actions which are available to all creatures by default, and which\ndon't require any special conditions to be used. Usually something like\nDash or Disengage",
             "type": "array",
@@ -82,7 +86,8 @@
         "default_resources",
         "experience_per_level",
         "experience_by_challenge_rating",
-        "experience_distribution"
+        "experience_distribution",
+        "auto_end_turn"
     ],
     "definitions": {
         "ActionId": {
