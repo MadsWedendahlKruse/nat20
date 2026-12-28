@@ -10,7 +10,6 @@ use hecs::World;
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    components::effects::effect_manager::EffectManager,
     engine::{
         encounter::{Encounter, EncounterId},
         engine_state::EngineState,
@@ -96,7 +95,7 @@ pub fn load_engine_state(
     if policy == LoadPolicy::DropDroppable {
         persistence::registry::drop_missing_references(&mut engine_state, &references);
     }
-    register_end_conditions(&mut engine_state);
+    register_listeners(&mut engine_state);
     Ok(engine_state)
 }
 
@@ -123,15 +122,15 @@ fn build_engine_state(save_file: SaveFile) -> Result<EngineState, EngineLoadBloc
 }
 
 /// The listeners are closures, so the dispatcher can't be saved
-fn register_end_conditions(engine_state: &mut EngineState) {
+fn register_listeners(engine_state: &mut EngineState) {
     let entities: Vec<_> = engine_state
         .world
-        .query::<&EffectManager>()
+        .query::<()>()
         .iter()
         .map(|(entity, _)| entity)
         .collect();
     for entity in entities {
-        systems::effects::register_all_end_conditions(engine_state, entity);
+        systems::entities::register_listeners(engine_state, entity);
     }
 }
 

@@ -54,7 +54,9 @@ pub fn event_log_level(event: &Event) -> LogLevel {
         },
         EventKind::DamageRollPerformed { .. } => LogLevel::Debug,
         EventKind::DamageRollResolved { .. } => LogLevel::Debug,
-        EventKind::TurnStarted { .. } | EventKind::TurnEnded { .. } => LogLevel::Info,
+        EventKind::TurnStarted { .. }
+        | EventKind::TurnEnded { .. }
+        | EventKind::ZoneEntered { .. } => LogLevel::Info,
         EventKind::RestStarted { .. } => LogLevel::Info,
         EventKind::RestFinished { .. } => LogLevel::Info,
         EventKind::LostConcentration { .. } => LogLevel::Info,
@@ -392,7 +394,9 @@ impl ImguiRenderableWithContext<&(&EngineState, &LogLevel)> for Event {
                 }
             }
             // Never logged, so there's nothing to render
-            EventKind::TurnStarted { .. } | EventKind::TurnEnded { .. } => {}
+            EventKind::TurnStarted { .. }
+            | EventKind::TurnEnded { .. }
+            | EventKind::ZoneEntered { .. } => {}
             // TODO: Improve rest event rendering
             EventKind::RestStarted { kind, participants } => {
                 TextSegments::new(vec![

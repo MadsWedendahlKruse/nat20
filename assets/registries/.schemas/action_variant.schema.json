@@ -753,6 +753,11 @@
                     "description": "Creatures have turns out of combat too, one every 6 seconds",
                     "type": "string",
                     "const": "turn_started"
+                },
+                {
+                    "description": "Including when the zone moves onto the creature, or appears on top of it",
+                    "type": "string",
+                    "const": "zone_entered"
                 }
             ]
         },

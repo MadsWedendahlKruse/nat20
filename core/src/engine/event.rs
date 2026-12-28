@@ -105,6 +105,7 @@ impl Event {
             EventKind::MovingOutOfReach { mover, .. } => Some(mover.id()),
             EventKind::EquipmentChanged { entity, .. } => Some(entity.id()),
             EventKind::ItemPickedUp { entity, .. } => Some(entity.id()),
+            EventKind::ZoneEntered { entity, .. } => Some(entity.id()),
         }
     }
 
@@ -224,6 +225,22 @@ pub enum EventKind {
         entity: EntityIdentifier,
         item: ItemId,
     },
+
+    /// Including when the zone moves onto the creature, or appears on top of it
+    ZoneEntered {
+        zone: EntityIdentifier,
+        entity: EntityIdentifier,
+    },
+}
+
+impl EventKindTag {
+    /// Whether [`Event::actor`] says everything about who the event is about
+    pub fn has_single_actor(&self) -> bool {
+        !matches!(
+            self,
+            EventKindTag::Encounter | EventKindTag::RestStarted | EventKindTag::RestFinished
+        )
+    }
 }
 
 impl EventKind {
@@ -234,6 +251,8 @@ impl EventKind {
             // Every creature has two of these every 6 seconds, and they don't tell the
             // player anything
             EventKind::TurnStarted { .. } | EventKind::TurnEnded { .. } => false,
+            // What the zone does to them is logged
+            EventKind::ZoneEntered { .. } => false,
             _ => true,
         }
     }
@@ -441,6 +460,8 @@ pub enum ListenerSource {
     EventResponse {
         trigger_id: EventId,
     },
+    /// Part of what the entity is, so it's removed when the entity despawns
+    Entity(Entity),
     Other,
 }
 

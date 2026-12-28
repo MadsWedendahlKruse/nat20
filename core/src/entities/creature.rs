@@ -620,8 +620,7 @@ fn update_acting(engine_state: &mut EngineState, delta_time: f32, entity: Entity
             }
         }
 
-        let finished = *elapsed_time >= *total_duration
-            && status.is_none_or(|status| status == ExecutionStatus::Done);
+        let finished = *elapsed_time >= *total_duration && status.is_none();
 
         if finished {
             debug!(
@@ -655,8 +654,6 @@ fn update_acting(engine_state: &mut EngineState, delta_time: f32, entity: Entity
         "Action completed for entity {:?}, clearing blockers and resuming pending events if ready",
         entity
     );
-
-    systems::actions::finish_execution(engine_state, entity);
 
     let scope = engine_state.scope_id_for_entity(entity);
     engine_state.resume_pending_events_if_ready(scope);

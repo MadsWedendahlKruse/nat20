@@ -48,7 +48,7 @@ use crate::{
     entities::{
         item::WorldItem,
         projectile::ProjectileData,
-        zone::{ZoneInstance, ZoneOccupants},
+        zone::{ZoneInstance, ZoneOccupants, ZoneTriggers},
     },
     registry::registry_reference,
     systems::{self, combat::CombatState, entities::EntityKind, geometry::Pose, time::RestKind},
@@ -248,6 +248,7 @@ saved_components! {
     "world_item" => WorldItem(WorldItem),
     "zone" => Zone(ZoneInstance),
     "zone_occupants" => ZoneOccupants(ZoneOccupants),
+    "zone_triggers" => ZoneTriggers(ZoneTriggers),
     // Never in a save, but replicas need it
     "executing" => Executing(Executing),
 }
@@ -287,9 +288,9 @@ impl EntitySnapshot {
     /// Puts the entity back as it was, replacing whatever it has become since. The
     /// listeners of its effects are closures, so they can't be in the snapshot.
     pub fn restore(&self, engine_state: &mut EngineState) {
-        systems::effects::unregister_all_end_conditions(engine_state, self.entity);
+        systems::entities::unregister_listeners(engine_state, self.entity);
         engine_state.world.spawn_at(self.entity, &self.components);
-        systems::effects::register_all_end_conditions(engine_state, self.entity);
+        systems::entities::register_listeners(engine_state, self.entity);
     }
 }
 

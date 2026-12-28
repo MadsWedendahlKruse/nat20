@@ -573,12 +573,12 @@ mod tests {
             action: decision,
         })));
         let mut syncs = 0;
-        while !executions(&host).is_empty() {
+        while can_save(server.engine_state()).is_err() {
             sync(&mut server, &mut [&mut host, &mut guest]);
             syncs += 1;
             assert!(syncs < 200, "the attack should have finished");
         }
-        assert!(can_save(server.engine_state()).is_ok());
+        assert!(executions(&host).is_empty());
     }
 
     /// The game waits for their reaction while they're gone, and they can still

@@ -6,7 +6,11 @@ use nat20_core::{
         d20::{D20CheckKind, D20CheckOutcome},
         saving_throw::SavingThrowKind,
     },
-    engine::event::{Event, EventKind},
+    engine::{
+        encounter::TurnPhase,
+        event::{EncounterEvent, Event, EventKind},
+    },
+    entities::zone::ZoneOccupants,
     persistence::{
         engine::{SaveFileTarget, can_save},
         registry::LoadPolicy,
@@ -20,6 +24,7 @@ use nat20_core::{
 };
 
 const FAR_AWAY: [f32; 3] = [30.0, 0.0, 0.0];
+const INSIDE: [f32; 3] = [2.0, 0.0, 0.0];
 
 fn cleric() -> Scenario {
     let mut scenario = Scenario::new();
@@ -70,38 +75,87 @@ fn assert_can_save(scenario: &Scenario, expected: bool) {
     assert_eq!(can_save(&replica).is_ok(), expected, "replica");
 }
 
-/// The zone deals with one target per update, so someone can enter while it's
-/// still busy with the ones already there
-#[test]
-fn entering_a_busy_zone_does_not_skip_the_remaining_targets() {
+/// Fails its save, but can react to that with Indomitable
+fn spawn_fighter(scenario: &mut Scenario, position: [f32; 3]) {
+    scenario
+        .spawn_hero("fighter", "hero.fighter")
+        .level(9)
+        .faction("faction.goblins")
+        .position(position, false)
+        .spawn();
+    scenario.probe("fighter").d20_force_outcome(
+        D20CheckKind::SavingThrow(SavingThrowKind::Ability(Ability::Wisdom)),
+        D20CheckOutcome::Failure,
+    );
+}
+
+/// Waiting for the fighter to react
+fn busy_zone() -> Scenario {
     let mut scenario = cleric();
-    spawn_dummy(&mut scenario, "first", [2.0, 0.0, 0.0]);
-    spawn_dummy(&mut scenario, "second", [-2.0, 0.0, 0.0]);
+    spawn_fighter(&mut scenario, INSIDE);
+    spawn_dummy(&mut scenario, "inside", [-2.0, 0.0, 0.0]);
     spawn_dummy(&mut scenario, "late", FAR_AWAY);
 
     scenario
         .probe("cleric")
         .act("action.spirit_guardians")
-        .auto_update(false)
         .perform();
-    for _ in 0..10 {
-        if zone_results(&scenario) > 0 {
-            break;
-        }
-        scenario.update(0.5);
-    }
-    assert_eq!(zone_results(&scenario), 1);
+    assert_eq!(zone_results(&scenario), 0);
+    scenario
+}
 
-    scenario.probe("late").teleport([0.0, 0.0, 2.0]);
-    for _ in 0..10 {
-        scenario.update(0.5);
-    }
+fn busy_zone_in_encounter() -> Scenario {
+    let mut scenario = cleric();
+    spawn_fighter(&mut scenario, FAR_AWAY);
+    scenario
+        .probe("cleric")
+        .act("action.spirit_guardians")
+        .perform();
+    scenario
+        .encounter()
+        .initiative_order(vec!["fighter", "cleric"])
+        .build();
+    // Too late to be part of the encounter
+    spawn_dummy(&mut scenario, "late", FAR_AWAY);
+    teleport(&mut scenario, "fighter", INSIDE);
+    assert_eq!(zone_results(&scenario), 0);
+    scenario
+}
 
-    // Both of the original targets, and then everyone once "late" has entered
-    assert_eq!(zone_results(&scenario), 2 + 3);
-    for handle in ["first", "second", "late"] {
-        let max_hp = scenario.probe(handle).max_hp();
-        scenario.probe(handle).assert_hp(Operator::Less(max_hp));
+#[test]
+fn everyone_is_affected_at_once() {
+    let mut scenario = cleric();
+    let dummies = [("a", 1.0), ("b", 2.0), ("c", 3.0)];
+    for (handle, _) in dummies {
+        spawn_dummy(&mut scenario, handle, FAR_AWAY);
+    }
+    scenario
+        .probe("cleric")
+        .act("action.spirit_guardians")
+        .perform();
+
+    for (handle, x) in dummies {
+        scenario.probe(handle).teleport([x, 0.0, 0.0]);
+    }
+    scenario.update(0.0);
+
+    for (handle, _) in dummies {
+        assert_eq!(zone_results_for(&scenario, handle), 1, "{handle}");
+    }
+    assert_can_save(&scenario, true);
+}
+
+#[test]
+fn entering_a_busy_zone_does_not_skip_anyone() {
+    let mut scenario = busy_zone();
+
+    teleport(&mut scenario, "late", [0.0, 0.0, 2.0]);
+    assert_eq!(zone_results(&scenario), 0);
+
+    scenario.react("fighter").option_none().perform();
+    scenario.update(0.0);
+    for handle in ["fighter", "inside", "late"] {
+        assert_eq!(zone_results_for(&scenario, handle), 1, "{handle}");
     }
 }
 
@@ -138,33 +192,14 @@ fn zone_finishes_after_a_reaction_to_its_saving_throw() {
 
 #[test]
 fn save_blocked_by_busy_zone() {
-    let mut scenario = cleric();
-    for (handle, x) in [("a", 1.0), ("b", 2.0), ("c", 3.0), ("d", 4.0), ("e", 5.0)] {
-        spawn_dummy(&mut scenario, handle, [x, 0.0, 0.0]);
-    }
-    scenario
-        .probe("cleric")
-        .act("action.spirit_guardians")
-        .auto_update(false)
-        .perform();
-
-    // The cleric is done casting before the zone has dealt with everyone
-    for _ in 0..10 {
-        scenario.update(0.5);
-        if zone_results(&scenario) == 4 {
-            break;
-        }
-    }
-    assert_eq!(zone_results(&scenario), 4);
+    let mut scenario = busy_zone();
+    // The cleric is done casting, so it's only the zone that's busy
     scenario
         .probe("cleric")
         .assert_activity_state(ActivityStateTag::Idle);
     assert_can_save(&scenario, false);
 
-    for _ in 0..3 {
-        scenario.update(0.5);
-    }
-    assert_eq!(zone_results(&scenario), 5);
+    scenario.react("fighter").option_none().perform();
     assert_can_save(&scenario, true);
 }
 
@@ -207,4 +242,287 @@ fn zone_follows_its_owner() {
         scenario.update(0.5);
     }
     assert_eq!(zone_results(&scenario), 1);
+}
+
+/// Long enough for a turn to pass out of combat, and for the zone to deal with it
+fn wait_a_turn(scenario: &mut Scenario) {
+    for _ in 0..14 {
+        scenario.update(0.5);
+    }
+}
+
+fn zone_results_for(scenario: &Scenario, handle: &str) -> usize {
+    let entity = scenario.entity(handle);
+    scenario
+        .event_filter()
+        .action_performed("action.spirit_guardians")
+        .filter()
+        .into_iter()
+        .filter(|event| dealt_damage(event))
+        .filter(|event| {
+            matches!(&event.kind, EventKind::ActionResult { result, .. }
+                if result.target.id() == entity)
+        })
+        .count()
+}
+
+/// Cast before the fight starts, so nobody is inside on the first turn
+fn encounter_with_zone(initiative_order: Vec<&str>) -> Scenario {
+    let mut scenario = cleric();
+    spawn_dummy(&mut scenario, "dummy", FAR_AWAY);
+    scenario
+        .probe("cleric")
+        .act("action.spirit_guardians")
+        .perform();
+    scenario
+        .encounter()
+        .initiative_order(initiative_order)
+        .build();
+    scenario
+}
+
+fn teleport(scenario: &mut Scenario, handle: &str, position: [f32; 3]) {
+    scenario.probe(handle).teleport(position);
+    scenario.update(0.0);
+}
+
+#[test]
+fn going_in_and_out_triggers_once_per_turn() {
+    let mut scenario = encounter_with_zone(vec!["dummy", "cleric"]);
+
+    for _ in 0..3 {
+        teleport(&mut scenario, "dummy", INSIDE);
+        teleport(&mut scenario, "dummy", FAR_AWAY);
+    }
+    teleport(&mut scenario, "dummy", INSIDE);
+    assert_eq!(zone_results(&scenario), 1);
+
+    // Still the same turn
+    scenario.probe("dummy").end_turn();
+    assert_eq!(zone_results(&scenario), 1);
+}
+
+#[test]
+fn limit_is_per_turn_and_not_per_round() {
+    let mut scenario = encounter_with_zone(vec!["cleric", "dummy"]);
+
+    // E.g. pushed inside on the cleric's turn
+    teleport(&mut scenario, "dummy", INSIDE);
+    assert_eq!(zone_results(&scenario), 1);
+    // Someone else's turn ending doesn't matter
+    scenario.probe("cleric").end_turn();
+    assert_eq!(zone_results(&scenario), 1);
+
+    scenario.probe("dummy").end_turn();
+    assert_eq!(zone_results(&scenario), 2);
+}
+
+#[test]
+fn every_turn_counts_no_matter_whose_it_is() {
+    let mut scenario = cleric();
+    spawn_dummy(&mut scenario, "dummy", FAR_AWAY);
+    spawn_dummy(&mut scenario, "other", FAR_AWAY);
+    scenario
+        .probe("cleric")
+        .act("action.spirit_guardians")
+        .perform();
+    scenario
+        .encounter()
+        .initiative_order(vec!["cleric", "other", "dummy"])
+        .build();
+
+    // E.g. pushed in and out by both of them
+    for (turn, handle) in ["cleric", "other"].into_iter().enumerate() {
+        teleport(&mut scenario, "dummy", INSIDE);
+        teleport(&mut scenario, "dummy", FAR_AWAY);
+        assert_eq!(zone_results(&scenario), turn + 1);
+        scenario.probe(handle).end_turn();
+    }
+}
+
+#[test]
+fn turn_end_triggers_after_loading() {
+    let mut scenario = encounter_with_zone(vec!["cleric", "dummy"]);
+    teleport(&mut scenario, "dummy", INSIDE);
+    assert_eq!(zone_results(&scenario), 1);
+
+    let save = scenario.save_to_target(SaveFileTarget::String).unwrap();
+    scenario
+        .load_from_source(save, LoadPolicy::Strict, false)
+        .unwrap();
+
+    scenario.probe("cleric").end_turn();
+    scenario.probe("dummy").end_turn();
+    assert_eq!(zone_results(&scenario), 2);
+}
+
+#[test]
+fn despawned_zone_stops_listening() {
+    let mut scenario = encounter_with_zone(vec!["dummy", "cleric"]);
+    let zone = scenario
+        .engine_state
+        .world
+        .query::<&ZoneOccupants>()
+        .iter()
+        .map(|(entity, _)| entity)
+        .next()
+        .unwrap();
+    scenario.engine_state.despawn(zone).unwrap();
+
+    // Panics if anything still looks for the zone
+    scenario.probe("dummy").teleport(INSIDE).end_turn();
+    assert_eq!(zone_results(&scenario), 0);
+}
+
+#[test]
+fn staying_inside_out_of_combat_triggers_every_turn() {
+    let mut scenario = cleric();
+    spawn_dummy(&mut scenario, "dummy", FAR_AWAY);
+    scenario
+        .probe("cleric")
+        .act("action.spirit_guardians")
+        .perform();
+    wait_a_turn(&mut scenario);
+    assert_eq!(zone_results(&scenario), 0);
+
+    teleport(&mut scenario, "dummy", INSIDE);
+    assert_eq!(zone_results(&scenario), 1);
+    // The rest of this turn, and then three whole ones
+    for _ in 0..48 {
+        scenario.update(0.5);
+    }
+    assert_eq!(zone_results(&scenario), 4);
+
+    teleport(&mut scenario, "dummy", FAR_AWAY);
+    wait_a_turn(&mut scenario);
+    assert_eq!(zone_results(&scenario), 4);
+}
+
+#[test]
+fn limit_survives_loading() {
+    let mut scenario = encounter_with_zone(vec!["dummy", "cleric"]);
+    teleport(&mut scenario, "dummy", INSIDE);
+    assert_eq!(zone_results(&scenario), 1);
+
+    let save = scenario.save_to_target(SaveFileTarget::String).unwrap();
+    scenario
+        .load_from_source(save, LoadPolicy::Strict, false)
+        .unwrap();
+
+    teleport(&mut scenario, "dummy", FAR_AWAY);
+    teleport(&mut scenario, "dummy", INSIDE);
+    assert_eq!(zone_results(&scenario), 1);
+}
+
+/// Everyone in the encounter is paused while the zone waits for a reaction, but time
+/// still passes for those outside it
+#[test]
+fn ending_a_turn_in_a_busy_zone_from_outside_the_encounter() {
+    let mut scenario = busy_zone_in_encounter();
+
+    scenario.probe("late").teleport([0.0, 0.0, 2.0]);
+    wait_a_turn(&mut scenario);
+    scenario.probe("late").teleport(FAR_AWAY);
+    assert_eq!(zone_results(&scenario), 0);
+
+    scenario.react("fighter").option_none().perform();
+    scenario.update(0.0);
+    assert_eq!(zone_results_for(&scenario, "fighter"), 1);
+    assert_eq!(zone_results_for(&scenario, "late"), 1);
+}
+
+#[test]
+fn next_turn_waits_for_the_zone_at_the_end_of_a_turn() {
+    let mut scenario = cleric();
+    scenario
+        .spawn_hero("fighter", "hero.fighter")
+        .level(9)
+        .faction("faction.goblins")
+        .position(FAR_AWAY, false)
+        .spawn();
+    scenario
+        .probe("cleric")
+        .act("action.spirit_guardians")
+        .perform();
+    scenario
+        .encounter()
+        .initiative_order(vec!["cleric", "fighter"])
+        .build();
+    scenario.probe("fighter").d20_force_outcome(
+        D20CheckKind::SavingThrow(SavingThrowKind::Ability(Ability::Wisdom)),
+        D20CheckOutcome::Failure,
+    );
+
+    scenario.probe("cleric").end_turn();
+    // The zone hasn't noticed them yet when they end their turn
+    scenario.probe("fighter").teleport(INSIDE).end_turn();
+    assert_eq!(zone_results(&scenario), 0);
+    let fighter = scenario.entity("fighter");
+    let encounter = scenario.engine_state.encounter_for_entity(fighter).unwrap();
+    assert_eq!(encounter.current_entity(), fighter);
+    assert_eq!(encounter.turn_phase(), TurnPhase::Ending);
+
+    scenario.react("fighter").option_none().perform();
+
+    let events = &scenario.engine_state.event_log.events;
+    let damage = events.iter().position(dealt_damage).unwrap();
+    // The cleric is first in the next round
+    let next_turn = events
+        .iter()
+        .position(|event| {
+            matches!(
+                &event.kind,
+                EventKind::Encounter(EncounterEvent::NewRound(_, 2))
+            )
+        })
+        .unwrap();
+    assert!(damage < next_turn);
+    assert_eq!(zone_results(&scenario), 1);
+    scenario.probe("cleric").end_turn();
+}
+
+#[test]
+fn being_revived_in_a_zone_is_not_entering_it() {
+    let mut scenario = cleric();
+    spawn_dummy(&mut scenario, "dummy", [2.0, 0.0, 0.0]);
+    scenario.probe("dummy").kill_outright();
+    scenario
+        .probe("cleric")
+        .act("action.spirit_guardians")
+        .perform();
+    assert_eq!(zone_results(&scenario), 0);
+
+    scenario.probe("dummy").revive();
+    // No time passes, since ending its turn inside would trigger the zone
+    for _ in 0..3 {
+        scenario.update(0.0);
+    }
+    assert_eq!(zone_results(&scenario), 0);
+}
+
+/// Everything is sent again when it changes, so a zone where nothing happens shouldn't
+#[test]
+fn idle_zone_is_not_replicated_again() {
+    let mut scenario = cleric();
+    for (handle, x) in [("a", 1.0), ("b", 2.0), ("c", 3.0), ("d", 4.0)] {
+        spawn_dummy(&mut scenario, handle, [x, 0.0, 0.0]);
+    }
+    scenario
+        .probe("cleric")
+        .act("action.spirit_guardians")
+        .perform();
+
+    let zone = scenario
+        .engine_state
+        .world
+        .query::<&ZoneOccupants>()
+        .iter()
+        .map(|(entity, _)| entity)
+        .next()
+        .unwrap();
+    let mut replicator = Replicator::default();
+    replicator.changes(&scenario.engine_state);
+    scenario.update(0.5);
+    let changes = replicator.changes(&scenario.engine_state);
+    assert!(changes.updated.iter().all(|(entity, _)| *entity != zone));
 }

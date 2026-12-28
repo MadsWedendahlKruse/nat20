@@ -2,14 +2,16 @@ use hecs::Entity;
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    engine::engine_state::EngineState,
+    components::effects::effect_manager::EffectManager,
+    engine::{engine_state::EngineState, event::ListenerSource},
     entities::{
         common::EntityUpdater,
         creature::{CharacterUpdater, MonsterUpdater},
         item::WorldItemUpdater,
         projectile::ProjectileUpdater,
-        zone::ZoneUpdater,
+        zone::{self, ZoneInstance, ZoneUpdater},
     },
+    systems,
 };
 
 /// The different kinds of entities that can exist in the world.
@@ -67,6 +69,24 @@ fn get_entities_to_update(engine_state: &EngineState) -> Vec<(Entity, EntityKind
     entities.sort_by_key(|(_, kind)| *kind);
 
     entities
+}
+
+/// Listeners are closures, so an entity that wasn't spawned but loaded or restored needs
+/// its listeners registered again
+pub fn register_listeners(engine_state: &mut EngineState, entity: Entity) {
+    if engine_state.world.get::<&EffectManager>(entity).is_ok() {
+        systems::effects::register_all_end_conditions(engine_state, entity);
+    }
+    if engine_state.world.get::<&ZoneInstance>(entity).is_ok() {
+        zone::register_listener(engine_state, entity);
+    }
+}
+
+pub fn unregister_listeners(engine_state: &mut EngineState, entity: Entity) {
+    systems::effects::unregister_all_end_conditions(engine_state, entity);
+    engine_state
+        .event_dispatcher
+        .remove_listeners_by_source(&ListenerSource::Entity(entity));
 }
 
 pub fn should_update(engine_state: &EngineState, entity: Entity) -> bool {

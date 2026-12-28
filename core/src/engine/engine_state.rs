@@ -741,7 +741,7 @@ impl EngineState {
             .unwrap_or_default();
         systems::spells::release_concentration_on(&mut self.world, entity, appliers);
 
-        systems::effects::unregister_all_end_conditions(self, entity);
+        systems::entities::unregister_listeners(self, entity);
 
         // Before it's gone, since the lifetimes it hands over are measured on its clock
         if let Some(encounter_id) = encounter_id {

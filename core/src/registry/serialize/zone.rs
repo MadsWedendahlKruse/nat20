@@ -8,6 +8,7 @@ use crate::{
         actions::action::{ActionPhaseSpec, PhaseRequirement},
         id::ZoneId,
     },
+    engine::event::EventKindTag,
     entities::zone::Zone,
     registry::serialize::{
         action::{
@@ -35,6 +36,9 @@ pub struct ZoneDefinition {
 #[derive(Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ZoneTriggerDefinition {
+    /// Event kinds that trigger the zone, if their actor is inside. A creature only
+    /// triggers it once per turn.
+    pub events: Vec<EventKindTag>,
     #[serde(default)]
     pub condition: Option<ActionConditionDefinition>,
     pub components: Vec<ActionPayloadComponentDefinition>,
@@ -57,6 +61,15 @@ impl From<ZoneTriggerDefinition> for ActionPhaseSpec {
 
 impl From<ZoneDefinition> for Zone {
     fn from(value: ZoneDefinition) -> Self {
+        for event in &value.trigger.events {
+            assert!(
+                event.has_single_actor(),
+                "{}: can't be triggered by {:?}, since it isn't about a single creature",
+                value.id,
+                event
+            );
+        }
+
         let shape = value.shape;
         Self {
             id: value.id,
@@ -66,7 +79,26 @@ impl From<ZoneDefinition> for Zone {
                     .expect("Failed to evaluate zone shape")
             }),
             allowed_entities: value.allowed_targets.into_iter().map(Into::into).collect(),
+            trigger_events: value.trigger.events.clone(),
             trigger: value.trigger.into(),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    #[should_panic(expected = "can't be triggered by RestFinished")]
+    fn events_without_a_single_actor_are_rejected() {
+        let definition: ZoneDefinition = serde_json::from_value(serde_json::json!({
+            "id": "nat20_core::zone.test",
+            "shape": { "emmanation": { "radius": "15 ft" } },
+            "allowed_targets": [],
+            "trigger": { "events": ["zone_entered", "rest_finished"], "components": [] }
+        }))
+        .unwrap();
+        let _ = Zone::from(definition);
     }
 }

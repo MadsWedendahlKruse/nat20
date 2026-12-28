@@ -857,6 +857,11 @@
                     "description": "Creatures have turns out of combat too, one every 6 seconds",
                     "type": "string",
                     "const": "turn_started"
+                },
+                {
+                    "description": "Including when the zone moves onto the creature, or appears on top of it",
+                    "type": "string",
+                    "const": "zone_entered"
                 }
             ]
         },
@@ -950,10 +955,18 @@
                         }
                     ],
                     "default": null
+                },
+                "events": {
+                    "description": "Event kinds that trigger the zone, if their actor is inside. A creature only\ntriggers it once per turn.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/EventKindTag"
+                    }
                 }
             },
             "additionalProperties": false,
             "required": [
+                "events",
                 "components"
             ]
         }

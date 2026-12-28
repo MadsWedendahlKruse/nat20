@@ -474,14 +474,8 @@ pub fn start_execution(
     systems::helpers::set_component(&mut engine_state.world, executor, Executing);
 }
 
-pub fn finish_execution(engine_state: &mut EngineState, executor: Entity) {
-    systems::helpers::get_component_mut::<ActionExecutor>(&mut engine_state.world, executor)
-        .execution
-        .take();
-    // It's not there if the action had nothing to execute
-    let _ = engine_state.world.remove_one::<Executing>(executor);
-}
-
+/// `None` if there's nothing to execute, once it's done, and to anything the execution
+/// itself sets off while it's running
 pub fn execution_status(engine_state: &EngineState, entity: Entity) -> Option<ExecutionStatus> {
     systems::helpers::get_component::<ActionExecutor>(&engine_state.world, entity)
         .execution
@@ -491,7 +485,7 @@ pub fn execution_status(engine_state: &EngineState, entity: Entity) -> Option<Ex
 
 /// Runs `operation` on the entity's execution with full access to the game
 /// state; the execution is temporarily taken out of the table for borrow
-/// separation
+/// separation, and doesn't go back once it's done
 fn with_execution(
     engine_state: &mut EngineState,
     entity: Entity,
@@ -507,24 +501,22 @@ fn with_execution(
 
     operation(&mut execution, engine_state);
 
+    if execution.is_done() {
+        let _ = engine_state.world.remove_one::<Executing>(entity);
+        return;
+    }
+
     systems::helpers::get_component_mut::<ActionExecutor>(&mut engine_state.world, entity)
         .execution
         .replace(execution);
 }
 
-/// Safe to call every frame: only a running execution advances, and a finished
-/// one is cleaned up
+/// Safe to call every frame: only a running execution advances
 pub fn advance_execution(engine_state: &mut EngineState, entity: Entity) {
-    match execution_status(engine_state, entity) {
-        Some(ExecutionStatus::Running) => {
-            with_execution(engine_state, entity, |execution, engine_state| {
-                execution.advance(engine_state)
-            });
-        }
-        Some(ExecutionStatus::Done) => {
-            finish_execution(engine_state, entity);
-        }
-        Some(ExecutionStatus::Waiting(_)) | None => {}
+    if execution_status(engine_state, entity) == Some(ExecutionStatus::Running) {
+        with_execution(engine_state, entity, |execution, engine_state| {
+            execution.advance(engine_state)
+        });
     }
 }
 

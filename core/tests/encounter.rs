@@ -177,7 +177,7 @@ fn turn_boundary_events_belong_to_the_encounter() {
         .assert_event_count(2);
 }
 
-/// Stands in for content, since none can open a reaction window at the end of a turn yet
+/// What e.g. Spirit Guardians does, without needing a zone
 fn roll_at_turn_end(scenario: &mut Scenario, handle: &str, dc: D20CheckDC) {
     let entity = scenario.entity(handle);
     scenario

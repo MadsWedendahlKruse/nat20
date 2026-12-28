@@ -75,8 +75,7 @@ fn assert_damaged(scenario: &mut Scenario, handle: &str, damaged: bool) {
 }
 
 fn is_done(scenario: &Scenario, executor: Entity) -> bool {
-    systems::actions::execution_status(&scenario.engine_state, executor)
-        == Some(ExecutionStatus::Done)
+    systems::actions::execution_status(&scenario.engine_state, executor).is_none()
 }
 
 #[test]
