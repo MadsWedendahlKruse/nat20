@@ -474,7 +474,8 @@ impl<'s> ScenarioEncounterBuilder<'s> {
                 panic!("Initiative order contains handle {handle}, which isn't a creature");
             }
 
-            let initiative_bonus = (participants.len() - 1 - i) * 20;
+            // More than the d20 and the creatures' own bonuses can make up for
+            let initiative_bonus = (participants.len() - 1 - i) * 100;
             let skills = systems::helpers::get_component_mut::<SkillSet>(
                 &mut self.scenario.engine_state.world,
                 entity,
