@@ -1,9 +1,12 @@
+use hecs::Entity;
 use nat20_core::{
     components::{
         ability::Ability,
         actions::action::ActionResultComponent,
         activity::ActivityStateTag,
         d20::{D20CheckKind, D20CheckOutcome},
+        damage::AttackSource,
+        items::equipment::weapon::WeaponKind,
         saving_throw::SavingThrowKind,
     },
     engine::{
@@ -16,12 +19,14 @@ use nat20_core::{
         registry::LoadPolicy,
     },
     replication::Replicator,
+    systems,
     test_utils::{
         fixtures,
         players::HOST,
         scenario::{Operator, Scenario},
     },
 };
+use rstest::rstest;
 
 const FAR_AWAY: [f32; 3] = [30.0, 0.0, 0.0];
 const INSIDE: [f32; 3] = [2.0, 0.0, 0.0];
@@ -360,18 +365,112 @@ fn turn_end_triggers_after_loading() {
     assert_eq!(zone_results(&scenario), 2);
 }
 
-#[test]
-fn despawned_zone_stops_listening() {
-    let mut scenario = encounter_with_zone(vec!["dummy", "cleric"]);
-    let zone = scenario
+fn zones(scenario: &Scenario) -> Vec<Entity> {
+    scenario
         .engine_state
         .world
         .query::<&ZoneOccupants>()
         .iter()
         .map(|(entity, _)| entity)
-        .next()
-        .unwrap();
-    scenario.engine_state.despawn(zone).unwrap();
+        .collect()
+}
+
+/// The attack happens in the same update that the zone would've been updated in
+#[rstest]
+fn losing_concentration_removes_the_zone(#[values(false, true)] after_loading: bool) {
+    let mut scenario = cleric();
+    scenario
+        .spawn_hero("attacker", "hero.fighter")
+        .level(5)
+        .faction("faction.goblins")
+        .position([1.0, 0.0, 0.0], false)
+        .spawn();
+    scenario.probe("attacker").d20_force_outcome(
+        D20CheckKind::SavingThrow(SavingThrowKind::Ability(Ability::Wisdom)),
+        D20CheckOutcome::Success,
+    );
+    scenario
+        .probe("cleric")
+        .act("action.spirit_guardians")
+        .perform();
+    scenario
+        .probe("cleric")
+        .assert_concentration("zone.spirit_guardians");
+    if after_loading {
+        let save = scenario.save_to_target(SaveFileTarget::String).unwrap();
+        scenario
+            .load_from_source(save, LoadPolicy::Strict, false)
+            .unwrap();
+    }
+
+    scenario.probe("cleric").d20_force_outcome(
+        D20CheckKind::SavingThrow(SavingThrowKind::Concentration),
+        D20CheckOutcome::Failure,
+    );
+    scenario.probe("attacker").d20_force_outcome(
+        D20CheckKind::AttackRoll(AttackSource::Weapon(WeaponKind::Melee)),
+        D20CheckOutcome::Success,
+    );
+    scenario
+        .probe("attacker")
+        .act("action.melee_attack")
+        .target_entity("cleric")
+        .perform();
+
+    assert_eq!(zones(&scenario), vec![]);
+    scenario.probe("cleric").assert_no_concentration();
+}
+
+#[test]
+fn casting_it_again_replaces_the_zone() {
+    let mut scenario = cleric();
+    scenario
+        .probe("cleric")
+        .act("action.spirit_guardians")
+        .perform();
+    let first = zones(&scenario);
+    wait_a_turn(&mut scenario);
+    scenario
+        .probe("cleric")
+        .act("action.spirit_guardians")
+        .perform();
+
+    let second = zones(&scenario);
+    assert_eq!(second.len(), 1);
+    assert_ne!(first, second);
+    scenario
+        .probe("cleric")
+        .assert_concentration("zone.spirit_guardians");
+}
+
+/// The fighter's save no longer has anyone waiting for its result
+#[test]
+fn losing_concentration_while_the_zone_waits_for_a_reaction() {
+    let mut scenario = busy_zone();
+    let cleric = scenario.entity("cleric");
+    systems::spells::break_concentration(&mut scenario.engine_state, cleric);
+
+    scenario.react("fighter").option_none().perform();
+    assert_eq!(zones(&scenario), vec![]);
+    assert_eq!(zone_results(&scenario), 0);
+    assert_can_save(&scenario, true);
+}
+
+#[test]
+fn despawned_zone_leaves_concentration() {
+    let mut scenario = cleric();
+    scenario
+        .probe("cleric")
+        .act("action.spirit_guardians")
+        .perform();
+    scenario.engine_state.despawn(zones(&scenario)[0]).unwrap();
+    scenario.probe("cleric").assert_no_concentration();
+}
+
+#[test]
+fn despawned_zone_stops_listening() {
+    let mut scenario = encounter_with_zone(vec!["dummy", "cleric"]);
+    scenario.engine_state.despawn(zones(&scenario)[0]).unwrap();
 
     // Panics if anything still looks for the zone
     scenario.probe("dummy").teleport(INSIDE).end_turn();

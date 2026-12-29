@@ -23,7 +23,7 @@ use crate::{
         effects::effect::EffectInstanceTemplate,
         id::{EffectId, EntityIdentifier, ScriptId, ZoneId},
         modifier::{ModifierKindResult, ModifierResult, ModifierSource},
-        spells::{concentration::ConcentrationInstance, spell::SpellFlag},
+        spells::concentration::ConcentrationInstance,
     },
     engine::{
         action_prompt::ActionData,
@@ -35,7 +35,6 @@ use crate::{
         projectile::{ProjectileData, ProjectileTemplate},
         zone::ZoneTemplate,
     },
-    registry::registry::SpellsRegistry,
     systems::{
         self,
         effects::EffectApplicationResult,
@@ -59,14 +58,19 @@ impl ActionExecutor {
         self.mailbox.as_ref()
     }
 
+    // The executor can despawn before it gets its results, e.g. a zone whose caster loses
+    // concentration, and its execution is gone too then
     fn deliver(engine_state: &mut EngineState, executor: Entity, payload: ResumePayload) {
-        systems::helpers::get_component_mut::<Self>(&mut engine_state.world, executor)
-            .mailbox
-            .replace(payload);
+        if let Ok(executor) = engine_state.world.query_one_mut::<&mut Self>(executor) {
+            executor.mailbox.replace(payload);
+        }
     }
 
     fn take_mail(engine_state: &mut EngineState, executor: Entity) -> Option<ResumePayload> {
-        systems::helpers::get_component_mut::<Self>(&mut engine_state.world, executor)
+        engine_state
+            .world
+            .query_one_mut::<&mut Self>(executor)
+            .ok()?
             .mailbox
             .take()
     }
@@ -896,7 +900,12 @@ impl StepComponent {
                             action: action.clone(),
                             anchor: target.clone(),
                         };
-                        template.spawn(engine_state, None);
+                        let Ok(entity) = template.spawn(engine_state, None);
+                        let instance = ConcentrationInstance::Zone {
+                            zone: EntityIdentifier::from_world(&engine_state.world, entity),
+                            id: zone.clone(),
+                        };
+                        systems::spells::add_concentration_if_spell(engine_state, action, instance);
                     }
                 }
                 ActionResultComponent::Zone(zone)
@@ -990,22 +999,15 @@ impl StepComponent {
 
         match effect_application {
             EffectApplicationResult::Added(instance) => {
-                // Add concentration tracking if needed
-                let spell_id = action.action_id.clone().into();
-                if let Some(spell) = SpellsRegistry::get(&spell_id)
-                    && spell.has_flag(SpellFlag::Concentration)
-                {
-                    systems::spells::add_concentration_instance(
-                        engine_state,
-                        action.actor.id(),
-                        ConcentrationInstance::Effect {
-                            entity: target,
-                            effect: effect.effect_id.clone(),
-                            instance,
-                        },
-                        &action.instance_id,
-                    );
-                }
+                systems::spells::add_concentration_if_spell(
+                    engine_state,
+                    action,
+                    ConcentrationInstance::Effect {
+                        entity: target,
+                        effect: effect.effect_id.clone(),
+                        instance,
+                    },
+                );
             }
 
             EffectApplicationResult::RefreshedDuration(_uuid) => {

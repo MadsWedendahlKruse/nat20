@@ -67,7 +67,7 @@ pub struct ZoneInstance {
 }
 
 impl ZoneInstance {
-    fn owner(&self) -> Entity {
+    pub(crate) fn owner(&self) -> Entity {
         self.action.actor.id()
     }
 }

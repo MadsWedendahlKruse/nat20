@@ -48,7 +48,10 @@ impl EntityKind {
 
 pub fn update(engine_state: &mut EngineState, delta_time: f32) {
     for (entity, kind) in get_entities_to_update(engine_state) {
-        kind.updater().update(engine_state, delta_time, entity);
+        // An earlier update can have despawned it
+        if engine_state.world.contains(entity) {
+            kind.updater().update(engine_state, delta_time, entity);
+        }
     }
 }
 

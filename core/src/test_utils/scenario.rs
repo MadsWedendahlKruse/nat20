@@ -25,6 +25,7 @@ use crate::{
         },
         id::{
             ActionId, ActionVariantId, EffectId, EntityIdentifier, FactionId, ItemId, ResourceId,
+            ZoneId,
         },
         items::{
             equipment::{loadout::Loadout, slots::EquipmentSlot},
@@ -1511,23 +1512,27 @@ impl ScenarioProbe<'_> {
         d20_check
     }
 
-    // TODO: Update this if we add support for concentration on things other than effects
+    /// `id` is the effect or the zone they're concentrating on
     #[track_caller]
-    pub fn assert_concentration(&mut self, effect_id: impl Into<EffectId>) -> &mut Self {
-        let effect_id = effect_id.into();
+    pub fn assert_concentration(&mut self, id: &str) -> &mut Self {
         let spellbook = systems::helpers::get_component::<Spellbook>(self.world(), self.entity());
         let concentration = spellbook
             .concentration_tracker()
             .instances()
             .iter()
             .find(|instance| match instance {
-                ConcentrationInstance::Effect { effect, .. } => *effect == effect_id,
+                ConcentrationInstance::Effect { effect, .. } => {
+                    id.parse::<EffectId>().is_ok_and(|id| id == *effect)
+                }
+                ConcentrationInstance::Zone { id: zone, .. } => {
+                    id.parse::<ZoneId>().is_ok_and(|id| id == *zone)
+                }
             });
         assert!(
             concentration.is_some(),
-            "Expected creature {:?} to be concentrating on effect {:?}, but it was not found. Current concentration instances: {:#?}",
+            "Expected creature {:?} to be concentrating on {:?}, but it was not found. Current concentration instances: {:#?}",
             self.creature(),
-            effect_id,
+            id,
             spellbook.concentration_tracker().instances()
         );
         drop(spellbook);

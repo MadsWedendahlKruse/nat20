@@ -23,7 +23,7 @@ use crate::{
         },
     },
     engine::{
-        action_prompt::{ActionData, ActionExecutionInstanceId},
+        action_prompt::ActionData,
         engine_state::EngineState,
         event::{Event, EventKind},
     },
@@ -286,12 +286,20 @@ pub fn can_concentrate(world: &World, entity: Entity) -> Result<(), Concentratio
     spellbook.concentration_tracker().can_concentrate()
 }
 
-pub fn add_concentration_instance(
+/// Makes the caster concentrate on something the action created, if the action is a
+/// spell that requires it
+pub fn add_concentration_if_spell(
     engine_state: &mut EngineState,
-    caster: Entity,
+    action: &ActionData,
     instance: ConcentrationInstance,
-    action_instance: &ActionExecutionInstanceId,
 ) {
+    if !requires_concentration(action) {
+        return;
+    }
+
+    let caster = action.actor.id();
+    let action_instance = &action.instance_id;
+
     debug!(
         "Adding concentration instance for entity {:?}: {:?} ({:?})",
         caster, instance, action_instance
@@ -346,9 +354,9 @@ pub fn break_concentration(engine_state: &mut EngineState, target: Entity) {
     }
 }
 
-/// Drops `target` from the concentration of whoever applied effects to it, for when
-/// those effects are gone without the concentration breaking (the target died or
-/// was despawned)
+/// Drops `target` from the concentration of whoever applied effects to it, or created it
+/// if it's a zone, for when those are gone without the concentration breaking (the target
+/// died or was despawned)
 pub fn release_concentration_on(
     world: &mut World,
     target: Entity,
@@ -366,10 +374,12 @@ pub fn release_concentration_on(
 }
 
 pub fn break_concentration_if_spell(engine_state: &mut EngineState, action: &ActionData) {
-    let spell_id = action.action_id.clone().into();
-    if let Some(spell) = SpellsRegistry::get(&spell_id)
-        && spell.has_flag(SpellFlag::Concentration)
-    {
+    if requires_concentration(action) {
         systems::spells::break_concentration(engine_state, action.actor.id());
     }
+}
+
+fn requires_concentration(action: &ActionData) -> bool {
+    SpellsRegistry::get(&action.action_id.clone().into())
+        .is_some_and(|spell| spell.has_flag(SpellFlag::Concentration))
 }

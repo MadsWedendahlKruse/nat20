@@ -366,7 +366,6 @@ fn missing_policy(reference: &RegistryReference) -> MissingPolicy {
 
                 for zone in zones {
                     engine_state
-                        .world
                         .despawn(zone)
                         .expect("Zone entity was just queried");
                 }

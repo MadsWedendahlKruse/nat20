@@ -4,7 +4,11 @@ use hecs::Entity;
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    components::{effects::effect::EffectInstanceId, id::EffectId, modifier::ModifierSource},
+    components::{
+        effects::effect::EffectInstanceId,
+        id::{EffectId, EntityIdentifier, ZoneId},
+        modifier::ModifierSource,
+    },
     engine::{action_prompt::ActionExecutionInstanceId, engine_state::EngineState},
     systems::{self},
 };
@@ -19,7 +23,10 @@ pub enum ConcentrationInstance {
         effect: EffectId,
         instance: EffectInstanceId,
     },
-    // TODO: Environmental effects (e.g. web)
+    Zone {
+        zone: EntityIdentifier,
+        id: ZoneId,
+    },
 }
 
 impl ConcentrationInstance {
@@ -29,6 +36,12 @@ impl ConcentrationInstance {
                 entity, instance, ..
             } => {
                 systems::effects::remove_effect(engine_state, *entity, instance);
+            }
+
+            ConcentrationInstance::Zone { zone, .. } => {
+                if let Some(zone) = zone.live_entity(&engine_state.world) {
+                    let _ = engine_state.despawn(zone);
+                }
             }
         }
     }
@@ -63,6 +76,7 @@ impl ConcentrationTracker {
     pub fn remove_instances_by_entity(&mut self, entity: Entity) {
         self.instances.retain(|instance| match instance {
             ConcentrationInstance::Effect { entity: e, .. } => *e != entity,
+            ConcentrationInstance::Zone { zone, .. } => zone.id() != entity,
         });
         if self.instances.is_empty() {
             self.action_instance = None;

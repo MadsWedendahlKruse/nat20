@@ -504,9 +504,13 @@ fn with_execution(
         return;
     }
 
-    systems::helpers::get_component_mut::<ActionExecutor>(&mut engine_state.world, entity)
-        .execution
-        .replace(execution);
+    // Whatever the execution set off can have despawned the entity
+    if let Ok(executor) = engine_state
+        .world
+        .query_one_mut::<&mut ActionExecutor>(entity)
+    {
+        executor.execution.replace(execution);
+    }
 }
 
 /// Safe to call every frame: only a running execution advances

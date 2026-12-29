@@ -34,6 +34,7 @@ use crate::{
         prompt::{PendingEvent, PromptManager, PromptScope},
         session::Session,
     },
+    entities::zone::ZoneInstance,
     persistence::world::EntitySnapshot,
     systems::{self, actions::ActionUsabilityError, combat::CombatState, movement::MovementError},
 };
@@ -728,7 +729,7 @@ impl EngineState {
         }
 
         // Release any concentration on this entity by other casters
-        let appliers: Vec<_> = self
+        let mut appliers: Vec<_> = self
             .world
             .get::<&EffectManager>(entity)
             .map(|effects| {
@@ -739,6 +740,11 @@ impl EngineState {
                     .collect()
             })
             .unwrap_or_default();
+
+        if let Ok(zone) = self.world.get::<&ZoneInstance>(entity) {
+            appliers.push(Some(zone.owner()));
+        }
+
         systems::spells::release_concentration_on(&mut self.world, entity, appliers);
 
         systems::entities::unregister_listeners(self, entity);
