@@ -35,7 +35,7 @@ use crate::{
         engine_state::EngineState,
         event::{Event, EventKind},
     },
-    entities::projectile::ProjectileTrajectory,
+    entities::{projectile::ProjectileTrajectory, zone::ZonePayload},
     registry::{
         registry::{self, ActionVariantsRegistry, ActionsRegistry},
         serialize::action::ActionDefinition,
@@ -493,7 +493,7 @@ pub enum ActionPayloadComponent {
     Reaction(ReactionBody),
     Displacement(Arc<DisplacementFunction>),
     Script(ScriptId),
-    Zone(ZoneId),
+    Zone(ZonePayload),
 }
 
 #[derive(Clone)]

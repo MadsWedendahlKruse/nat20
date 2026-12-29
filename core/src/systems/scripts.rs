@@ -7,11 +7,12 @@ use crate::{
         actions::action::{ActionConditionResolution, ActionContext, ActionResult},
         d20::{D20Check, D20CheckResult},
         damage::{DamageMitigationResult, DamageRoll, DamageRollResult},
-        effects::effect::{EffectInstance, EffectLifetime},
+        effects::effect::EffectInstance,
         id::{ActionId, EffectId, ScriptId},
         items::equipment::armor::ArmorClass,
         resource::ResourceAmountMap,
         speed::Speed,
+        time::Lifetime,
     },
     engine::{action_prompt::ActionData, engine_state::EngineState, event::Event},
     registry::registry::ScriptsRegistry,
@@ -233,7 +234,7 @@ pub fn evaluate_effect_lifetime_hook(
     applier: Entity,
     target: Entity,
     effect_id: &EffectId,
-    lifetime: &mut EffectLifetime,
+    lifetime: &mut Lifetime,
 ) {
     let script = ScriptsRegistry::get(effect_lifetime_hook).unwrap_or_else(|| {
         panic!(

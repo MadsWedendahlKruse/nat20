@@ -216,6 +216,7 @@ fn missing_policy(reference: &RegistryReference) -> MissingPolicy {
         RegistryReference::Effect(effect_id) => MissingPolicy::Droppable(Box::new({
             let effect_id = effect_id.clone();
             move |engine_state| {
+                let mut dropped = Vec::new();
                 for (_entity, effect_manager) in
                     engine_state.world.query_mut::<&mut EffectManager>()
                 {
@@ -238,9 +239,17 @@ fn missing_policy(reference: &RegistryReference) -> MissingPolicy {
                         effect_id, _entity, all_instances_to_remove
                     );
 
-                    effect_manager
-                        .effects
-                        .retain(|id, _| !all_instances_to_remove.contains(id));
+                    effect_manager.effects.retain(|id, instance| {
+                        let is_dropped = all_instances_to_remove.contains(id);
+                        if is_dropped {
+                            dropped.push(instance.clone());
+                        }
+                        !is_dropped
+                    });
+                }
+
+                for effect in &dropped {
+                    systems::spells::release_concentration_on_effect(&engine_state.world, effect);
                 }
             }
         })),

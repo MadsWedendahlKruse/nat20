@@ -8,11 +8,12 @@ use crate::{
         actions::action::{ActionConditionResolution, ActionContext, ActionResult},
         d20::{D20Check, D20CheckResult},
         damage::{DamageMitigationResult, DamageRoll, DamageRollResult},
-        effects::effect::{EffectInstance, EffectLifetime},
+        effects::effect::EffectInstance,
         id::{ActionId, EffectId},
         items::equipment::armor::ArmorClass,
         resource::ResourceAmountMap,
         speed::Speed,
+        time::Lifetime,
     },
     engine::{action_prompt::ActionData, engine_state::EngineState},
     systems::time::RestKind,
@@ -23,7 +24,7 @@ pub type ApplyEffectHook =
 /// Hook for how long an effect lasts. Parameters are: applier,
 /// target, the effect about to be applied, its lifetime.
 pub type EffectLifetimeHook =
-    Arc<dyn Fn(&EngineState, Entity, Entity, &EffectId, &mut EffectLifetime) + Send + Sync>;
+    Arc<dyn Fn(&EngineState, Entity, Entity, &EffectId, &mut Lifetime) + Send + Sync>;
 pub type UnapplyEffectHook = Arc<dyn Fn(&mut EngineState, Entity) + Send + Sync>;
 /// Hook for when an entity is attacked. Parameters are: world, effect instance,
 /// victim, attacker, the attacker's (not yet rolled) check.

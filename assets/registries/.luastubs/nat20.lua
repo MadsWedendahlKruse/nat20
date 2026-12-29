@@ -464,12 +464,12 @@ function EngineState:heal(target, amount) end
 ---@field turns integer
 local TimeDuration = {}
 
----@class EffectLifetime
+---@class Lifetime
 ---@field duration TimeDuration
 ---@field permanent boolean
-local EffectLifetime = {}
+local Lifetime = {}
 ---@param duration string e.g. "5 turns" or "10 minutes"
-function EffectLifetime:set_duration(duration) end
+function Lifetime:set_duration(duration) end
 
 ------------------------------------------------------------
 -- Hook function signatures. Annotate script-side functions with
@@ -490,7 +490,7 @@ function EffectLifetime:set_duration(duration) end
 ---@alias DamageRollHookFn fun(engine_state: EngineState, entity: ScriptEntity, damage_roll: DamageRoll, action: ActionData, resolution: ActionConditionResolution)
 ---@alias DamageRollResultHookFn fun(engine_state: EngineState, entity: ScriptEntity, damage_roll: DamageRollResult, action: ActionData, resolution: ActionConditionResolution)
 ---@alias DeathHookFn fun(engine_state: EngineState, victim: ScriptEntity, killer: ScriptEntity?, applier: ScriptEntity?)
----@alias EffectLifetimeHookFn fun(engine_state: EngineState, applier: ScriptEntity, target: ScriptEntity, effect_id: string, lifetime: EffectLifetime)
+---@alias EffectLifetimeHookFn fun(engine_state: EngineState, applier: ScriptEntity, target: ScriptEntity, effect_id: string, lifetime: Lifetime)
 ---@alias EventFilterFn fun(event: Event, applier: ScriptEntity, target: ScriptEntity): boolean
 ---@alias PostDamageMitigationHookFn fun(engine_state: EngineState, entity: ScriptEntity, damage_taken: DamageMitigationResult, action: ActionData?, resolution: ActionConditionResolution?)
 ---@alias PreDamageMitigationHookFn fun(engine_state: EngineState, victim: ScriptEntity, effect: EffectInstance, damage_roll: DamageRollResult, action: ActionData?, resolution: ActionConditionResolution?)

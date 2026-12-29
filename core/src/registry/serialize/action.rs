@@ -13,11 +13,11 @@ use crate::{
             PhaseRequirement, PhaseTargets, TargetUsabilityFunction,
         },
         effects::effect::EffectInstanceTemplate,
-        id::{ActionId, ActionVariantId, ScriptId, ZoneId},
+        id::{ActionId, ActionVariantId, ScriptId},
         items::equipment::slots::EquipmentSlot,
         resource::{RechargeRule, ResourceAmountMap},
     },
-    entities::projectile::ProjectileTrajectory,
+    entities::{projectile::ProjectileTrajectory, zone::ZonePayload},
     registry::{
         registry::Registry,
         serialize::{
@@ -355,7 +355,7 @@ pub enum ActionPayloadComponentDefinition {
         script: ScriptId,
     },
     Zone {
-        zone: ZoneId,
+        zone: ZonePayload,
     },
 }
 

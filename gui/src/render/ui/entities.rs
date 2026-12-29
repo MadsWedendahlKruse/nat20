@@ -3,7 +3,7 @@ use nat20_core::{
     components::{
         ability::AbilityScoreMap,
         damage::DamageResistances,
-        effects::{effect::EffectLifetime, effect_manager::EffectManager},
+        effects::effect_manager::EffectManager,
         health::{hit_points::HitPoints, life_state::LifeState},
         id::{EntityIdentifier, FeatId, Name, SpeciesId, SubspeciesId},
         level::{ChallengeRating, CharacterLevels},
@@ -11,7 +11,7 @@ use nat20_core::{
         skill::SkillSet,
         species::{CreatureSize, CreatureType},
         spells::spellbook::Spellbook,
-        time::EntityClock,
+        time::{EntityClock, Lifetime},
     },
     engine::{
         command::{Command, PlayerId},
@@ -219,7 +219,7 @@ fn render_effects_compact(ui: &imgui::Ui, world: &World, entity: Entity) {
     let effects = &systems::helpers::get_component::<EffectManager>(world, entity).effects;
     let conditions = effects
         .values()
-        .filter(|e| !matches!(e.lifetime, EffectLifetime::Permanent))
+        .filter(|e| !matches!(e.lifetime, Lifetime::Permanent))
         .collect::<Vec<_>>();
     ui.separator_with_text("Conditions");
     if !conditions.is_empty() {

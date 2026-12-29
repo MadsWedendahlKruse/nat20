@@ -15,7 +15,12 @@
                     "payload": {
                         "components": [
                             {
-                                "zone": "nat20_core::zone.spirit_guardians"
+                                "zone": {
+                                    "zone_id": "nat20_core::zone.spirit_guardians",
+                                    "duration": {
+                                        "time": "10 minutes"
+                                    }
+                                }
                             }
                         ],
                         "delivery": "immediate"

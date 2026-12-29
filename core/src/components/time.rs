@@ -1,11 +1,13 @@
 use std::time::Duration;
 
+use hecs::{Entity, World};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::{
     engine::encounter::EncounterId,
     registry::serialize::{effect::TimeDurationDefinition, schema::impl_schema_via},
+    systems,
 };
 
 pub const TURN_DURATION: Duration = Duration::from_secs(6);
@@ -142,6 +144,133 @@ impl EntityClock {
             },
         }
         true
+    }
+}
+
+/// How long something lasts, e.g. an effect or a zone
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Lifetime {
+    Permanent,
+
+    /// Expires once `entity`'s clock reaches `expires_at`, as counted at the Start/End
+    /// of its turns
+    TurnBoundary {
+        entity: Entity,
+        boundary: TurnBoundary,
+        duration: TimeDuration,
+        expires_at: Duration,
+    },
+}
+
+fn clock_time(world: &World, entity: Entity, boundary: TurnBoundary) -> Option<Duration> {
+    let clock = world.get::<&EntityClock>(entity).ok()?;
+    Some(clock.time(boundary))
+}
+
+impl Lifetime {
+    /// The clock belongs to `entity`, which has to be in the world
+    pub fn until_turn_boundary(
+        world: &World,
+        entity: Entity,
+        boundary: TurnBoundary,
+        duration: TimeDuration,
+    ) -> Self {
+        let time = systems::helpers::get_component::<EntityClock>(world, entity).time(boundary);
+        Self::TurnBoundary {
+            entity,
+            boundary,
+            duration,
+            expires_at: time + Duration::from(duration),
+        }
+    }
+
+    pub fn duration(&self) -> TimeDuration {
+        match self {
+            Lifetime::Permanent => TimeDuration::permanent(),
+            Lifetime::TurnBoundary { duration, .. } => *duration,
+        }
+    }
+
+    /// `None` if there's no clock to compare with, i.e. in a sandbox without the entity
+    /// the lifetime belongs to
+    pub fn remaining(&self, world: &World) -> Option<TimeDuration> {
+        match self {
+            Lifetime::Permanent => Some(TimeDuration::permanent()),
+            Lifetime::TurnBoundary {
+                entity,
+                boundary,
+                expires_at,
+                ..
+            } => {
+                let time = clock_time(world, *entity, *boundary)?;
+                Some(expires_at.saturating_sub(time).into())
+            }
+        }
+    }
+
+    pub fn is_expired(&self, world: &World) -> bool {
+        self.remaining(world)
+            .is_some_and(|remaining| remaining.as_turns() == 0)
+    }
+
+    /// Changes how long it lasts, as if it had been that long from the beginning
+    pub fn set_duration(&mut self, new_duration: TimeDuration) {
+        if let Lifetime::TurnBoundary {
+            duration,
+            expires_at,
+            ..
+        } = self
+        {
+            *expires_at = (*expires_at + Duration::from(new_duration))
+                .saturating_sub(Duration::from(*duration));
+            *duration = new_duration;
+        }
+    }
+
+    pub fn extend(&mut self, world: &World, additional_duration: &TimeDuration) {
+        if let Some(remaining) = self.remaining(world) {
+            // A permanent one is already as long as it gets
+            let turns = remaining
+                .as_turns()
+                .saturating_add(additional_duration.as_turns());
+            self.set_remaining(
+                world,
+                TimeDuration::from_turns(turns.min(self.duration().as_turns())),
+            );
+        }
+    }
+
+    pub fn refresh(&mut self, world: &World) {
+        self.set_remaining(world, self.duration());
+    }
+
+    fn set_remaining(&mut self, world: &World, remaining: TimeDuration) {
+        if let Lifetime::TurnBoundary {
+            entity,
+            boundary,
+            expires_at,
+            ..
+        } = self
+            && let Some(time) = clock_time(world, *entity, *boundary)
+        {
+            *expires_at = time + Duration::from(remaining);
+        }
+    }
+
+    /// Follows another boundary from now on, without changing how much time is left
+    pub fn handover(&mut self, world: &World, to: Entity, to_boundary: TurnBoundary) {
+        let Some(remaining) = self.remaining(world) else {
+            return;
+        };
+        if let Lifetime::TurnBoundary {
+            entity, boundary, ..
+        } = self
+        {
+            *entity = to;
+            *boundary = to_boundary;
+            self.set_remaining(world, remaining);
+        }
     }
 }
 

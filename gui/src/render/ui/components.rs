@@ -12,7 +12,7 @@ use nat20_core::{
             DamageMitigationEffect, DamageMitigationResult, DamageResistances, DamageRoll,
             DamageRollResult, MitigationOperation,
         },
-        effects::effect::{EffectInstance, EffectLifetime, EffectsMap},
+        effects::effect::{EffectInstance, EffectsMap},
         health::{hit_points::HitPoints, life_state::LifeState},
         id::{FeatId, Name, ResourceId, SpeciesId, SpellId, SubspeciesId},
         items::{
@@ -33,11 +33,12 @@ use nat20_core::{
         species::{CreatureSize, CreatureType},
         speed::EffectiveSpeed,
         spells::spellbook::Spellbook,
-        time::{TimeDuration, TimeMode},
+        time::{Lifetime, TimeDuration, TimeMode},
     },
     engine::engine_state::EngineState,
     registry::registry::{FeatsRegistry, rules},
-    systems::{self, geometry::DisplacementTemplate},
+    systems,
+    systems::geometry::DisplacementTemplate,
 };
 use strum::IntoEnumIterator;
 use uom::si::{length::meter, mass::kilogram};
@@ -1256,10 +1257,10 @@ impl ImguiRenderable for DamageMitigationEffect {
     }
 }
 
-impl ImguiRenderableWithContext<(&World, &TimeMode)> for EffectLifetime {
+impl ImguiRenderableWithContext<(&World, &TimeMode)> for Lifetime {
     fn render_with_context(&self, ui: &imgui::Ui, (world, time_mode): (&World, &TimeMode)) {
         match self {
-            EffectLifetime::TurnBoundary { duration, .. } => {
+            Lifetime::TurnBoundary { duration, .. } => {
                 if let Some(remaining) = self.remaining(world) {
                     remaining.render_with_context(ui, time_mode);
                     ui.same_line();

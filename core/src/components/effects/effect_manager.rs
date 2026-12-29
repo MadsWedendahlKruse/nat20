@@ -10,7 +10,7 @@ use crate::{
         d20::{D20Check, D20CheckKind, D20CheckResult},
         damage::{DamageMitigationResult, DamageRoll, DamageRollResult},
         effects::{
-            effect::{Effect, EffectInstance, EffectInstanceId, EffectLifetime, EffectsMap},
+            effect::{Effect, EffectInstance, EffectInstanceId, EffectsMap},
             hooks::D20CheckHooks,
         },
         id::{ActionId, EffectId},
@@ -18,6 +18,7 @@ use crate::{
         modifier::{Modifiable, ModifierSource},
         resource::ResourceAmountMap,
         speed::Speed,
+        time::Lifetime,
     },
     engine::{action_prompt::ActionData, engine_state::EngineState},
     systems,
@@ -154,7 +155,7 @@ impl EffectManager {
         applier: Entity,
         target: Entity,
         effect_id: &EffectId,
-        lifetime: &mut EffectLifetime,
+        lifetime: &mut Lifetime,
     ) {
         self.for_each(
             |effect| effect.on_effect_lifetime.as_ref(),

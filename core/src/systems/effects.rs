@@ -10,14 +10,14 @@ use crate::{
         effects::{
             effect::{
                 EffectGrantedAction, EffectInstance, EffectInstanceId, EffectInstanceTemplate,
-                EffectLifetime, EffectLifetimeTemplate, EffectStackingPolicy, EffectsMap,
+                EffectLifetimeTemplate, EffectStackingPolicy, EffectsMap,
             },
             effect_manager::EffectManager,
         },
         id::{EffectId, EntityIdentifier},
         modifier::ModifierSource,
         spells::spellbook::{GrantedSpellSource, SpellSource},
-        time::{TimeDuration, TurnBoundary},
+        time::{Lifetime, TimeDuration, TurnBoundary},
     },
     engine::{
         engine_state::EngineState,
@@ -371,6 +371,8 @@ pub fn remove_effect(
                 entity,
             });
 
+        systems::spells::release_concentration_on_effect(&engine_state.world, &effect_instance);
+
         if !effect_instance.is_permanent() && effect_instance.is_parent() {
             engine_state.process_event(Event::action_result_event(
                 EntityIdentifier::from_world(&engine_state.world, entity),
@@ -565,7 +567,7 @@ pub fn handover_lifetimes(
     let instance_ids: Vec<_> = effects(world, entity)
         .iter()
         .filter(|(_, instance)| {
-            matches!(instance.lifetime, EffectLifetime::TurnBoundary { entity, boundary, .. }
+            matches!(instance.lifetime, Lifetime::TurnBoundary { entity, boundary, .. }
                 if entity == from && boundary == from_boundary)
         })
         .map(|(id, _)| *id)
@@ -579,7 +581,7 @@ fn update_lifetimes(
     world: &mut World,
     entity: Entity,
     instance_ids: &[EffectInstanceId],
-    update: impl Fn(&World, &mut EffectLifetime),
+    update: impl Fn(&World, &mut Lifetime),
 ) {
     for instance_id in instance_ids {
         let Some(mut lifetime) = effects(world, entity)

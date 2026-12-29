@@ -192,13 +192,10 @@ pub fn damage(
             hook(engine_state, target, killer, applier);
         }
 
-        let temporary_effects = systems::effects::remove_temporary_effects(engine_state, target);
-
-        let appliers: Vec<_> = temporary_effects
-            .iter()
-            .map(|effect| effect.applier(&engine_state.world))
-            .collect();
-        systems::spells::release_concentration_on(&mut engine_state.world, target, appliers);
+        // First, since they might be concentrating on some of their own effects, and removing
+        // those isn't losing concentration on them
+        systems::spells::break_concentration(engine_state, target);
+        systems::effects::remove_temporary_effects(engine_state, target);
 
         // Unblock pending events waiting for the entity to act (if any)
         // TODO: I can't think of a scenario where this would happen, but I've got
@@ -242,37 +239,32 @@ pub fn damage(
             target
         );
 
-        if died {
-            debug!("Entity {:?} is dead; breaking concentration", target);
-            systems::spells::break_concentration(engine_state, target);
-        } else {
-            let saving_throw_event = systems::d20::check(
-                engine_state,
-                target,
-                &D20CheckDC::SavingThrow {
-                    saving_throw: SavingThrowKind::Concentration,
-                    dc: ModifierMap::from(
-                        ModifierSource::Base,
-                        max(
-                            CONCENTRATION_SAVING_THROW_DC_DEFAULT,
-                            damage_taken as i32 / 2,
-                        ),
-                    )
-                    .evaluate(),
-                },
-            );
-            let callback = EventCallback::new({
-                move |engine_state, event, _| {
-                    if let EventKind::D20CheckResolved { result, dc, .. } = &event.kind
-                        && !result.is_success(dc)
-                    {
-                        systems::spells::break_concentration(engine_state, target);
-                    }
-                    CallbackResult::None
+        let saving_throw_event = systems::d20::check(
+            engine_state,
+            target,
+            &D20CheckDC::SavingThrow {
+                saving_throw: SavingThrowKind::Concentration,
+                dc: ModifierMap::from(
+                    ModifierSource::Base,
+                    max(
+                        CONCENTRATION_SAVING_THROW_DC_DEFAULT,
+                        damage_taken as i32 / 2,
+                    ),
+                )
+                .evaluate(),
+            },
+        );
+        let callback = EventCallback::new({
+            move |engine_state, event, _| {
+                if let EventKind::D20CheckResolved { result, dc, .. } = &event.kind
+                    && !result.is_success(dc)
+                {
+                    systems::spells::break_concentration(engine_state, target);
                 }
-            });
-            engine_state.process_event_with_response_callback(saving_throw_event, callback);
-        }
+                CallbackResult::None
+            }
+        });
+        engine_state.process_event_with_response_callback(saving_throw_event, callback);
     }
 
     (Some(mitigation_result), new_life_state)

@@ -371,7 +371,7 @@
                     "type": "object",
                     "properties": {
                         "zone": {
-                            "$ref": "#/definitions/ZoneId"
+                            "$ref": "#/definitions/ZonePayload"
                         }
                     },
                     "required": [
@@ -1012,7 +1012,7 @@
             ]
         },
         "EffectLifetimeTemplate": {
-            "description": "Effect lifetimes are unique in the sense that they can refer to different entities,\nbut those entities are only known at runtime. Therefore, we need a template\nthat can be instantiated into a concrete `EffectLifetime` when the effect is applied.",
+            "description": "Effect lifetimes are unique in the sense that they can refer to different entities,\nbut those entities are only known at runtime. Therefore, we need a template\nthat can be instantiated into a concrete `Lifetime` when the effect is applied.",
             "oneOf": [
                 {
                     "type": "string",
@@ -1732,6 +1732,28 @@
             "description": "Registry id `[namespace::]zone.<name>`, e.g. `nat20_core::zone.example`. The namespace defaults to `nat20_core`.",
             "type": "string",
             "pattern": "^([A-Za-z0-9_]+::)?zone[A-Za-z0-9_.]*$"
+        },
+        "ZonePayload": {
+            "description": "Creates a zone as part of an action",
+            "type": "object",
+            "properties": {
+                "duration": {
+                    "description": "Ends at the start of the caster's turn",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/TimeDurationDefinition"
+                        }
+                    ]
+                },
+                "zone_id": {
+                    "$ref": "#/definitions/ZoneId"
+                }
+            },
+            "additionalProperties": false,
+            "required": [
+                "zone_id",
+                "duration"
+            ]
         }
     }
 }

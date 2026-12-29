@@ -1,6 +1,7 @@
 use std::{collections::BTreeSet, convert::Infallible, mem, ops::Deref, sync::Arc};
 
 use hecs::{Bundle, Entity, World};
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use tracing::debug;
 
@@ -12,6 +13,7 @@ use crate::{
             targeting::{AreaShape, EntityFilter, TargetInstance},
         },
         id::{EntityIdentifier, IdProvider, ZoneId},
+        time::{Lifetime, TimeDuration, TurnBoundary},
     },
     engine::{
         action_prompt::ActionData,
@@ -64,6 +66,8 @@ pub struct ZoneInstance {
     action: ActionData,
     /// `None`: stays where it was created
     follows: Option<EntityIdentifier>,
+    /// Follows its owner's clock
+    lifetime: Lifetime,
 }
 
 impl ZoneInstance {
@@ -137,6 +141,15 @@ impl EntityUpdater for ZoneUpdater {
     }
 
     fn update(&self, engine_state: &mut EngineState, _delta_time: f32, entity: Entity) {
+        let world = &engine_state.world;
+        let is_expired = systems::helpers::get_component::<ZoneInstance>(world, entity)
+            .lifetime
+            .is_expired(world);
+        if is_expired {
+            let _ = engine_state.despawn(entity);
+            return;
+        }
+
         refresh(engine_state, entity);
         trigger_queued(engine_state, entity);
     }
@@ -342,8 +355,17 @@ fn trigger_queued(engine_state: &mut EngineState, entity: Entity) {
     systems::actions::advance_execution(engine_state, entity);
 }
 
+/// Creates a zone as part of an action
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ZonePayload {
+    pub zone_id: ZoneId,
+    /// Ends at the start of the caster's turn
+    pub duration: TimeDuration,
+}
+
 pub struct ZoneTemplate {
-    pub id: ZoneId,
+    pub payload: ZonePayload,
     pub action: ActionData,
     pub anchor: TargetInstance,
 }
@@ -364,15 +386,22 @@ impl EntityTemplate for ZoneTemplate {
             TargetInstance::Entity { entity, .. } => Some(entity.clone()),
             TargetInstance::Point(_) => None,
         };
+        let lifetime = Lifetime::until_turn_boundary(
+            &engine_state.world,
+            self.action.actor.id(),
+            TurnBoundary::Start,
+            self.payload.duration,
+        );
 
         let entity = entities::common::spawn_bundle(
             engine_state,
             ZoneBundle {
                 entity_kind: EntityKind::Zone,
                 zone: ZoneInstance {
-                    id: self.id.clone(),
+                    id: self.payload.zone_id.clone(),
                     action: self.action.clone(),
                     follows,
+                    lifetime,
                 },
                 pose,
                 occupants: ZoneOccupants::default(),

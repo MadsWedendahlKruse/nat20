@@ -26,8 +26,7 @@ use crate::{
             MitigationOperation,
         },
         effects::effect::{
-            EffectEntiyReference, EffectInstance, EffectInstanceTemplate, EffectLifetime,
-            EffectLifetimeTemplate,
+            EffectEntiyReference, EffectInstance, EffectInstanceTemplate, EffectLifetimeTemplate,
         },
         health::hit_points::HitPoints,
         id::{ClassId, EffectId, EntityIdentifier, ResourceId},
@@ -44,7 +43,7 @@ use crate::{
         saving_throw::SavingThrowKind,
         scratchpad::{ScratchValue, Scratchpad},
         speed::Speed,
-        time::{TimeDuration, TurnBoundary},
+        time::{Lifetime, TimeDuration, TurnBoundary},
     },
     engine::{
         action_prompt::ActionData,
@@ -62,7 +61,8 @@ use crate::{
             variables::{PARSER_VARIABLES, VariableMap},
         },
     },
-    systems::{self, effects::EffectApplicationResult},
+    systems,
+    systems::effects::EffectApplicationResult,
 };
 
 /// `Entity` is owned by hecs, so to implement `UserData` for it we need to wrap
@@ -1377,11 +1377,11 @@ impl UserData for TimeDuration {
     }
 }
 
-impl UserData for EffectLifetime {
+impl UserData for Lifetime {
     fn add_fields<F: UserDataFields<Self>>(fields: &mut F) {
         fields.add_field_method_get("duration", |_, this| Ok(this.duration()));
         fields.add_field_method_get("permanent", |_, this| {
-            Ok(matches!(this, EffectLifetime::Permanent))
+            Ok(matches!(this, Lifetime::Permanent))
         });
     }
 
@@ -1392,7 +1392,7 @@ impl UserData for EffectLifetime {
             let time = expression.evaluate_without_variables().map_err(|e| {
                 LuaError::RuntimeError(format!("Failed to evaluate time expression: {e}"))
             })?;
-            if matches!(this, EffectLifetime::Permanent) {
+            if matches!(this, Lifetime::Permanent) {
                 return Err(LuaError::RuntimeError(
                     "Cannot set a duration on a permanent effect lifetime".into(),
                 ));

@@ -21,7 +21,7 @@ use crate::{
         d20::D20CheckDC,
         damage::DamageRollResult,
         effects::effect::EffectInstanceTemplate,
-        id::{EffectId, EntityIdentifier, ScriptId, ZoneId},
+        id::{EffectId, EntityIdentifier, ScriptId},
         modifier::{ModifierKindResult, ModifierResult, ModifierSource},
         spells::concentration::ConcentrationInstance,
     },
@@ -33,7 +33,7 @@ use crate::{
     entities::{
         common::EntityTemplate,
         projectile::{ProjectileData, ProjectileTemplate},
-        zone::ZoneTemplate,
+        zone::{ZonePayload, ZoneTemplate},
     },
     systems::{
         self,
@@ -662,7 +662,7 @@ enum PayloadResult {
     /// None: the condition failed, so the script doesn't run
     Script(Option<ScriptId>),
     /// None: the condition failed, so the zone is not spawned
-    Zone(Option<ZoneId>),
+    Zone(Option<ZonePayload>),
 }
 
 impl StepComponent {
@@ -896,19 +896,19 @@ impl StepComponent {
                 if let Some(zone) = &zone {
                     for target in &action.targets {
                         let template = ZoneTemplate {
-                            id: zone.clone(),
+                            payload: zone.clone(),
                             action: action.clone(),
                             anchor: target.clone(),
                         };
                         let Ok(entity) = template.spawn(engine_state, None);
                         let instance = ConcentrationInstance::Zone {
                             zone: EntityIdentifier::from_world(&engine_state.world, entity),
-                            id: zone.clone(),
+                            id: zone.zone_id.clone(),
                         };
                         systems::spells::add_concentration_if_spell(engine_state, action, instance);
                     }
                 }
-                ActionResultComponent::Zone(zone)
+                ActionResultComponent::Zone(zone.map(|zone| zone.zone_id))
             }
         });
     }

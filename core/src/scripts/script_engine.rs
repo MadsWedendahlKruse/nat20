@@ -16,12 +16,13 @@ use crate::{
         actions::action::{ActionConditionResolution, ActionContext, ActionResult},
         d20::{D20Check, D20CheckResult},
         damage::{DamageMitigationResult, DamageRoll, DamageRollResult},
-        effects::effect::{EffectInstance, EffectLifetime},
+        effects::effect::EffectInstance,
         id::{ActionId, EffectId, EntityIdentifier, ScriptId},
         items::equipment::armor::ArmorClass,
         modifier::FlatModifiable,
         resource::ResourceAmountMap,
         speed::Speed,
+        time::Lifetime,
     },
     engine::{action_prompt::ActionData, engine_state::EngineState, event::Event},
     registry::registry::REGISTRY_ROOT,
@@ -315,7 +316,7 @@ impl ScriptEngine {
         applier: Entity,
         target: Entity,
         effect_id: &EffectId,
-        lifetime: &mut EffectLifetime,
+        lifetime: &mut Lifetime,
     ) -> Result<(), ScriptError> {
         let func = self.get_function(script, ScriptFunction::EffectLifetimeHook)?;
         let applier = self

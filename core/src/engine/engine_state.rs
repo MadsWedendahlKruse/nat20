@@ -16,7 +16,7 @@ use crate::{
         effects::effect_manager::EffectManager,
         health::life_state::LifeState,
         id::{EntityIdentifier, Name},
-        spells::spellbook::Spellbook,
+        spells::{concentration::ConcentrationInstance, spellbook::Spellbook},
         time::TurnBoundary,
     },
     engine::{
@@ -729,23 +729,17 @@ impl EngineState {
         }
 
         // Release any concentration on this entity by other casters
-        let mut appliers: Vec<_> = self
-            .world
-            .get::<&EffectManager>(entity)
-            .map(|effects| {
-                effects
-                    .effects
-                    .values()
-                    .map(|effect| effect.applier(&self.world))
-                    .collect()
-            })
-            .unwrap_or_default();
-
-        if let Ok(zone) = self.world.get::<&ZoneInstance>(entity) {
-            appliers.push(Some(zone.owner()));
+        if let Ok(effects) = self.world.get::<&EffectManager>(entity) {
+            for effect in effects.effects.values() {
+                systems::spells::release_concentration_on_effect(&self.world, effect);
+            }
         }
-
-        systems::spells::release_concentration_on(&mut self.world, entity, appliers);
+        if let Ok(zone) = self.world.get::<&ZoneInstance>(entity) {
+            systems::spells::release_concentration(&self.world, zone.owner(), |concentration| {
+                matches!(concentration, ConcentrationInstance::Zone { zone, .. }
+                    if zone.id() == entity)
+            });
+        }
 
         systems::entities::unregister_listeners(self, entity);
 

@@ -421,6 +421,54 @@ fn losing_concentration_removes_the_zone(#[values(false, true)] after_loading: b
     scenario.probe("cleric").assert_no_concentration();
 }
 
+#[rstest]
+fn zone_expires_out_of_combat(#[values(false, true)] after_loading: bool) {
+    let mut scenario = cleric();
+    scenario
+        .probe("cleric")
+        .act("action.spirit_guardians")
+        .perform();
+    for _ in 0..9 {
+        scenario.update(60.0);
+    }
+    assert_eq!(zones(&scenario).len(), 1);
+
+    if after_loading {
+        let save = scenario.save_to_target(SaveFileTarget::String).unwrap();
+        scenario
+            .load_from_source(save, LoadPolicy::Strict, false)
+            .unwrap();
+    }
+
+    scenario.update(60.0);
+    assert_eq!(zones(&scenario), vec![]);
+    scenario.probe("cleric").assert_no_concentration();
+}
+
+/// 10 minutes are 100 rounds, and it ends right as the last one is over
+#[test]
+fn zone_expires_at_the_start_of_the_casters_turn() {
+    let mut scenario = cleric();
+    scenario
+        .encounter()
+        .initiative_order(vec!["cleric"])
+        .build();
+    scenario
+        .probe("cleric")
+        .act("action.spirit_guardians")
+        .perform();
+
+    for _ in 0..99 {
+        scenario.probe("cleric").end_turn();
+    }
+    scenario.update(0.0);
+    assert_eq!(zones(&scenario).len(), 1);
+
+    scenario.probe("cleric").end_turn();
+    scenario.update(0.0);
+    assert_eq!(zones(&scenario), vec![]);
+}
+
 #[test]
 fn casting_it_again_replaces_the_zone() {
     let mut scenario = cleric();

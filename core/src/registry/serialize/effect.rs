@@ -16,7 +16,7 @@ use crate::{
         effects::{
             effect::{
                 Effect, EffectEndCondition, EffectEntiyReference, EffectGrantedAction,
-                EffectInstance, EffectKind, EffectLifetime, EffectStackingPolicy,
+                EffectInstance, EffectKind, EffectStackingPolicy,
             },
             hooks::{
                 ActionHook, ActionResultHook, ActionUsabilityHook, ArmorClassHook, AttackedHook,
@@ -36,7 +36,7 @@ use crate::{
         skill::{Skill, SkillSet},
         speed::Speed,
         spells::spellbook::Spellbook,
-        time::TimeDuration,
+        time::{Lifetime, TimeDuration},
     },
     engine::{action_prompt::ActionData, engine_state::EngineState},
     registry::{
@@ -54,7 +54,8 @@ use crate::{
         },
     },
     scripts::script::ScriptFunction,
-    systems::{self, time::RestKind},
+    systems,
+    systems::time::RestKind,
 };
 
 // TODO: Should this be it's own time module?
@@ -1595,7 +1596,7 @@ impl HookEffect<EffectLifetimeHook> for EffectLifetimeHookDefinition {
                           applier: Entity,
                           target: Entity,
                           effect_id: &EffectId,
-                          lifetime: &mut EffectLifetime| {
+                          lifetime: &mut Lifetime| {
                         systems::scripts::evaluate_effect_lifetime_hook(
                             &script_id,
                             engine_state,

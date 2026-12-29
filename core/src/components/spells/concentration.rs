@@ -73,11 +73,8 @@ impl ConcentrationTracker {
     /// In most cases we would want to remove all instances at once, but if e.g.
     /// a spell applies effects to multiple targets, and one of the targets dies,
     /// then we need to be able to remove just that one instance.
-    pub fn remove_instances_by_entity(&mut self, entity: Entity) {
-        self.instances.retain(|instance| match instance {
-            ConcentrationInstance::Effect { entity: e, .. } => *e != entity,
-            ConcentrationInstance::Zone { zone, .. } => zone.id() != entity,
-        });
+    pub fn remove_instances(&mut self, should_remove: impl Fn(&ConcentrationInstance) -> bool) {
+        self.instances.retain(|instance| !should_remove(instance));
         if self.instances.is_empty() {
             self.action_instance = None;
         }

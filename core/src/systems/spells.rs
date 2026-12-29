@@ -8,6 +8,7 @@ use crate::{
         class::{
             ClassAndSubclass, SpellAccessModel, SpellReplacementModel, SpellcastingProgression,
         },
+        effects::effect::EffectInstance,
         id::{EntityIdentifier, ResourceId, SpellId},
         level::CharacterLevels,
         level_up::LevelUpPrompt,
@@ -354,22 +355,26 @@ pub fn break_concentration(engine_state: &mut EngineState, target: Entity) {
     }
 }
 
-/// Drops `target` from the concentration of whoever applied effects to it, or created it
-/// if it's a zone, for when those are gone without the concentration breaking (the target
-/// died or was despawned)
-pub fn release_concentration_on(
-    world: &mut World,
-    target: Entity,
-    appliers: impl IntoIterator<Item = Option<Entity>>,
+/// For something that's over without its caster losing concentration on it, e.g. because
+/// it expired
+pub fn release_concentration(
+    world: &World,
+    caster: Entity,
+    is_over: impl Fn(&ConcentrationInstance) -> bool,
 ) {
-    for applier in appliers.into_iter().flatten() {
-        if applier != target
-            && let Ok(mut spellbook) = world.get::<&mut Spellbook>(applier)
-        {
-            spellbook
-                .concentration_tracker_mut()
-                .remove_instances_by_entity(target);
-        }
+    if let Ok(mut spellbook) = world.get::<&mut Spellbook>(caster) {
+        spellbook
+            .concentration_tracker_mut()
+            .remove_instances(is_over);
+    }
+}
+
+pub fn release_concentration_on_effect(world: &World, effect: &EffectInstance) {
+    if let Some(applier) = effect.applier(world) {
+        release_concentration(world, applier, |concentration| {
+            matches!(concentration, ConcentrationInstance::Effect { instance, .. }
+                if *instance == effect.instance_id)
+        });
     }
 }
 
