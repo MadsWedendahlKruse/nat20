@@ -161,7 +161,7 @@ pub struct EffectInstance {
 }
 
 impl EffectInstance {
-    fn new(
+    pub fn new(
         effect_id: EffectId,
         source: ModifierSource,
         lifetime: Lifetime,
@@ -182,11 +182,33 @@ impl EffectInstance {
         }
     }
 
+    /// The instance together with its child effects, and their children. They're the same
+    /// as their parent in every way but which effect it is.
+    pub fn with_children(mut self) -> EffectsMap {
+        let mut instances = EffectsMap::new();
+
+        for child_effect_id in &self.effect().children {
+            let child = Self {
+                instance_id: Uuid::new_v4(),
+                effect_id: child_effect_id.clone(),
+                parent: Some(self.instance_id),
+                children: HashSet::new(),
+                ..self.clone()
+            };
+
+            self.children.insert(child.instance_id);
+            instances.extend(child.with_children());
+        }
+
+        instances.insert(self.instance_id, self);
+        instances
+    }
+
     pub fn applier(&self, world: &World) -> Option<Entity> {
         self.applier?.live_entity(world)
     }
 
-    pub fn effect(&self) -> &Effect {
+    pub fn effect(&self) -> &'static Effect {
         EffectsRegistry::get(&self.effect_id)
             .unwrap_or_else(|| panic!("Effect definition not found for ID `{}`", self.effect_id))
     }
@@ -209,7 +231,6 @@ pub struct EffectInstanceTemplate {
 }
 
 impl EffectInstanceTemplate {
-    /// Return multiple instantiated effects in case the effect spawns child effects.
     pub fn instantiate(
         &self,
         world: &World,
@@ -217,52 +238,15 @@ impl EffectInstanceTemplate {
         target: Entity,
         source: ModifierSource,
         action_resolution: ActionConditionResolution,
-    ) -> (EffectInstanceId, EffectsMap) {
-        let parent_lifetime = self.lifetime.instantiate(world, applier.id(), target);
-        let mut parent_instance = EffectInstance::new(
+    ) -> EffectInstance {
+        EffectInstance::new(
             self.effect_id.clone(),
-            source.clone(),
-            parent_lifetime,
+            source,
+            self.lifetime.instantiate(world, applier.id(), target),
             Some(applier),
-            action_resolution.clone(),
+            action_resolution,
             self.end_condition.clone(),
-        );
-        let parent_id = parent_instance.instance_id;
-
-        let mut instances = EffectsMap::new();
-
-        // Instantiate child effects
-        let effect_definition = self.effect();
-        for child_effect_id in &effect_definition.children {
-            let child_template = EffectInstanceTemplate {
-                effect_id: child_effect_id.clone(),
-                lifetime: self.lifetime, // Child effects inherit the same lifetime template
-                end_condition: self.end_condition.clone(),
-            };
-
-            let (child_root_id, child_instances) = child_template.instantiate(
-                world,
-                applier,
-                target,
-                source.clone(),
-                action_resolution.clone(),
-            );
-
-            // Register only the *root* child as a direct child of the parent
-            parent_instance.children.insert(child_root_id);
-
-            // Merge the subtree into `instances`, preserving IDs and parent links.
-            // Only override the root child’s parent to point at `parent_id`.
-            for (instance_id, mut instance) in child_instances {
-                if instance_id == child_root_id {
-                    instance.parent = Some(parent_id);
-                }
-                instances.insert(instance_id, instance);
-            }
-        }
-
-        instances.insert(parent_id, parent_instance);
-        (parent_id, instances)
+        )
     }
 
     pub fn effect(&self) -> &Effect {

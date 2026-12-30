@@ -13,11 +13,15 @@
         "id": {
             "$ref": "#/definitions/ZoneId"
         },
+        "rules": {
+            "description": "Everything the zone does",
+            "type": "array",
+            "items": {
+                "$ref": "#/definitions/ZoneRuleDefinition"
+            }
+        },
         "shape": {
             "$ref": "#/definitions/AreaShapeDefinition"
-        },
-        "trigger": {
-            "$ref": "#/definitions/ZoneTriggerDefinition"
         }
     },
     "additionalProperties": false,
@@ -25,7 +29,7 @@
         "id",
         "shape",
         "allowed_targets",
-        "trigger"
+        "rules"
     ],
     "definitions": {
         "ActionConditionDefinition": {
@@ -957,8 +961,38 @@
                 "duration"
             ]
         },
+        "ZoneRuleDefinition": {
+            "oneOf": [
+                {
+                    "description": "Everyone the zone affects has this effect for as long as they're inside",
+                    "type": "object",
+                    "properties": {
+                        "effect_while_inside": {
+                            "$ref": "#/definitions/EffectId"
+                        }
+                    },
+                    "additionalProperties": false,
+                    "required": [
+                        "effect_while_inside"
+                    ]
+                },
+                {
+                    "description": "Something that happens to a creature inside when it does something",
+                    "type": "object",
+                    "properties": {
+                        "trigger": {
+                            "$ref": "#/definitions/ZoneTriggerDefinition"
+                        }
+                    },
+                    "additionalProperties": false,
+                    "required": [
+                        "trigger"
+                    ]
+                }
+            ]
+        },
         "ZoneTriggerDefinition": {
-            "description": "What happens to everyone the zone affects. The parts of an action's phase that make\nsense for a zone: it's always immediate, and the zone decides who the targets are.",
+            "description": "The parts of an action's phase that make sense for a zone: it's always immediate, and\nthe zone decides who the targets are.",
             "type": "object",
             "properties": {
                 "components": {
@@ -979,7 +1013,7 @@
                     "default": null
                 },
                 "events": {
-                    "description": "Event kinds that trigger the zone, if their actor is inside. A creature only\ntriggers it once per turn.",
+                    "description": "Event kinds that set it off, if their actor is inside. A creature only does that\nonce per turn.",
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/EventKindTag"

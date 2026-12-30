@@ -161,6 +161,11 @@ pub enum Lifetime {
         duration: TimeDuration,
         expires_at: Duration,
     },
+
+    /// Lasts until the zone removes it, because the creature left or the zone is gone
+    WhileInside {
+        zone: Entity,
+    },
 }
 
 fn clock_time(world: &World, entity: Entity, boundary: TurnBoundary) -> Option<Duration> {
@@ -187,7 +192,7 @@ impl Lifetime {
 
     pub fn duration(&self) -> TimeDuration {
         match self {
-            Lifetime::Permanent => TimeDuration::permanent(),
+            Lifetime::Permanent | Lifetime::WhileInside { .. } => TimeDuration::permanent(),
             Lifetime::TurnBoundary { duration, .. } => *duration,
         }
     }
@@ -196,7 +201,7 @@ impl Lifetime {
     /// the lifetime belongs to
     pub fn remaining(&self, world: &World) -> Option<TimeDuration> {
         match self {
-            Lifetime::Permanent => Some(TimeDuration::permanent()),
+            Lifetime::Permanent | Lifetime::WhileInside { .. } => Some(TimeDuration::permanent()),
             Lifetime::TurnBoundary {
                 entity,
                 boundary,

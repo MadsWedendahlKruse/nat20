@@ -62,15 +62,29 @@ pub fn add_effect_template(
     context: Option<&ActionContext>,
     action_resolution: ActionConditionResolution,
 ) -> EffectApplicationResult {
-    let (parent_id, mut effect_instances) = template.instantiate(
-        &engine_state.world,
-        EntityIdentifier::from_world(&engine_state.world, applier),
+    let world = &engine_state.world;
+    let instance = template.instantiate(
+        world,
+        EntityIdentifier::from_world(world, applier),
         target,
         source,
         action_resolution,
     );
+    add_effect(engine_state, target, instance, context)
+}
 
-    {
+/// Adds the effect along with its children
+pub fn add_effect(
+    engine_state: &mut EngineState,
+    target: Entity,
+    instance: EffectInstance,
+    context: Option<&ActionContext>,
+) -> EffectApplicationResult {
+    let parent_id = instance.instance_id;
+    let applier = instance.applier(&engine_state.world);
+    let mut effect_instances = instance.with_children();
+
+    if let Some(applier) = applier {
         let applier_effects = effects(&engine_state.world, applier);
         for instance in effect_instances.values_mut() {
             applier_effects.effect_lifetime(
@@ -83,10 +97,7 @@ pub fn add_effect_template(
         }
     }
 
-    debug!(
-        "Instantiated effect instances from template {:?} -> {:?}",
-        template, effect_instances
-    );
+    debug!("Adding effect instances: {:?}", effect_instances);
 
     let result = add_effect_instance(
         engine_state,
@@ -102,31 +113,46 @@ pub fn add_effect_template(
     );
 
     if let EffectApplicationResult::Added(parent_id) = result {
-        register_end_conditions(engine_state, applier, target, &parent_id);
+        register_end_conditions(engine_state, target, &parent_id);
     }
 
     result
 }
 
+/// [`add_effect`], for effects that aren't part of an action's result, which would
+/// otherwise be what announces them
+pub fn add_and_announce_effect(
+    engine_state: &mut EngineState,
+    target: Entity,
+    instance: EffectInstance,
+    context: Option<&ActionContext>,
+) {
+    let effect_result = EffectResult {
+        resolution: instance.action_resolution.clone(),
+        effects: effect_id_and_children(&instance.effect_id),
+        result: EffectResultKind::Applied,
+    };
+
+    if let EffectApplicationResult::Added(_) = add_effect(engine_state, target, instance, context) {
+        engine_state.process_event(Event::action_result_event(
+            EntityIdentifier::from_world(&engine_state.world, target),
+            ActionResultComponent::Effect(effect_result),
+        ));
+    }
+}
+
 /// Registers the end conditions of every effect on `entity`, for an entity whose
-/// effects didn't arrive through `add_effect_template` (loaded from a save)
+/// effects didn't arrive through `add_effect` (loaded from a save)
 pub fn register_all_end_conditions(engine_state: &mut EngineState, entity: Entity) {
-    // A departed applier still has its effects end on their other conditions, while
-    // conditions about the applier can no longer match anyone
     let parents: Vec<_> = effects(&engine_state.world, entity)
         .effects
         .iter()
         .filter(|(_, instance)| instance.is_parent())
-        .map(|(id, instance)| {
-            let applier = instance
-                .applier(&engine_state.world)
-                .unwrap_or(Entity::DANGLING);
-            (*id, applier)
-        })
+        .map(|(id, _)| *id)
         .collect();
 
-    for (instance, applier) in parents {
-        register_end_conditions(engine_state, applier, entity, &instance);
+    for instance in parents {
+        register_end_conditions(engine_state, entity, &instance);
     }
 }
 
@@ -146,9 +172,8 @@ pub fn unregister_all_end_conditions(engine_state: &mut EngineState, entity: Ent
     }
 }
 
-pub(crate) fn register_end_conditions(
+fn register_end_conditions(
     engine_state: &mut EngineState,
-    applier: Entity,
     target: Entity,
     parent_instance: &EffectInstanceId,
 ) {
@@ -158,6 +183,12 @@ pub(crate) fn register_end_conditions(
     );
 
     if let Some(parent_instance) = effects(&engine_state.world, target).get(parent_instance) {
+        // A departed applier still has its effects end on their other conditions, while
+        // conditions about the applier can no longer match anyone
+        let applier = parent_instance
+            .applier(&engine_state.world)
+            .unwrap_or(Entity::DANGLING);
+
         // End conditions can come from the applying action (e.g. Hold Person's
         // save DC) or from the effect definition itself (e.g. Rage)
         let end_conditions = &parent_instance
@@ -414,6 +445,30 @@ pub fn remove_effects_by_source(
     remove_effects_by_filter(engine_state, entity, |effect_instance| {
         effect_instance.source == *source
     })
+}
+
+pub fn remove_effects_by_lifetime(
+    engine_state: &mut EngineState,
+    entity: Entity,
+    lifetime: &Lifetime,
+) -> Vec<EffectInstance> {
+    remove_effects_by_filter(engine_state, entity, |effect_instance| {
+        effect_instance.lifetime == *lifetime
+    })
+}
+
+pub fn entities_with_effect_lifetime(world: &World, lifetime: &Lifetime) -> Vec<Entity> {
+    world
+        .query::<&EffectManager>()
+        .iter()
+        .filter(|(_, manager)| {
+            manager
+                .effects
+                .values()
+                .any(|effect| effect.lifetime == *lifetime)
+        })
+        .map(|(entity, _)| entity)
+        .collect()
 }
 
 pub fn remove_effects_by_id(

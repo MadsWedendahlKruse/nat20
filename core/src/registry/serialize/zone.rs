@@ -6,10 +6,10 @@ use serde::{Deserialize, Serialize};
 use crate::{
     components::{
         actions::action::{ActionPhaseSpec, PhaseRequirement},
-        id::ZoneId,
+        id::{EffectId, ZoneId},
     },
     engine::event::EventKindTag,
-    entities::zone::Zone,
+    entities::zone::{Zone, ZoneTrigger},
     registry::serialize::{
         action::{
             ActionConditionDefinition, ActionPayloadComponentDefinition, ActionPayloadDefinition,
@@ -28,16 +28,26 @@ pub struct ZoneDefinition {
     pub shape: AreaShapeDefinition,
     /// Who the zone affects. Attitudes are towards the zone's owner
     pub allowed_targets: Vec<EntityFilterDefinition>,
-    pub trigger: ZoneTriggerDefinition,
+    /// Everything the zone does
+    pub rules: Vec<ZoneRuleDefinition>,
 }
 
-/// What happens to everyone the zone affects. The parts of an action's phase that make
-/// sense for a zone: it's always immediate, and the zone decides who the targets are.
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ZoneRuleDefinition {
+    /// Everyone the zone affects has this effect for as long as they're inside
+    EffectWhileInside(EffectId),
+    /// Something that happens to a creature inside when it does something
+    Trigger(ZoneTriggerDefinition),
+}
+
+/// The parts of an action's phase that make sense for a zone: it's always immediate, and
+/// the zone decides who the targets are.
 #[derive(Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ZoneTriggerDefinition {
-    /// Event kinds that trigger the zone, if their actor is inside. A creature only
-    /// triggers it once per turn.
+    /// Event kinds that set it off, if their actor is inside. A creature only does that
+    /// once per turn.
     pub events: Vec<EventKindTag>,
     #[serde(default)]
     pub condition: Option<ActionConditionDefinition>,
@@ -61,13 +71,28 @@ impl From<ZoneTriggerDefinition> for ActionPhaseSpec {
 
 impl From<ZoneDefinition> for Zone {
     fn from(value: ZoneDefinition) -> Self {
-        for event in &value.trigger.events {
-            assert!(
-                event.has_single_actor(),
-                "{}: can't be triggered by {:?}, since it isn't about a single creature",
-                value.id,
-                event
-            );
+        let mut effects_while_inside = Vec::new();
+        let mut triggers = Vec::new();
+        for rule in value.rules {
+            match rule {
+                ZoneRuleDefinition::EffectWhileInside(effect_id) => {
+                    effects_while_inside.push(effect_id)
+                }
+                ZoneRuleDefinition::Trigger(trigger) => {
+                    for event in &trigger.events {
+                        assert!(
+                            event.has_single_actor(),
+                            "{}: can't be triggered by {:?}, since it isn't about a single creature",
+                            value.id,
+                            event
+                        );
+                    }
+                    triggers.push(ZoneTrigger {
+                        events: trigger.events.clone(),
+                        phase: trigger.into(),
+                    });
+                }
+            }
         }
 
         let shape = value.shape;
@@ -79,8 +104,8 @@ impl From<ZoneDefinition> for Zone {
                     .expect("Failed to evaluate zone shape")
             }),
             allowed_entities: value.allowed_targets.into_iter().map(Into::into).collect(),
-            trigger_events: value.trigger.events.clone(),
-            trigger: value.trigger.into(),
+            effects_while_inside,
+            triggers,
         }
     }
 }
@@ -96,7 +121,9 @@ mod tests {
             "id": "nat20_core::zone.test",
             "shape": { "emmanation": { "radius": "15 ft" } },
             "allowed_targets": [],
-            "trigger": { "events": ["zone_entered", "rest_finished"], "components": [] }
+            "rules": [
+                { "trigger": { "events": ["zone_entered", "rest_finished"], "components": [] } }
+            ]
         }))
         .unwrap();
         let _ = Zone::from(definition);

@@ -1269,8 +1269,12 @@ impl ImguiRenderableWithContext<(&World, &TimeMode)> for Lifetime {
                 }
                 duration.render_with_context(ui, time_mode);
             }
+            // TODO: Render zone ID?
+            Lifetime::WhileInside { .. } => {
+                TextSegment::new("While inside", TextKind::Details).render(ui)
+            }
             // TODO: Does it make sense to render the other durations?
-            _ => {}
+            Lifetime::Permanent => {}
         }
     }
 }

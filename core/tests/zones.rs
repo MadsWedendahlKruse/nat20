@@ -699,3 +699,101 @@ fn idle_zone_is_not_replicated_again() {
     let changes = replicator.changes(&scenario.engine_state);
     assert!(changes.updated.iter().all(|(entity, _)| *entity != zone));
 }
+
+const HALF_SPEED: &str = "effect.spell.spirit_guardians";
+
+/// Training dummies have no Speed to halve
+fn cast_with_walker(position: [f32; 3]) -> Scenario {
+    let mut scenario = cleric();
+    scenario
+        .spawn_hero("walker", "hero.fighter")
+        .level(5)
+        .faction("faction.goblins")
+        .position(position, false)
+        .spawn();
+    scenario
+        .probe("cleric")
+        .act("action.spirit_guardians")
+        .perform();
+    scenario
+}
+
+#[rstest]
+fn effects_last_while_inside(#[values(false, true)] after_loading: bool) {
+    let mut scenario = cast_with_walker(FAR_AWAY);
+    let speed = scenario.probe("walker").movement_speed();
+    assert!(speed.value > 0.0);
+
+    teleport(&mut scenario, "walker", INSIDE);
+    if after_loading {
+        let save = scenario.save_to_target(SaveFileTarget::String).unwrap();
+        scenario
+            .load_from_source(save, LoadPolicy::Strict, false)
+            .unwrap();
+    }
+    scenario.update(0.0);
+    scenario
+        .probe("walker")
+        .assert_effect_instances(HALF_SPEED, 1)
+        .assert_movement_speed(Operator::Equal(speed / 2.0));
+    scenario.probe("cleric").assert_no_effect(HALF_SPEED);
+
+    teleport(&mut scenario, "walker", FAR_AWAY);
+    scenario
+        .probe("walker")
+        .assert_no_effect(HALF_SPEED)
+        .assert_movement_speed(Operator::Equal(speed));
+}
+
+#[test]
+fn effects_end_with_the_zone() {
+    let mut scenario = cast_with_walker(INSIDE);
+    scenario.probe("walker").assert_effect(HALF_SPEED);
+
+    let cleric = scenario.entity("cleric");
+    systems::spells::break_concentration(&mut scenario.engine_state, cleric);
+    scenario.probe("walker").assert_no_effect(HALF_SPEED);
+}
+
+/// It only affects the living
+#[test]
+fn effects_follow_who_the_zone_affects() {
+    let mut scenario = cast_with_walker(INSIDE);
+
+    scenario.probe("walker").kill_outright();
+    scenario.update(0.0);
+    scenario.probe("walker").assert_no_effect(HALF_SPEED);
+
+    scenario.probe("walker").revive();
+    scenario.update(0.0);
+    scenario.probe("walker").assert_effect(HALF_SPEED);
+}
+
+/// They have the same effect, but each only removes its own
+#[test]
+fn overlapping_zones() {
+    let mut scenario = cast_with_walker([6.0, 0.0, 0.0]);
+    scenario
+        .spawn_hero("other", "hero.cleric")
+        .level(5)
+        .position([8.0, 0.0, 0.0], false)
+        .spawn();
+    scenario
+        .probe("other")
+        .act("action.spirit_guardians")
+        .perform();
+    scenario.update(0.0);
+    scenario
+        .probe("walker")
+        .assert_effect_instances(HALF_SPEED, 1);
+
+    teleport(&mut scenario, "walker", [4.0, 0.0, 0.0]);
+    scenario
+        .probe("walker")
+        .assert_effect_instances(HALF_SPEED, 2);
+
+    teleport(&mut scenario, "walker", [6.0, 0.0, 0.0]);
+    scenario
+        .probe("walker")
+        .assert_effect_instances(HALF_SPEED, 1);
+}

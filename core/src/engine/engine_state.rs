@@ -34,7 +34,7 @@ use crate::{
         prompt::{PendingEvent, PromptManager, PromptScope},
         session::Session,
     },
-    entities::zone::ZoneInstance,
+    entities::zone::{self, ZoneInstance},
     persistence::world::EntitySnapshot,
     systems::{self, actions::ActionUsabilityError, combat::CombatState, movement::MovementError},
 };
@@ -740,6 +740,8 @@ impl EngineState {
                     if zone.id() == entity)
             });
         }
+
+        zone::remove_effects(self, entity);
 
         systems::entities::unregister_listeners(self, entity);
 

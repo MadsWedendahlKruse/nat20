@@ -138,8 +138,13 @@ pub fn validate_registry_references(
 /// look up the missing content. `references` are the ones of the save file it's from.
 pub(crate) fn drop_missing_references(engine_state: &mut EngineState, references: &ReferenceMap) {
     let mut missing = missing_references(&registry_errors(references));
-    // Unequipping an item looks up its effects, so any missing ones have to be gone
-    missing.sort_by_key(|reference| matches!(reference, RegistryReference::Item(_)));
+    // Removing an item or a zone looks up its effects, so any missing ones have to be gone
+    missing.sort_by_key(|reference| {
+        matches!(
+            reference,
+            RegistryReference::Item(_) | RegistryReference::Zone(_)
+        )
+    });
 
     for reference in missing {
         let MissingPolicy::Droppable(drop_fn) = missing_policy(&reference) else {

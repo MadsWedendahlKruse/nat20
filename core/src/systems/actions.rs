@@ -475,7 +475,10 @@ pub fn start_execution(
 /// `None` if there's nothing to execute, once it's done, and to anything the execution
 /// itself sets off while it's running
 pub fn execution_status(engine_state: &EngineState, entity: Entity) -> Option<ExecutionStatus> {
-    systems::helpers::get_component::<ActionExecutor>(&engine_state.world, entity)
+    engine_state
+        .world
+        .get::<&ActionExecutor>(entity)
+        .ok()?
         .execution
         .as_ref()
         .map(ActionExecution::status)
@@ -519,6 +522,14 @@ pub fn advance_execution(engine_state: &mut EngineState, entity: Entity) {
         with_execution(engine_state, entity, |execution, engine_state| {
             execution.advance(engine_state)
         });
+    }
+}
+
+/// Advances until it's done or has to wait for something, for executors without a timeline
+/// to space the phases out. Has to be called again after waiting.
+pub fn run_execution(engine_state: &mut EngineState, entity: Entity) {
+    while execution_status(engine_state, entity) == Some(ExecutionStatus::Running) {
+        advance_execution(engine_state, entity);
     }
 }
 

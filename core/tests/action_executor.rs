@@ -62,7 +62,7 @@ fn execute_for_actor(scenario: &mut Scenario, action_data: ActionData, target: &
     let engine_state = &mut scenario.engine_state;
     let executor = spawn_bundle(engine_state, (ActionExecutor::default(),), None);
     systems::actions::start_execution(engine_state, executor, action_data, phases);
-    systems::actions::advance_execution(engine_state, executor);
+    systems::actions::run_execution(engine_state, executor);
     executor
 }
 

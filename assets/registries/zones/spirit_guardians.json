@@ -18,19 +18,26 @@
             "invert": true
         }
     ],
-    "trigger": {
-        "events": [
-            "zone_entered",
-            "turn_ended"
-        ],
-        "condition": {
-            "saving_throw": "spell_save_dc;wisdom"
+    "rules": [
+        {
+            "effect_while_inside": "nat20_core::effect.spell.spirit_guardians"
         },
-        "components": [
-            {
-                "damage": "(3 + spell_level - 3)d8;radiant",
-                "damage_on_failure": "half"
+        {
+            "trigger": {
+                "events": [
+                    "zone_entered",
+                    "turn_ended"
+                ],
+                "condition": {
+                    "saving_throw": "spell_save_dc;wisdom"
+                },
+                "components": [
+                    {
+                        "damage": "(3 + spell_level - 3)d8;radiant",
+                        "damage_on_failure": "half"
+                    }
+                ]
             }
-        ]
-    }
+        }
+    ]
 }

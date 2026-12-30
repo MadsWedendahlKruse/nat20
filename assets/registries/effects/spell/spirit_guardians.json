@@ -1,0 +1,10 @@
+{
+    "id": "nat20_core::effect.spell.spirit_guardians",
+    "kind": "debuff",
+    "description": "Your Speed is halved while inside the Spirit Guardians' area.",
+    "modifiers": [
+        {
+            "speed": "x0.5"
+        }
+    ]
+}

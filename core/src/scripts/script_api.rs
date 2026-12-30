@@ -62,7 +62,6 @@ use crate::{
         },
     },
     systems,
-    systems::effects::EffectApplicationResult,
 };
 
 /// `Entity` is owned by hecs, so to implement `UserData` for it we need to wrap
@@ -1314,36 +1313,21 @@ fn apply_effect_impl(
         None => EffectLifetimeTemplate::Permanent,
     };
 
-    let target_entity: Entity = target.into();
-
-    let result = systems::effects::add_effect_template(
-        engine_state,
-        applier.into(),
-        target_entity,
-        ModifierSource::Effect(source),
-        &EffectInstanceTemplate {
-            effect_id: effect_id.clone(),
-            lifetime,
-            end_condition: None,
-        },
-        context.as_ref(),
-        resolution.clone(),
-    );
-
-    match result {
-        EffectApplicationResult::Added(_uuid) => {
-            engine_state.process_event(Event::action_result_event(
-                EntityIdentifier::from_world(&engine_state.world, target_entity),
-                ActionResultComponent::Effect(EffectResult {
-                    resolution,
-                    effects: systems::effects::effect_id_and_children(&effect_id),
-                    result: EffectResultKind::Applied,
-                }),
-            ))
-        }
-
-        EffectApplicationResult::RefreshedDuration(_uuid) => {}
+    let world = &engine_state.world;
+    let target = target.into();
+    let instance = EffectInstanceTemplate {
+        effect_id,
+        lifetime,
+        end_condition: None,
     }
+    .instantiate(
+        world,
+        EntityIdentifier::from_world(world, applier.into()),
+        target,
+        ModifierSource::Effect(source),
+        resolution,
+    );
+    systems::effects::add_and_announce_effect(engine_state, target, instance, context.as_ref());
 }
 
 impl UserData for ResourceAmountMap {
@@ -1392,10 +1376,10 @@ impl UserData for Lifetime {
             let time = expression.evaluate_without_variables().map_err(|e| {
                 LuaError::RuntimeError(format!("Failed to evaluate time expression: {e}"))
             })?;
-            if matches!(this, Lifetime::Permanent) {
-                return Err(LuaError::RuntimeError(
-                    "Cannot set a duration on a permanent effect lifetime".into(),
-                ));
+            if !matches!(this, Lifetime::TurnBoundary { .. }) {
+                return Err(LuaError::RuntimeError(format!(
+                    "Cannot set a duration on an effect lifetime without one: {this:?}"
+                )));
             }
             let duration = Duration::try_from_secs_f32(time.value)
                 .map_err(|e| LuaError::RuntimeError(format!("Invalid duration: {e}")))?;
