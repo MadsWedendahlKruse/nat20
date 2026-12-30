@@ -1,4 +1,7 @@
-use std::collections::{BTreeMap, HashMap};
+use std::{
+    collections::{BTreeMap, HashMap},
+    iter,
+};
 
 use hecs::Entity;
 use imgui::{ChildFlags, MouseButton};
@@ -15,6 +18,7 @@ use nat20_core::{
         encounter::EncounterId,
         engine_state::EngineState,
         event::EventScope,
+        geometry::WorldPath,
     },
     entities::{item::WorldItem, zone::get_zone_shape},
     registry::registry::ItemsRegistry,
@@ -22,6 +26,7 @@ use nat20_core::{
         self,
         entities::EntityKind,
         geometry::{RaycastFilter, RaycastHitKind, RaycastMode},
+        movement::PathResult,
     },
 };
 use nat20_net::client::{Client, ClientStatus};
@@ -777,8 +782,9 @@ impl WorldScreen {
             shape.render_with_context(ui, gui_state, (color, &render_mode));
 
             if kind.is_creature() {
-                systems::helpers::get_component::<ActivityState>(&engine_state.world, entity)
-                    .render(ui, gui_state);
+                if let Some(path_ahead) = path_ahead(engine_state, entity) {
+                    path_ahead.render(ui, gui_state);
+                }
 
                 if let Some(current_entity) = gui_state.selected_entity
                     && current_entity == entity
@@ -841,4 +847,32 @@ impl WorldScreen {
             }
         }
     }
+}
+
+/// What's left of the path the entity is moving along, and how far along it they can get
+fn path_ahead(engine_state: &EngineState, entity: Entity) -> Option<PathResult> {
+    let position = systems::geometry::get_foot_position(&engine_state.world, entity)?;
+    let activity = systems::helpers::get_component::<ActivityState>(&engine_state.world, entity);
+    let ActivityState::Moving {
+        path,
+        current_target,
+        ..
+    } = &*activity
+    else {
+        return None;
+    };
+
+    let points_ahead = path.points.iter().skip(*current_target).copied();
+    let full_path = WorldPath::new(iter::once(position).chain(points_ahead).collect());
+    let taken_path = if systems::combat::is_in_combat(engine_state, entity) {
+        full_path
+            .trim_to_length(systems::movement::speed(engine_state, entity).remaining_movement())
+    } else {
+        full_path.clone()
+    };
+
+    Some(PathResult {
+        full_path,
+        taken_path,
+    })
 }

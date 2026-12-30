@@ -326,7 +326,7 @@ impl ActionBuilder {
                             Activity::Act { action: decision }
                         }
                         TargetPathFindingResult::PathFound(path_result) => {
-                            let goal = *path_result.path_result.taken_path.end().unwrap();
+                            let goal = *path_result.path_result.full_path.end().unwrap();
                             if path_result.path_result.reaches_goal() {
                                 Activity::MoveAndAct {
                                     goal,

@@ -5,7 +5,6 @@ use imgui::{MouseButton, TreeNodeFlags};
 use nat20_core::{
     components::{
         ability::{Ability, AbilityScore, AbilityScoreMap},
-        activity::ActivityState,
         d20::{D20CheckDC, D20CheckOutcome, D20CheckResult, RollMode},
         damage::{
             DamageComponent, DamageComponentMitigation, DamageComponentResult,
@@ -38,7 +37,7 @@ use nat20_core::{
     engine::engine_state::EngineState,
     registry::registry::{FeatsRegistry, rules},
     systems,
-    systems::geometry::DisplacementTemplate,
+    systems::{geometry::DisplacementTemplate, movement::PathResult},
 };
 use strum::IntoEnumIterator;
 use uom::si::{length::meter, mass::kilogram};
@@ -1465,18 +1464,15 @@ impl ImguiRenderable for EffectiveSpeed {
     }
 }
 
-impl Renderable for ActivityState {
+impl Renderable for PathResult {
     fn render(&self, _ui: &imgui::Ui, gui_state: &mut GuiState) {
-        if let ActivityState::Moving { path, .. } = &self {
-            let points = path
-                .points
-                .iter()
-                .map(|p| [p.x, p.y, p.z])
-                .collect::<Vec<[f32; 3]>>();
-            gui_state.line_renderer.add_path(path, Color::White);
+        gui_state
+            .line_renderer
+            .add_path_result(self, Color::White, Color::Red);
+        if let Some(end) = self.taken_path.end() {
             gui_state
                 .line_renderer
-                .add_circle(*points.last().unwrap(), 0.5, Color::White);
+                .add_circle((*end).into(), 0.5, Color::White);
         }
     }
 }

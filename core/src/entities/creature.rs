@@ -518,9 +518,9 @@ fn update_moving(engine_state: &mut EngineState, delta_time: f32, entity: Entity
     let distance_to_target = direction.norm();
     let mut movement_distance = (MOVEMENT_SPEED * delta_time).min(distance_to_target);
 
-    // The path was only trimmed to the remaining movement when they started moving, and
-    // their speed can change along the way. Movement isn't limited out of combat, but
-    // someone who can't move at all (e.g. Paralyzed) still has to stop.
+    // The path goes all the way to the goal, whether they can get there or not. Movement
+    // isn't limited out of combat, but someone who can't move at all (e.g. Paralyzed)
+    // still has to stop.
     let speed = systems::movement::speed(engine_state, entity);
     if systems::combat::is_in_combat(engine_state, entity) || !speed.can_move() {
         movement_distance = movement_distance.min(speed.remaining_movement().get::<meter>());

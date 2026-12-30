@@ -139,20 +139,16 @@ impl EngineState {
 
         info!("Submitting movement for {:?} to goal {:?}", entity, goal);
 
-        let path = systems::movement::path(
-            self,
-            entity,
-            &goal,
-            true,
-            systems::combat::is_in_combat(&self, entity),
-        )?;
+        // Not trimmed to their movement, since how far they get can change along the way.
+        // They stop when they run out of it.
+        let path = systems::movement::path(self, entity, &goal, true, false)?;
 
         if !systems::movement::speed(self, entity).can_move() {
             return Err(MovementError::InsufficientSpeed);
         }
 
         systems::helpers::get_component_mut::<ActivityState>(&mut self.world, entity)
-            .set_moving(path.taken_path, action);
+            .set_moving(path.full_path, action);
 
         Ok(())
     }

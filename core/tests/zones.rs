@@ -814,16 +814,19 @@ fn is_moving(scenario: &Scenario) -> bool {
 }
 
 /// Small steps, so they don't get far into the zone before being slowed down.
-/// Returns where they were when that happened.
+/// Returns where they were when they went in or out of the zone.
 fn walk_until_stopped(scenario: &mut Scenario) -> Option<Point3<f32>> {
-    let mut slowed_at = None;
+    let slowed_at_start = scenario.probe("walker").has_effect(HALF_SPEED);
+    let mut crossed_at = None;
     while is_moving(scenario) {
         scenario.update(0.01);
-        if slowed_at.is_none() && scenario.probe("walker").has_effect(HALF_SPEED) {
-            slowed_at = Some(scenario.position("walker"));
+        if crossed_at.is_none()
+            && scenario.probe("walker").has_effect(HALF_SPEED) != slowed_at_start
+        {
+            crossed_at = Some(scenario.position("walker"));
         }
     }
-    slowed_at
+    crossed_at
 }
 
 #[test]
@@ -863,6 +866,31 @@ fn walking_out_doubles_the_remaining_movement() {
         scenario.probe("walker").remaining_movement(),
         remaining * 2.0
     );
+}
+
+/// Both goals are out of reach when they start, and only one of them still is outside
+#[rstest]
+#[case::in_reach(8.0, true)]
+#[case::out_of_reach(12.0, false)]
+fn walking_out_continues_towards_the_goal(#[case] goal: f32, #[case] in_reach: bool) {
+    let mut scenario = encounter_with_walker([3.0, 0.0, 0.0]);
+    let start = scenario.position("walker");
+    let half_speed = scenario.probe("walker").remaining_movement().get::<meter>();
+    assert!(goal - start.x > half_speed);
+
+    scenario
+        .probe("walker")
+        .try_move_to([goal, 0.0, 0.0])
+        .unwrap();
+    let left_at = walk_until_stopped(&mut scenario).unwrap();
+    let end = scenario.position("walker");
+
+    if in_reach {
+        assert!((end.x - goal).abs() < 0.01);
+    } else {
+        let cost = 2.0 * (left_at - start).norm() + (end - left_at).norm();
+        assert!((cost - 2.0 * half_speed).abs() < 0.1);
+    }
 }
 
 #[rstest]
