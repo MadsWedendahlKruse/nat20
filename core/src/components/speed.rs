@@ -4,9 +4,15 @@ use std::{collections::HashMap, ops::Deref};
 
 use serde::{Deserialize, Serialize};
 use tracing::warn;
-use uom::si::{f32::Length, length::meter};
+use uom::si::{
+    f32::{Length, Velocity},
+    length::meter,
+    velocity::meter_per_second,
+};
 
-use crate::{components::modifier::ModifierSource, systems::geometry::EPSILON};
+use crate::{
+    components::modifier::ModifierSource, registry::registry::rules, systems::geometry::EPSILON,
+};
 
 /// Movement speed of an entity, internally stored in meters (per turn).
 ///
@@ -156,7 +162,25 @@ impl EffectiveSpeed {
 
     /// How far the entity can move in a turn, including any extra movement
     pub fn total_movement(&self) -> Length {
-        self.total_speed() * (1.0 + self.0.extra_movement.values().sum::<f32>())
+        let total_movement =
+            self.total_speed() * (1.0 + self.0.extra_movement.values().sum::<f32>());
+        // Flat penalties can be larger than the speed
+        total_movement.max(Length::new::<meter>(0.0))
+    }
+
+    /// How fast the entity walks. Being slowed down is proportional (half the movement is
+    /// half the pace), while bonuses are toned down by the rules.
+    pub fn walking_speed(&self) -> Velocity {
+        let bonuses: f32 = self.0.flat.values().filter(|bonus| **bonus > 0.0).sum();
+        let multiplier: f32 = self.0.multipliers.values().map(|m| m.max(1.0)).product();
+        let extra_movement: f32 = self.0.extra_movement.values().sum();
+        let without_penalties = Length::new::<meter>(bonuses * multiplier * (1.0 + extra_movement));
+        if without_penalties.value <= 0.0 {
+            return Velocity::new::<meter_per_second>(0.0);
+        }
+
+        rules().walking_speed.with_movement(without_penalties)
+            * (self.total_movement() / without_penalties)
     }
 
     pub fn remaining_movement(&self) -> Length {

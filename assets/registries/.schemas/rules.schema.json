@@ -77,6 +77,14 @@
             "items": {
                 "$ref": "#/definitions/ActionId"
             }
+        },
+        "walking_speed": {
+            "description": "How fast creatures walk. Only changes how it looks in combat, but out of combat\nit's also how far they get each turn.",
+            "allOf": [
+                {
+                    "$ref": "#/definitions/WalkingSpeedDefinition"
+                }
+            ]
         }
     },
     "required": [
@@ -87,7 +95,8 @@
         "experience_per_level",
         "experience_by_challenge_rating",
         "experience_distribution",
-        "auto_end_turn"
+        "auto_end_turn",
+        "walking_speed"
     ],
     "definitions": {
         "ActionId": {
@@ -142,6 +151,45 @@
             "description": "Registry id `[namespace::]faction.<name>`, e.g. `nat20_core::faction.example`. The namespace defaults to `nat20_core`.",
             "type": "string",
             "pattern": "^([A-Za-z0-9_]+::)?faction[A-Za-z0-9_.]*$"
+        },
+        "WalkingSpeedDefinition": {
+            "type": "object",
+            "properties": {
+                "exponent": {
+                    "description": "How much more or less movement than the reference changes the speed. At 0 everyone\nwalks at the same speed, at 1 someone with twice the movement walks twice as fast,\nand at 0.5 they walk 1.4 times as fast. Being slowed down isn't affected by it: at\nhalf Speed a creature always walks half as fast as it normally would.",
+                    "type": "number",
+                    "format": "float"
+                },
+                "reference": {
+                    "description": "The creature everyone else's speed is based on",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/WalkingSpeedReference"
+                        }
+                    ]
+                }
+            },
+            "required": [
+                "reference",
+                "exponent"
+            ]
+        },
+        "WalkingSpeedReference": {
+            "type": "object",
+            "properties": {
+                "movement": {
+                    "description": "How far it can move in a turn, usually \"30 ft\"",
+                    "type": "string"
+                },
+                "speed": {
+                    "description": "How fast it walks",
+                    "type": "string"
+                }
+            },
+            "required": [
+                "movement",
+                "speed"
+            ]
         }
     }
 }

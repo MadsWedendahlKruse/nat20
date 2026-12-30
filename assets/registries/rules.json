@@ -79,5 +79,12 @@
         "recipients": "party",
         "split": "full"
     },
-    "auto_end_turn": true
+    "auto_end_turn": true,
+    "walking_speed": {
+        "reference": {
+            "movement": "30 ft",
+            "speed": "15 ft/s"
+        },
+        "exponent": 0.5
+    }
 }

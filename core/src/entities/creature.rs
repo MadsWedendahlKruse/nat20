@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use hecs::{Bundle, Entity};
 use serde::{Deserialize, Serialize};
 use tracing::{debug, error, info, warn};
-use uom::si::{f32::Length, length::meter};
+use uom::si::{f32::Length, length::meter, velocity::meter_per_second};
 
 use crate::{
     components::{
@@ -55,13 +55,8 @@ use crate::{
         registry::{ItemsRegistry, MonstersRegistry, rules},
     },
     systems::{
-        self,
-        combat::CombatState,
-        entities::EntityKind,
-        geometry::Pose,
-        level_up::session::ApplyLevelUpError,
-        movement::{MOVEMENT_SPEED, MoveMode},
-        time::RestKind,
+        self, combat::CombatState, entities::EntityKind, geometry::Pose,
+        level_up::session::ApplyLevelUpError, movement::MoveMode, time::RestKind,
     },
 };
 
@@ -516,12 +511,14 @@ fn update_moving(engine_state: &mut EngineState, delta_time: f32, entity: Entity
     let position = systems::geometry::get_foot_position(&engine_state.world, entity).unwrap();
     let direction = target_point - position;
     let distance_to_target = direction.norm();
-    let mut movement_distance = (MOVEMENT_SPEED * delta_time).min(distance_to_target);
+
+    let speed = systems::movement::speed(engine_state, entity);
+    let walking_speed = speed.walking_speed().get::<meter_per_second>();
+    let mut movement_distance = (walking_speed * delta_time).min(distance_to_target);
 
     // The path goes all the way to the goal, whether they can get there or not. Movement
     // isn't limited out of combat, but someone who can't move at all (e.g. Paralyzed)
     // still has to stop.
-    let speed = systems::movement::speed(engine_state, entity);
     if systems::combat::is_in_combat(engine_state, entity) || !speed.can_move() {
         movement_distance = movement_distance.min(speed.remaining_movement().get::<meter>());
     }

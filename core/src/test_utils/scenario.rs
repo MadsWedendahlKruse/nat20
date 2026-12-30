@@ -288,13 +288,28 @@ impl Scenario {
             goal: position.into(),
         });
         match result {
-            Ok(_) => {
-                // TODO: More sophisticated movement resolution
-                for _ in 0..10 {
-                    self.engine_state.update(0.5);
-                }
-            }
+            Ok(_) => self.finish_activity(entity),
             Err(err) => panic!("Failed to submit movement activity: {:?}", err),
+        }
+    }
+
+    /// How long someone walks depends on their Speed and the rules, so it can't be a fixed
+    /// number of updates
+    fn finish_activity(&mut self, entity: Entity) {
+        const MAX_UPDATES: usize = 1000;
+
+        let mut updates = 0;
+        while systems::helpers::get_component::<ActivityState>(&self.engine_state.world, entity)
+            .is_moving()
+        {
+            self.engine_state.update(0.5);
+            updates += 1;
+            assert!(updates < MAX_UPDATES, "{entity:?} never stopped moving");
+        }
+
+        // TODO: Do this in a more elegant way
+        for _ in 0..10 {
+            self.engine_state.update(0.5);
         }
     }
 
@@ -610,12 +625,10 @@ impl ScenarioActionBuilder<'_> {
     }
 
     pub fn perform(self) {
+        let actor = self.builder.actor().id();
         self.builder.perform_ok(&mut self.scenario.engine_state);
         if self.auto_update {
-            // TODO: Do this in a more elegant way
-            for _ in 0..10 {
-                self.scenario.engine_state.update(0.5);
-            }
+            self.scenario.finish_activity(actor);
         }
     }
 
