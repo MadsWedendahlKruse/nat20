@@ -254,6 +254,13 @@ fn missing_policy(reference: &RegistryReference) -> MissingPolicy {
                 }
 
                 for effect in &dropped {
+                    remove_modifier(
+                        &mut engine_state.world,
+                        &ModifierSource::EffectInstance(
+                            effect.effect_id.clone(),
+                            effect.instance_id,
+                        ),
+                    );
                     systems::spells::release_concentration_on_effect(&engine_state.world, effect);
                 }
             }
@@ -394,6 +401,7 @@ fn remove_modifier(world: &mut World, source: &ModifierSource) {
         speed.remove_flat_modifier(source);
         speed.remove_free_movement_multiplier(source);
         speed.remove_multiplier(source);
+        speed.remove_extra_movement(source);
     }
     for (_entity, hit_points) in world.query_mut::<&mut HitPoints>() {
         hit_points.clear_temp(source);

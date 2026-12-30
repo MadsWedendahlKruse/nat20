@@ -6,7 +6,6 @@ use std::{
 use hecs::{Entity, NoSuchEntity, World};
 use parry3d::{na::Point3, shape::Ball};
 use tracing::{debug, info, warn};
-use uom::si::{f32::Length, length::meter};
 
 use crate::{
     components::{
@@ -148,8 +147,7 @@ impl EngineState {
             systems::combat::is_in_combat(&self, entity),
         )?;
 
-        if systems::movement::speed(self, entity).remaining_movement() <= Length::new::<meter>(0.0)
-        {
+        if !systems::movement::speed(self, entity).can_move() {
             return Err(MovementError::InsufficientSpeed);
         }
 

@@ -11,6 +11,7 @@ use crate::{
         effects::effect::EffectInstance,
         id::{ActionId, EffectId},
         items::equipment::armor::ArmorClass,
+        modifier::ModifierSource,
         resource::ResourceAmountMap,
         speed::Speed,
         time::Lifetime,
@@ -19,13 +20,15 @@ use crate::{
     systems::time::RestKind,
 };
 
+/// Adds the effect's modifiers under the given source
 pub type ApplyEffectHook =
-    Arc<dyn Fn(&mut EngineState, Entity, Option<&ActionContext>) + Send + Sync>;
+    Arc<dyn Fn(&mut EngineState, Entity, &ModifierSource, Option<&ActionContext>) + Send + Sync>;
 /// Hook for how long an effect lasts. Parameters are: applier,
 /// target, the effect about to be applied, its lifetime.
 pub type EffectLifetimeHook =
     Arc<dyn Fn(&EngineState, Entity, Entity, &EffectId, &mut Lifetime) + Send + Sync>;
-pub type UnapplyEffectHook = Arc<dyn Fn(&mut EngineState, Entity) + Send + Sync>;
+/// Removes the modifiers that were added under the given source
+pub type UnapplyEffectHook = Arc<dyn Fn(&mut EngineState, Entity, &ModifierSource) + Send + Sync>;
 /// Hook for when an entity is attacked. Parameters are: world, effect instance,
 /// victim, attacker, the attacker's (not yet rolled) check.
 pub type AttackedHook =

@@ -993,6 +993,14 @@ impl ScenarioProbe<'_> {
         systems::movement::speed(self.engine_state(), self.entity()).total_speed()
     }
 
+    pub fn total_movement(&self) -> Length {
+        systems::movement::speed(self.engine_state(), self.entity()).total_movement()
+    }
+
+    pub fn remaining_movement(&self) -> Length {
+        systems::movement::speed(self.engine_state(), self.entity()).remaining_movement()
+    }
+
     pub fn preview_attack_roll(
         &self,
         target: impl Into<String>,

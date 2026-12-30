@@ -8,6 +8,7 @@ use uuid::Uuid;
 
 use crate::components::{
     dice::{DiceSet, DiceSetResult},
+    effects::effect::EffectInstanceId,
     id::{
         ActionId, BackgroundId, ClassId, EffectId, FeatId, Id, ItemId, SpeciesId, SubclassId,
         SubspeciesId,
@@ -542,6 +543,8 @@ pub enum ModifierSource {
     Class(ClassId),
     Custom(String),
     Effect(EffectId),
+    /// One of possibly several instances which each add their own modifiers
+    EffectInstance(EffectId, EffectInstanceId),
     Feat(FeatId),
     FeatRepeatable(FeatId, Uuid),
     Item(ItemId),
@@ -561,7 +564,9 @@ impl fmt::Display for ModifierSource {
             ModifierSource::Class(id) => write!(f, "Class: {}", id),
             ModifierSource::Subclass(id) => write!(f, "Subclass: {}", id),
             ModifierSource::Action(id) => write!(f, "Action: {}", id),
-            ModifierSource::Effect(id) => write!(f, "Effect: {}", id),
+            ModifierSource::Effect(id) | ModifierSource::EffectInstance(id, _) => {
+                write!(f, "Effect: {}", id)
+            }
             ModifierSource::Custom(text) => write!(f, "{}", text),
             ModifierSource::Ability(ability) => write!(f, "{:?} Modifier", ability),
             ModifierSource::Proficiency(proficiency) => write!(f, "Proficiency: {:?}", proficiency),
@@ -596,13 +601,20 @@ impl FromStr for ModifierSource {
     type Err = String;
 
     fn from_str(s: &str) -> Result<Self, Self::Err> {
-        // Try this first, otherwise it will get parsed as a regular Feat ID, including
-        // the whole UUID part, which will then fail in the registry validation.
-        if let Some((feat, instance)) = s.split_once('#')
-            && let Ok(feat_id) = FeatId::from_str(feat)
+        // Try this first, otherwise it will get parsed as a regular ID, including the
+        // whole UUID part, which will then fail in the registry validation.
+        if let Some((id, instance)) = s.split_once('#')
             && let Ok(instance_id) = Uuid::from_str(instance)
         {
-            return Ok(ModifierSource::FeatRepeatable(feat_id, instance_id));
+            match id.parse::<Id>() {
+                Ok(Id::FeatId(feat_id)) => {
+                    return Ok(ModifierSource::FeatRepeatable(feat_id, instance_id));
+                }
+                Ok(Id::EffectId(effect_id)) => {
+                    return Ok(ModifierSource::EffectInstance(effect_id, instance_id));
+                }
+                _ => {}
+            }
         }
 
         if let Ok(id) = s.parse::<Id>() {
@@ -642,6 +654,9 @@ impl From<ModifierSource> for String {
             ModifierSource::Class(class_id) => class_id.to_string(),
             ModifierSource::Custom(custom) => custom,
             ModifierSource::Effect(effect_id) => effect_id.to_string(),
+            ModifierSource::EffectInstance(effect_id, instance_id) => {
+                format!("{effect_id}#{instance_id}")
+            }
             ModifierSource::Feat(feat_id) => feat_id.to_string(),
             ModifierSource::FeatRepeatable(feat_id, repeatable_id) => {
                 format!("{}#{}", feat_id.to_string(), repeatable_id.to_string())

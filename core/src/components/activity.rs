@@ -114,6 +114,10 @@ impl ActivityState {
         };
     }
 
+    pub fn is_moving(&self) -> bool {
+        matches!(self, ActivityState::Moving { .. })
+    }
+
     pub fn is_acting(&self) -> bool {
         matches!(self, ActivityState::Acting { .. })
     }

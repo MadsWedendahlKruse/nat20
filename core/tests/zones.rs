@@ -3,9 +3,9 @@ use nat20_core::{
     components::{
         ability::Ability,
         actions::action::ActionResultComponent,
-        activity::ActivityStateTag,
+        activity::{ActivityState, ActivityStateTag},
         d20::{D20CheckKind, D20CheckOutcome},
-        damage::AttackSource,
+        damage::{AttackSource, DamageType},
         items::equipment::weapon::WeaponKind,
         saving_throw::SavingThrowKind,
     },
@@ -26,7 +26,9 @@ use nat20_core::{
         scenario::{Operator, Scenario},
     },
 };
+use parry3d::na::Point3;
 use rstest::rstest;
+use uom::si::length::meter;
 
 const FAR_AWAY: [f32; 3] = [30.0, 0.0, 0.0];
 const INSIDE: [f32; 3] = [2.0, 0.0, 0.0];
@@ -792,4 +794,122 @@ fn overlapping_zones() {
             .assert_effect_instances(HALF_SPEED, instances)
             .assert_movement_speed(Operator::Equal(speed / 2.0));
     }
+}
+
+/// They get to move first, on a turn of their own
+fn encounter_with_walker(position: [f32; 3]) -> Scenario {
+    let mut scenario = cast_with_walker(position);
+    scenario
+        .encounter()
+        .initiative_order(vec!["walker"])
+        .build();
+    scenario.update(0.0);
+    scenario
+}
+
+fn is_moving(scenario: &Scenario) -> bool {
+    let walker = scenario.entity("walker");
+    systems::helpers::get_component::<ActivityState>(&scenario.engine_state.world, walker).tag()
+        == ActivityStateTag::Moving
+}
+
+/// Small steps, so they don't get far into the zone before being slowed down.
+/// Returns where they were when that happened.
+fn walk_until_stopped(scenario: &mut Scenario) -> Option<Point3<f32>> {
+    let mut slowed_at = None;
+    while is_moving(scenario) {
+        scenario.update(0.01);
+        if slowed_at.is_none() && scenario.probe("walker").has_effect(HALF_SPEED) {
+            slowed_at = Some(scenario.position("walker"));
+        }
+    }
+    slowed_at
+}
+
+#[test]
+fn walking_in_halves_the_remaining_movement() {
+    let mut scenario = encounter_with_walker([10.0, 0.0, 0.0]);
+    let speed = scenario.probe("walker").movement_speed().get::<meter>();
+    let start = scenario.position("walker");
+
+    scenario
+        .probe("walker")
+        .try_move_to([1.5, 0.0, 0.0])
+        .unwrap();
+    let slowed_at = walk_until_stopped(&mut scenario).unwrap();
+
+    let outside = (slowed_at - start).norm();
+    let inside = (scenario.position("walker") - slowed_at).norm();
+    assert!(inside > 1.0);
+    assert!((outside + 2.0 * inside - speed).abs() < 0.1);
+    assert!(scenario.probe("walker").remaining_movement().get::<meter>() < 0.01);
+}
+
+#[test]
+fn walking_out_doubles_the_remaining_movement() {
+    let mut scenario = encounter_with_walker([3.0, 0.0, 0.0]);
+    let half_speed = scenario.probe("walker").movement_speed();
+
+    scenario
+        .probe("walker")
+        .try_move_to([3.0, 0.0, 2.0])
+        .unwrap();
+    walk_until_stopped(&mut scenario);
+    let remaining = scenario.probe("walker").remaining_movement();
+    assert!((half_speed - remaining).get::<meter>() > 1.9);
+
+    teleport(&mut scenario, "walker", FAR_AWAY);
+    assert_eq!(
+        scenario.probe("walker").remaining_movement(),
+        remaining * 2.0
+    );
+}
+
+#[rstest]
+fn dying_on_the_way_in_stops_them(#[values(false, true)] in_combat: bool) {
+    const START: [f32; 3] = [10.0, 0.0, 0.0];
+    let mut scenario = if in_combat {
+        encounter_with_walker(START)
+    } else {
+        cast_with_walker(START)
+    };
+    let hp = scenario.probe("walker").hp();
+    scenario.probe("walker").damage(hp - 1, DamageType::Force);
+
+    scenario
+        .probe("walker")
+        .try_move_to([1.5, 0.0, 0.0])
+        .unwrap();
+    walk_until_stopped(&mut scenario);
+
+    scenario.probe("walker").assert_hp(Operator::Equal(0));
+    let position = scenario.position("walker");
+    assert!(
+        position.x > 4.0,
+        "Should've stopped at the edge: {position}"
+    );
+}
+
+/// It would have been in range if they hadn't been slowed down on the way
+#[test]
+fn attack_is_not_spent_when_the_zone_stops_them_short() {
+    let mut scenario = encounter_with_walker([10.0, 0.0, 0.0]);
+    scenario
+        .probe("walker")
+        .act("action.melee_attack")
+        .target_entity("cleric")
+        .auto_update(false)
+        .perform();
+    assert!(is_moving(&scenario));
+    assert!(walk_until_stopped(&mut scenario).is_some());
+
+    scenario
+        .probe("walker")
+        .assert_resource("resource.action", Operator::Equal(1));
+    let attacks = scenario
+        .event_filter()
+        .action_performed("action.melee_attack")
+        .filter()
+        .len();
+    assert_eq!(attacks, 0);
 }

@@ -143,6 +143,9 @@ pub enum EffectStackingPolicy {
     /// share the modifiers and granted actions, so those don't add up
     #[default]
     Coexist,
+    /// Like `Coexist`, but each instance adds its own modifiers, so they do add up. They
+    /// still share the granted actions
+    Stack,
     /// Starts over with the new instance
     Replace,
     /// Keeps the instance that's already there
@@ -215,6 +218,20 @@ impl EffectInstance {
     pub fn effect(&self) -> &'static Effect {
         EffectsRegistry::get(&self.effect_id)
             .unwrap_or_else(|| panic!("Effect definition not found for ID `{}`", self.effect_id))
+    }
+
+    /// What the effect's modifiers are stored under
+    pub fn modifier_source(&self) -> ModifierSource {
+        match self.effect().stacking_policy {
+            EffectStackingPolicy::Stack => {
+                ModifierSource::EffectInstance(self.effect_id.clone(), self.instance_id)
+            }
+            EffectStackingPolicy::Coexist
+            | EffectStackingPolicy::Replace
+            | EffectStackingPolicy::RefreshDuration => {
+                ModifierSource::Effect(self.effect_id.clone())
+            }
+        }
     }
 
     pub fn is_permanent(&self) -> bool {

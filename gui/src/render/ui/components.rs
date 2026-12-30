@@ -1353,13 +1353,14 @@ pub static SPEED_COLOR_BG: [f32; 4] = [0.15, 0.35, 0.4, 1.0];
 impl ImguiRenderable for EffectiveSpeed {
     fn render(&self, ui: &imgui::Ui) {
         let total_speed = self.total_speed();
-        let remaining_speed = self.remaining_movement();
+        let total_movement = self.total_movement();
+        let remaining_movement = self.remaining_movement();
         render_progress_bar(
             ui,
-            remaining_speed.value,
-            total_speed.value,
+            remaining_movement.value,
+            total_movement.value,
             None,
-            remaining_speed.value / total_speed.value,
+            remaining_movement.value / total_movement.value,
             150.0,
             "Speed",
             Some("m"),
@@ -1421,6 +1422,23 @@ impl ImguiRenderable for EffectiveSpeed {
                     }
                 }
 
+                let extra_movement = self.extra_movement();
+                if !extra_movement.is_empty() {
+                    ui.separator_with_text("Extra movement");
+                    for (source, fraction) in extra_movement {
+                        ui.indent();
+                        TextSegments::new(vec![
+                            (
+                                format!("{:.1} m", (total_speed * *fraction).get::<meter>()),
+                                TextKind::Normal,
+                            ),
+                            (source.to_string(), TextKind::Details),
+                        ])
+                        .render(ui);
+                        ui.unindent();
+                    }
+                }
+
                 let free_movement_multipliers = self.free_movement_multipliers();
                 if !free_movement_multipliers.is_empty() {
                     ui.separator_with_text("Free movement");
@@ -1472,7 +1490,7 @@ impl ImguiRenderable for ModifierSource {
             ModifierSource::Class(_class_id) => todo!(),
             ModifierSource::Subclass(_subclass_id) => todo!(),
             ModifierSource::Action(_action_id) => todo!(),
-            ModifierSource::Effect(effect_id) => {
+            ModifierSource::Effect(effect_id) | ModifierSource::EffectInstance(effect_id, _) => {
                 TextSegment::new(format!("{}", effect_id), TextKind::Effect).render(ui);
             }
             ModifierSource::Ability(_ability) => todo!(),

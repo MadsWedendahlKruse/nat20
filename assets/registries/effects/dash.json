@@ -1,10 +1,11 @@
 {
     "id": "nat20_core::effect.dash",
     "kind": "buff",
-    "description": "Your movement speed is doubled until the end of your turn.",
+    "stacking_policy": "stack",
+    "description": "You have extra movement equal to your Speed until the end of your turn.",
     "modifiers": [
         {
-            "speed": "x2"
+            "extra_movement": 1.0
         }
     ]
 }

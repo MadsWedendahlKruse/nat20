@@ -516,7 +516,15 @@ fn update_moving(engine_state: &mut EngineState, delta_time: f32, entity: Entity
     let position = systems::geometry::get_foot_position(&engine_state.world, entity).unwrap();
     let direction = target_point - position;
     let distance_to_target = direction.norm();
-    let movement_distance = (MOVEMENT_SPEED * delta_time).min(distance_to_target);
+    let mut movement_distance = (MOVEMENT_SPEED * delta_time).min(distance_to_target);
+
+    // The path was only trimmed to the remaining movement when they started moving, and
+    // their speed can change along the way. Movement isn't limited out of combat, but
+    // someone who can't move at all (e.g. Paralyzed) still has to stop.
+    let speed = systems::movement::speed(engine_state, entity);
+    if systems::combat::is_in_combat(engine_state, entity) || !speed.can_move() {
+        movement_distance = movement_distance.min(speed.remaining_movement().get::<meter>());
+    }
 
     if distance_to_target != 0.0 {
         systems::movement::move_entity(
@@ -527,13 +535,15 @@ fn update_moving(engine_state: &mut EngineState, delta_time: f32, entity: Entity
         );
     }
 
+    let out_of_movement = !systems::movement::speed(engine_state, entity).can_move();
+
     // Haven't reached the target yet
-    if distance_to_target > movement_distance {
+    if distance_to_target > movement_distance && !out_of_movement {
         return;
     }
 
-    // Actually reached the target. We're reborrowing since moving can trigger an
-    // opportunity attack which can change the activity state
+    // Actually reached the target, or as close as they could get. We're reborrowing since
+    // moving can trigger an opportunity attack which can change the activity state
     let follow_up = {
         let Ok(mut activity) = engine_state.world.get::<&mut ActivityState>(entity) else {
             return;
@@ -551,21 +561,19 @@ fn update_moving(engine_state: &mut EngineState, delta_time: f32, entity: Entity
         *current_target += 1;
 
         // Haven't reached the end of the path yet
-        if *current_target < path_length {
+        if *current_target < path_length && !out_of_movement {
             return;
         }
 
-        // Reached the end of the path
-        debug!("Entity {:?} reached destination {:?}", entity, target_point);
+        // Reached the end of the path. If that's because they ran out of movement, they
+        // still try the follow-up action, which is rejected if it's out of range
+        debug!(
+            "Entity {:?} stopped moving towards {:?}",
+            entity, target_point
+        );
 
         let follow_up = action.take();
-        if follow_up.is_none() {
-            debug!(
-                "Entity {:?} has no follow-up action, setting to idle",
-                entity
-            );
-            activity.set_idle();
-        }
+        activity.set_idle();
         follow_up
     };
 
@@ -574,7 +582,7 @@ fn update_moving(engine_state: &mut EngineState, delta_time: f32, entity: Entity
     };
 
     debug!(
-        "Entity {:?} has a follow-up action, setting to act after movement",
+        "Entity {:?} has a follow-up action, performing it after movement",
         entity
     );
     if let Err(error) = engine_state.submit_decision(action_decision) {

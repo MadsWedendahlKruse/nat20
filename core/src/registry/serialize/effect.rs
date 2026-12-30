@@ -166,15 +166,14 @@ impl From<EffectDefinition> for Effect {
     fn from(definition: EffectDefinition) -> Self {
         let effect_id = definition.id.clone();
 
-        let gives_temporary_hit_points = definition
-            .modifiers
-            .iter()
-            .any(|modifier| matches!(modifier, EffectModifier::TemporaryHitPoints { .. }));
         assert!(
-            !gives_temporary_hit_points
-                || definition.stacking_policy == EffectStackingPolicy::Replace,
+            definition.stacking_policy == EffectStackingPolicy::Replace
+                || !definition
+                    .modifiers
+                    .iter()
+                    .any(|modifier| matches!(modifier, EffectModifier::TemporaryHitPoints { .. })),
             "{effect_id}: an effect that gives temporary hit points needs \"stacking_policy\": \
-             \"replace\", otherwise applying it again wouldn't give any"
+             \"replace\", since a creature can only have one set of them"
         );
 
         let mut effect = Effect::new(effect_id.clone(), definition.kind, definition.description);
@@ -188,18 +187,18 @@ impl From<EffectDefinition> for Effect {
         // 1. Simple persistent modifiers
         // Build on_apply from all modifiers
         {
-            let effect_id = effect_id.clone();
             let modifiers = definition.modifiers.clone();
             if !modifiers.is_empty() {
                 effect.on_apply = Some(Arc::new(
                     move |engine_state: &mut EngineState,
                           entity: Entity,
+                          source: &ModifierSource,
                           context: Option<&ActionContext>| {
                         for modifier in &modifiers {
                             modifier.evaluate(
                                 engine_state,
                                 entity,
-                                &effect_id,
+                                source,
                                 EffectPhase::Apply,
                                 context,
                             );
@@ -211,16 +210,17 @@ impl From<EffectDefinition> for Effect {
 
         // Build on_unapply from the *same* modifiers, but different phase
         {
-            let effect_id = effect_id.clone();
             let modifiers_for_unapply = definition.modifiers;
             if !modifiers_for_unapply.is_empty() {
                 effect.on_unapply = Some(Arc::new(
-                    move |engine_state: &mut EngineState, entity: Entity| {
+                    move |engine_state: &mut EngineState,
+                          entity: Entity,
+                          source: &ModifierSource| {
                         for modifier in &modifiers_for_unapply {
                             modifier.evaluate(
                                 engine_state,
                                 entity,
-                                &effect_id,
+                                source,
                                 EffectPhase::Unapply,
                                 None,
                             );
@@ -437,6 +437,10 @@ pub enum EffectModifier {
     FreeMovement {
         free_movement: f32,
     },
+    /// Extra movement each turn, as a fraction of the creature's Speed
+    ExtraMovement {
+        extra_movement: f32,
+    },
     TemporaryHitPoints {
         temporary_hit_points: HealEquation,
     },
@@ -453,11 +457,11 @@ impl EffectModifier {
         &self,
         engine_state: &mut EngineState,
         entity: Entity,
-        effect_id: &EffectId,
+        source: &ModifierSource,
         phase: EffectPhase,
         context: Option<&ActionContext>,
     ) {
-        let source = ModifierSource::Effect(effect_id.clone());
+        let source = source.clone();
         match self {
             EffectModifier::Ability { ability: modifier } => {
                 let abilities = systems::helpers::get_component_mut::<AbilityScoreMap>(
@@ -634,6 +638,15 @@ impl EffectModifier {
                 }
             }
 
+            EffectModifier::ExtraMovement { extra_movement } => {
+                let speed =
+                    systems::helpers::get_component_mut::<Speed>(&mut engine_state.world, entity);
+                match phase {
+                    EffectPhase::Apply => speed.add_extra_movement(source, *extra_movement),
+                    EffectPhase::Unapply => speed.remove_extra_movement(&source),
+                }
+            }
+
             EffectModifier::TemporaryHitPoints {
                 temporary_hit_points,
             } => {
@@ -646,7 +659,6 @@ impl EffectModifier {
                         &mut engine_state.world,
                         entity,
                     );
-                    let source = ModifierSource::Effect(effect_id.clone());
                     match phase {
                         EffectPhase::Apply => {
                             hit_points.set_temp(TemporaryHitPoints::new(amount, &source));
@@ -1631,10 +1643,10 @@ mod tests {
     use rstest::rstest;
 
     #[rstest]
-    #[case::default(None)]
-    #[case::refresh_duration(Some("refresh_duration"))]
     #[should_panic(expected = "needs \"stacking_policy\": \"replace\"")]
-    fn temporary_hit_points_without_replace_are_rejected(#[case] stacking_policy: Option<&str>) {
+    fn temporary_hit_points_without_replace_are_rejected(
+        #[values(None, Some("refresh_duration"), Some("stack"))] stacking_policy: Option<&str>,
+    ) {
         let mut definition = serde_json::json!({
             "id": "nat20_core::effect.test",
             "kind": "buff",

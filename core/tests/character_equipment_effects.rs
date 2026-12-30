@@ -11,6 +11,7 @@ mod tests {
             effects::effect::EffectPhase,
             id::{EffectId, ItemId},
             items::equipment::slots::EquipmentSlot,
+            modifier::ModifierSource,
             saving_throw::{SavingThrowKind, SavingThrowSet},
             skill::{Skill, SkillSet},
         },
@@ -116,7 +117,7 @@ mod tests {
             modifier.evaluate(
                 &mut scenario.engine_state,
                 hero,
-                &EffectId::new("nat20_core", "effect.test"),
+                &ModifierSource::Effect(EffectId::new("nat20_core", "effect.test")),
                 phase,
                 None,
             );

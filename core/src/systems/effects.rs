@@ -260,7 +260,7 @@ fn add_effect_instance(
         let effect = instance.effect();
 
         match instance.effect().stacking_policy {
-            EffectStackingPolicy::Coexist => {}
+            EffectStackingPolicy::Coexist | EffectStackingPolicy::Stack => {}
 
             EffectStackingPolicy::Replace => {
                 if has_effect(engine_state, entity, effect.id()) {
@@ -321,12 +321,20 @@ fn apply_and_replace(
         Vec::new()
     };
 
-    // Every instance shares the effect's modifiers and actions, so only the first one
-    // adds them
-    if !has_effect(engine_state, entity, effect.id()) {
-        if let Some(on_apply) = &effect.on_apply {
-            on_apply(engine_state, entity, context);
-        }
+    // Every instance shares the effect's actions, and its modifiers too unless they
+    // stack, so only the first one adds them
+    let is_first = !has_effect(engine_state, entity, effect.id());
+    if (is_first || effect.stacking_policy == EffectStackingPolicy::Stack)
+        && let Some(on_apply) = &effect.on_apply
+    {
+        on_apply(
+            engine_state,
+            entity,
+            &effect_instance.modifier_source(),
+            context,
+        );
+    }
+    if is_first {
         update_granted_actions(engine_state, entity, effect, EffectPhase::Apply);
     }
 
@@ -391,10 +399,13 @@ pub fn remove_effect(
     {
         let effect = effect_instance.effect();
         // Likewise, they stay until the last instance is gone
-        if !has_effect(engine_state, entity, effect.id()) {
-            if let Some(on_unapply) = &effect.on_unapply {
-                on_unapply(engine_state, entity);
-            }
+        let was_last = !has_effect(engine_state, entity, effect.id());
+        if (was_last || effect.stacking_policy == EffectStackingPolicy::Stack)
+            && let Some(on_unapply) = &effect.on_unapply
+        {
+            on_unapply(engine_state, entity, &effect_instance.modifier_source());
+        }
+        if was_last {
             update_granted_actions(engine_state, entity, effect, EffectPhase::Unapply);
         }
 

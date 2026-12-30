@@ -1,6 +1,7 @@
 use nat20_core::{
     components::{
         ability::Ability,
+        activity::ActivityStateTag,
         d20::{D20CheckKind, D20CheckOutcome, RollMode},
         health::life_state::LifeState,
         saving_throw::SavingThrowKind,
@@ -190,4 +191,34 @@ fn no_time_passes_while_waiting_for_a_reaction() {
     scenario.react("reactor").option_none().perform();
     let after = times(&scenario);
     assert!(after[0] > before[0] && after[1] > before[1]);
+}
+
+/// Movement isn't limited out of combat, but a Speed of 0 still is
+#[test]
+fn paralysis_stops_someone_walking() {
+    let mut scenario = Scenario::new();
+    scenario
+        .spawn_hero("fighter", "hero.fighter")
+        .position([0.0, 0.0, 0.0], true)
+        .spawn();
+    scenario
+        .probe("fighter")
+        .try_move_to([10.0, 0.0, 0.0])
+        .unwrap();
+    // The first one only gets them to the start of the path
+    for _ in 0..2 {
+        scenario.update(0.5);
+    }
+    scenario
+        .probe("fighter")
+        .assert_activity_state(ActivityStateTag::Moving)
+        .apply_effect("effect.condition.paralyzed");
+
+    let position = scenario.position("fighter");
+    assert!(position.x > 0.0);
+    scenario.update(0.5);
+    assert_eq!(scenario.position("fighter"), position);
+    scenario
+        .probe("fighter")
+        .assert_activity_state(ActivityStateTag::Idle);
 }

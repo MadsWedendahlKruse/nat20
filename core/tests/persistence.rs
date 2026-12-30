@@ -411,6 +411,31 @@ fn load_drops_missing_equipment(#[case] missing: &[&str]) {
     assert_replica_matches(&snapshot.into_replica().unwrap(), &scenario.engine_state);
 }
 
+/// Its modifiers are stored per instance rather than under the effect's id
+#[test]
+fn load_drops_missing_stacking_effect() {
+    let mut scenario = Scenario::new();
+    scenario.spawn_hero("fighter", "hero.fighter").spawn();
+    let speed = scenario.probe("fighter").movement_speed();
+    for _ in 0..2 {
+        scenario.probe("fighter").apply_effect("effect.dash");
+    }
+    assert_eq!(scenario.probe("fighter").total_movement(), speed * 3.0);
+
+    let Ok(SaveFileSource::String(json)) = scenario.save_to_target(SaveFileTarget::String) else {
+        panic!("Expected save file to be a string");
+    };
+    let json = json.replace("effect.dash", "effect.dash_is_missing");
+    scenario
+        .load_from_source(
+            SaveFileSource::String(json),
+            LoadPolicy::DropDroppable,
+            false,
+        )
+        .unwrap();
+    assert_eq!(scenario.probe("fighter").total_movement(), speed);
+}
+
 fn spawn_entity_and_save(scenario: &mut Scenario) -> (SaveFile, Entity) {
     scenario
         .spawn_hero("fighter", "hero.fighter")

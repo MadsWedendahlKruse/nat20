@@ -13,14 +13,17 @@ use nat20_core::{
         skill::{Skill, SkillSet},
         time::{EntityClock, TimeDuration, TurnBoundary},
     },
+    persistence::{engine::SaveFileTarget, registry::LoadPolicy},
     systems,
     test_utils::{
         players::HOST,
         scenario::{Operator, Scenario},
     },
 };
+use rstest::rstest;
 
 const RAY_OF_FROST: &str = "effect.spell.ray_of_frost";
+const DASH: &str = "effect.dash";
 
 fn spawn_wizard(scenario: &mut Scenario) {
     scenario
@@ -263,6 +266,44 @@ fn flat_bonuses_of_the_same_effect_do_not_add_up() {
     assert_ne!(without, with_one);
     scenario.probe("fighter").apply_effect(STEALTH_BONUS);
     assert_eq!(bonuses(&scenario), with_one);
+}
+
+/// Each instance only takes away its own, also after they've been saved
+#[rstest]
+fn modifiers_of_a_stacking_effect_add_up(#[values(false, true)] after_loading: bool) {
+    let mut scenario = Scenario::new();
+    scenario.spawn_hero("fighter", "hero.fighter").spawn();
+    let fighter = scenario.entity("fighter");
+    let speed = scenario.probe("fighter").movement_speed();
+
+    for dashes in 1..=2 {
+        scenario.probe("fighter").apply_effect(DASH);
+        assert_eq!(
+            scenario.probe("fighter").total_movement(),
+            speed * (1.0 + dashes as f32)
+        );
+    }
+
+    if after_loading {
+        let save = scenario.save_to_target(SaveFileTarget::String).unwrap();
+        scenario
+            .load_from_source(save, LoadPolicy::Strict, false)
+            .unwrap();
+    }
+
+    for dashes in [1, 0] {
+        let instance_id = systems::effects::effects(&scenario.engine_state.world, fighter)
+            .effects
+            .values()
+            .find(|instance| instance.effect_id == DASH.into())
+            .unwrap()
+            .instance_id;
+        systems::effects::remove_effect(&mut scenario.engine_state, fighter, &instance_id);
+        assert_eq!(
+            scenario.probe("fighter").total_movement(),
+            speed * (1.0 + dashes as f32)
+        );
+    }
 }
 
 #[test]

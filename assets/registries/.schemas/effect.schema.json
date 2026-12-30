@@ -789,6 +789,19 @@
                     ]
                 },
                 {
+                    "description": "Extra movement each turn, as a fraction of the creature's Speed",
+                    "type": "object",
+                    "properties": {
+                        "extra_movement": {
+                            "type": "number",
+                            "format": "float"
+                        }
+                    },
+                    "required": [
+                        "extra_movement"
+                    ]
+                },
+                {
                     "type": "object",
                     "properties": {
                         "temporary_hit_points": {
@@ -826,6 +839,11 @@
                     "description": "Each instance has its own applier, duration etc. and runs its own hooks, but they\nshare the modifiers and granted actions, so those don't add up",
                     "type": "string",
                     "const": "coexist"
+                },
+                {
+                    "description": "Like `Coexist`, but each instance adds its own modifiers, so they do add up. They\nstill share the granted actions",
+                    "type": "string",
+                    "const": "stack"
                 },
                 {
                     "description": "Starts over with the new instance",

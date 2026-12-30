@@ -51,6 +51,27 @@ fn fighter_action_surge() {
         .assert_resource("resource.fighter.action_surge", Operator::Equal(0));
 }
 
+/// Each Dash gives extra movement equal to the speed, which doesn't change itself
+#[test]
+fn dashing_twice_with_action_surge() {
+    let mut scenario = fighter_scenario(5);
+    let speed = scenario.probe("fighter").movement_speed();
+
+    scenario.probe("fighter").act("action.dash").perform();
+    assert_eq!(scenario.probe("fighter").total_movement(), speed * 2.0);
+
+    scenario
+        .probe("fighter")
+        .act("action.fighter.action_surge")
+        .perform();
+    scenario.probe("fighter").act("action.dash").perform();
+    assert_eq!(scenario.probe("fighter").total_movement(), speed * 3.0);
+    assert_eq!(scenario.probe("fighter").movement_speed(), speed);
+
+    scenario.probe("fighter").end_turn();
+    assert_eq!(scenario.probe("fighter").total_movement(), speed);
+}
+
 #[test]
 fn fighter_second_wind() {
     let mut scenario = fighter_scenario(5);

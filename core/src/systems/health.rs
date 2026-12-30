@@ -7,6 +7,7 @@ use crate::{
     components::{
         ability::{Ability, AbilityScoreMap},
         actions::action::ActionConditionResolution,
+        activity::ActivityState,
         d20::D20CheckDC,
         damage::{DamageMitigationResult, DamageResistances, DamageRollResult},
         health::{
@@ -196,6 +197,14 @@ pub fn damage(
         // those isn't losing concentration on them
         systems::spells::break_concentration(engine_state, target);
         systems::effects::remove_temporary_effects(engine_state, target);
+
+        // An action they've already started still has to finish, since it's what advances
+        // its execution, and someone who's been pushed still has to land
+        if let Ok(mut activity) = engine_state.world.get::<&mut ActivityState>(target)
+            && activity.is_moving()
+        {
+            activity.set_idle();
+        }
 
         // Unblock pending events waiting for the entity to act (if any)
         // TODO: I can't think of a scenario where this would happen, but I've got

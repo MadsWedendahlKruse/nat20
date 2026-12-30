@@ -430,8 +430,9 @@ fn move_new_position(
 
     if systems::combat::is_in_combat(&engine_state, entity) {
         let distance_moved = Length::new::<meter>((new_position - from_position).norm());
+        let cost = speed(engine_state, entity).movement_cost(distance_moved);
         systems::helpers::get_component_mut::<Speed>(&mut engine_state.world, entity)
-            .record_movement(distance_moved);
+            .use_movement(cost);
     }
 }
 

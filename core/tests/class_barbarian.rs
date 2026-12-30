@@ -611,19 +611,23 @@ fn instinctive_pounce() {
 
     enter_rage(&mut scenario);
 
-    // Instinctive Pounce adds half the base speed to the total speed when entering Rage
+    // Entering Rage with Instinctive Pounce gives extra movement equal to half the speed
     scenario
         .probe("barbarian")
         .assert_effect("effect.barbarian.rage")
         .assert_effect("effect.barbarian.instinctive_pounce_active")
-        .assert_movement_speed(Operator::Equal(base_speed + Length::new::<foot>(20.0)));
+        .assert_movement_speed(Operator::Equal(base_speed));
+    assert_eq!(
+        scenario.probe("barbarian").total_movement(),
+        base_speed * 1.5
+    );
 
-    // Speed disappears after the first turn
+    // It's gone after the first turn
     scenario.probe("barbarian").end_turn();
     scenario
         .probe("barbarian")
-        .assert_no_effect("effect.barbarian.instinctive_pounce_active")
-        .assert_movement_speed(Operator::Equal(base_speed));
+        .assert_no_effect("effect.barbarian.instinctive_pounce_active");
+    assert_eq!(scenario.probe("barbarian").total_movement(), base_speed);
 }
 
 fn brutal_strike_scenario(level: u8) -> Scenario {

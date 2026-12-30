@@ -128,20 +128,6 @@ impl EffectManager {
             .collect()
     }
 
-    pub fn apply(&self, state: &mut EngineState, entity: Entity, ctx: Option<&ActionContext>) {
-        self.for_each(
-            |effect| effect.on_apply.as_ref(),
-            |hook| hook(state, entity, ctx),
-        );
-    }
-
-    pub fn unapply(&self, state: &mut EngineState, entity: Entity) {
-        self.for_each(
-            |effect| effect.on_unapply.as_ref(),
-            |hook| hook(state, entity),
-        );
-    }
-
     pub fn armor_class(&self, engine_state: &EngineState, entity: Entity, ac: &mut ArmorClass) {
         self.for_each(
             |effect| effect.on_armor_class.as_ref(),
