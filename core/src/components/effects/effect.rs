@@ -139,9 +139,13 @@ impl IdProvider for Effect {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum EffectStackingPolicy {
+    /// Each instance has its own applier, duration etc. and runs its own hooks, but they
+    /// share the modifiers and granted actions, so those don't add up
     #[default]
-    Stack,
+    Coexist,
+    /// Starts over with the new instance
     Replace,
+    /// Keeps the instance that's already there
     RefreshDuration,
 }
 
@@ -494,6 +498,13 @@ fn repeat_apply_condition_callback() -> EventCallback {
 
         CallbackResult::None
     })
+}
+
+/// Whether an effect's modifiers and granted actions are being added or removed
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EffectPhase {
+    Apply,
+    Unapply,
 }
 
 /// Represents an action that is granted by an effect, such as a spell or a special action.

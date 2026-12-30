@@ -194,7 +194,7 @@
                     "$ref": "#/definitions/EffectStackingPolicy"
                 }
             ],
-            "default": "stack"
+            "default": "coexist"
         }
     },
     "required": [
@@ -821,11 +821,22 @@
         },
         "EffectStackingPolicy": {
             "description": "How to handle multiple instances of an effect with the same ID applied to\nthe same entity",
-            "type": "string",
-            "enum": [
-                "stack",
-                "replace",
-                "refresh_duration"
+            "oneOf": [
+                {
+                    "description": "Each instance has its own applier, duration etc. and runs its own hooks, but they\nshare the modifiers and granted actions, so those don't add up",
+                    "type": "string",
+                    "const": "coexist"
+                },
+                {
+                    "description": "Starts over with the new instance",
+                    "type": "string",
+                    "const": "replace"
+                },
+                {
+                    "description": "Keeps the instance that's already there",
+                    "type": "string",
+                    "const": "refresh_duration"
+                }
             ]
         },
         "EventKindTag": {

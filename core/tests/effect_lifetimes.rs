@@ -2,13 +2,22 @@ use std::time::Duration;
 
 use nat20_core::{
     components::{
+        ability::Ability,
+        actions::action::ActionMap,
         d20::{D20CheckKind, D20CheckOutcome},
-        damage::AttackSource,
-        id::EffectId,
+        damage::{AttackSource, DamageType},
+        health::hit_points::HitPoints,
+        id::{ActionId, EffectId},
+        modifier::Modifiable,
+        saving_throw::SavingThrowKind,
+        skill::{Skill, SkillSet},
         time::{EntityClock, TimeDuration, TurnBoundary},
     },
-    systems::{effects::extend_effect_duration, helpers::get_component},
-    test_utils::{players::HOST, scenario::Scenario},
+    systems,
+    test_utils::{
+        players::HOST,
+        scenario::{Operator, Scenario},
+    },
 };
 
 const RAY_OF_FROST: &str = "effect.spell.ray_of_frost";
@@ -62,8 +71,11 @@ fn a_round_takes_one_turn_for_every_participant() {
 
     let times = |scenario: &Scenario, boundary| {
         handles.map(|handle| {
-            get_component::<EntityClock>(&scenario.engine_state.world, scenario.entity(handle))
-                .time(boundary)
+            systems::helpers::get_component::<EntityClock>(
+                &scenario.engine_state.world,
+                scenario.entity(handle),
+            )
+            .time(boundary)
         })
     };
     for boundary in [TurnBoundary::Start, TurnBoundary::End] {
@@ -139,7 +151,7 @@ fn extending_a_permanent_effect_does_nothing() {
     scenario.probe("goblin").apply_effect(RAY_OF_FROST);
 
     let goblin = scenario.entity("goblin");
-    extend_effect_duration(
+    systems::effects::extend_effect_duration(
         &mut scenario.engine_state,
         goblin,
         &EffectId::from(RAY_OF_FROST),
@@ -147,4 +159,143 @@ fn extending_a_permanent_effect_does_nothing() {
     );
     wait_longer_than_a_turn(&mut scenario);
     scenario.probe("goblin").assert_effect(RAY_OF_FROST);
+}
+
+/// Both the Speed of 0 and the disabled action come from child effects
+#[test]
+fn held_until_the_last_of_two_hold_persons_ends() {
+    const HOLD_PERSON: &str = "effect.spell.hold_person";
+
+    let mut scenario = Scenario::new();
+    scenario.spawn_hero("target", "hero.fighter").spawn();
+    let speed = scenario.probe("target").movement_speed();
+    scenario.probe("target").d20_force_outcome(
+        D20CheckKind::SavingThrow(SavingThrowKind::Ability(Ability::Wisdom)),
+        D20CheckOutcome::Failure,
+    );
+    for (handle, x) in [("first", 2.0), ("second", -2.0)] {
+        scenario
+            .spawn_hero(handle, "hero.warlock")
+            .level(5)
+            .position([x, 0.0, 0.0], true)
+            .spawn();
+        scenario
+            .act(handle, "action.hold_person")
+            .target_entity("target")
+            .perform();
+    }
+    scenario
+        .probe("target")
+        .assert_effect_instances(HOLD_PERSON, 2);
+
+    let first = scenario.entity("first");
+    systems::spells::break_concentration(&mut scenario.engine_state, first);
+    scenario
+        .probe("target")
+        .assert_effect_instances(HOLD_PERSON, 1)
+        .assert_movement_speed(Operator::Equal(speed * 0.0))
+        .assert_action_unavailable("action.dash");
+
+    let second = scenario.entity("second");
+    systems::spells::break_concentration(&mut scenario.engine_state, second);
+    scenario
+        .probe("target")
+        .assert_no_effect(HOLD_PERSON)
+        .assert_movement_speed(Operator::Equal(speed))
+        .assert_action_available("action.dash");
+}
+
+#[test]
+fn granted_actions_stay_until_the_last_of_the_same_effect_ends() {
+    const RECKLESS_ATTACK: &str = "effect.barbarian.reckless_attack";
+    const ACTION: &str = "action.barbarian.reckless_attack";
+
+    let mut scenario = Scenario::new();
+    scenario.spawn_hero("fighter", "hero.fighter").spawn();
+    scenario
+        .probe("fighter")
+        .apply_effect(RECKLESS_ATTACK)
+        .apply_effect(RECKLESS_ATTACK)
+        .assert_effect_instances(RECKLESS_ATTACK, 2)
+        .assert_has_action(ACTION);
+
+    let fighter = scenario.entity("fighter");
+    let action_id = ActionId::from(ACTION);
+    assert_eq!(
+        systems::helpers::get_component::<ActionMap>(&scenario.engine_state.world, fighter)
+            [&action_id]
+            .len(),
+        systems::actions::get_action(&action_id)
+            .unwrap()
+            .contexts
+            .len()
+    );
+
+    let instances: Vec<_> = systems::effects::effects(&scenario.engine_state.world, fighter)
+        .iter()
+        .filter(|(_, effect)| effect.effect_id == EffectId::from(RECKLESS_ATTACK))
+        .map(|(id, _)| *id)
+        .collect();
+
+    systems::effects::remove_effect(&mut scenario.engine_state, fighter, &instances[0]);
+    scenario.probe("fighter").assert_has_action(ACTION);
+    systems::effects::remove_effect(&mut scenario.engine_state, fighter, &instances[1]);
+    scenario.probe("fighter").assert_no_action(ACTION);
+}
+
+#[test]
+fn flat_bonuses_of_the_same_effect_do_not_add_up() {
+    const STEALTH_BONUS: &str = "effect.item.armor_of_sneaking";
+
+    let mut scenario = Scenario::new();
+    scenario.spawn_hero("fighter", "hero.fighter").spawn();
+    let fighter = scenario.entity("fighter");
+    let bonuses = |scenario: &Scenario| {
+        systems::helpers::get_component::<SkillSet>(&scenario.engine_state.world, fighter)
+            .get(&Skill::Stealth)
+            .modifiers()
+            .clone()
+    };
+
+    let without = bonuses(&scenario);
+    scenario.probe("fighter").apply_effect(STEALTH_BONUS);
+    let with_one = bonuses(&scenario);
+    assert_ne!(without, with_one);
+    scenario.probe("fighter").apply_effect(STEALTH_BONUS);
+    assert_eq!(bonuses(&scenario), with_one);
+}
+
+#[test]
+fn casting_false_life_again_gives_new_temporary_hit_points() {
+    let mut scenario = Scenario::new();
+    spawn_wizard(&mut scenario);
+    let wizard = scenario.entity("wizard");
+    let temp_hp = |scenario: &Scenario| {
+        systems::helpers::get_component::<HitPoints>(&scenario.engine_state.world, wizard)
+            .temp()
+            .map_or(0, |temp| temp.amount())
+    };
+
+    let cast = |scenario: &mut Scenario| {
+        scenario
+            .probe("wizard")
+            .act("action.false_life")
+            .context_spell_level(1)
+            .perform();
+    };
+
+    cast(&mut scenario);
+    // The effect ends with the last of them
+    let all_but_one = temp_hp(&scenario) - 1;
+    scenario
+        .probe("wizard")
+        .damage(all_but_one, DamageType::Force);
+    assert_eq!(temp_hp(&scenario), 1);
+
+    wait_longer_than_a_turn(&mut scenario);
+    cast(&mut scenario);
+    assert!(temp_hp(&scenario) > 1);
+    scenario
+        .probe("wizard")
+        .assert_effect_instances("effect.false_life", 1);
 }

@@ -16,7 +16,7 @@ use crate::{
         effects::{
             effect::{
                 Effect, EffectEndCondition, EffectEntiyReference, EffectGrantedAction,
-                EffectInstance, EffectKind, EffectStackingPolicy,
+                EffectInstance, EffectKind, EffectPhase, EffectStackingPolicy,
             },
             hooks::{
                 ActionHook, ActionResultHook, ActionUsabilityHook, ArmorClassHook, AttackedHook,
@@ -165,6 +165,17 @@ pub struct EffectDefinition {
 impl From<EffectDefinition> for Effect {
     fn from(definition: EffectDefinition) -> Self {
         let effect_id = definition.id.clone();
+
+        let gives_temporary_hit_points = definition
+            .modifiers
+            .iter()
+            .any(|modifier| matches!(modifier, EffectModifier::TemporaryHitPoints { .. }));
+        assert!(
+            !gives_temporary_hit_points
+                || definition.stacking_policy == EffectStackingPolicy::Replace,
+            "{effect_id}: an effect that gives temporary hit points needs \"stacking_policy\": \
+             \"replace\", otherwise applying it again wouldn't give any"
+        );
 
         let mut effect = Effect::new(effect_id.clone(), definition.kind, definition.description);
         effect.replaces = definition.replaces;
@@ -435,12 +446,6 @@ pub enum EffectModifier {
         #[serde(default)]
         block_concentration: bool,
     },
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum EffectPhase {
-    Apply,
-    Unapply,
 }
 
 impl EffectModifier {
@@ -1617,5 +1622,29 @@ impl HookEffect<EffectLifetimeHook> for EffectLifetimeHookDefinition {
                 hook(engine_state, applier, target, effect_id, lifetime);
             }
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rstest::rstest;
+
+    #[rstest]
+    #[case::default(None)]
+    #[case::refresh_duration(Some("refresh_duration"))]
+    #[should_panic(expected = "needs \"stacking_policy\": \"replace\"")]
+    fn temporary_hit_points_without_replace_are_rejected(#[case] stacking_policy: Option<&str>) {
+        let mut definition = serde_json::json!({
+            "id": "nat20_core::effect.test",
+            "kind": "buff",
+            "description": "",
+            "modifiers": [{ "temporary_hit_points": "2d4" }]
+        });
+        if let Some(stacking_policy) = stacking_policy {
+            definition["stacking_policy"] = stacking_policy.into();
+        }
+        let definition: EffectDefinition = serde_json::from_value(definition).unwrap();
+        let _ = Effect::from(definition);
     }
 }

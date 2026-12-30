@@ -773,6 +773,7 @@ fn effects_follow_who_the_zone_affects() {
 #[test]
 fn overlapping_zones() {
     let mut scenario = cast_with_walker([6.0, 0.0, 0.0]);
+    let speed = scenario.probe("walker").movement_speed();
     scenario
         .spawn_hero("other", "hero.cleric")
         .level(5)
@@ -783,17 +784,12 @@ fn overlapping_zones() {
         .act("action.spirit_guardians")
         .perform();
     scenario.update(0.0);
-    scenario
-        .probe("walker")
-        .assert_effect_instances(HALF_SPEED, 1);
 
-    teleport(&mut scenario, "walker", [4.0, 0.0, 0.0]);
-    scenario
-        .probe("walker")
-        .assert_effect_instances(HALF_SPEED, 2);
-
-    teleport(&mut scenario, "walker", [6.0, 0.0, 0.0]);
-    scenario
-        .probe("walker")
-        .assert_effect_instances(HALF_SPEED, 1);
+    for (x, instances) in [(6.0, 1), (4.0, 2), (6.0, 1)] {
+        teleport(&mut scenario, "walker", [x, 0.0, 0.0]);
+        scenario
+            .probe("walker")
+            .assert_effect_instances(HALF_SPEED, instances)
+            .assert_movement_speed(Operator::Equal(speed / 2.0));
+    }
 }

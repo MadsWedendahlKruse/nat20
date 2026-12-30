@@ -9,8 +9,9 @@ use crate::{
         },
         effects::{
             effect::{
-                EffectGrantedAction, EffectInstance, EffectInstanceId, EffectInstanceTemplate,
-                EffectLifetimeTemplate, EffectStackingPolicy, EffectsMap,
+                Effect, EffectGrantedAction, EffectInstance, EffectInstanceId,
+                EffectInstanceTemplate, EffectLifetimeTemplate, EffectPhase, EffectStackingPolicy,
+                EffectsMap,
             },
             effect_manager::EffectManager,
         },
@@ -259,7 +260,7 @@ fn add_effect_instance(
         let effect = instance.effect();
 
         match instance.effect().stacking_policy {
-            EffectStackingPolicy::Stack => { /* Don't need to do anything here? */ }
+            EffectStackingPolicy::Coexist => {}
 
             EffectStackingPolicy::Replace => {
                 if has_effect(engine_state, entity, effect.id()) {
@@ -320,36 +321,58 @@ fn apply_and_replace(
         Vec::new()
     };
 
-    if let Some(on_apply) = &effect.on_apply {
-        on_apply(engine_state, entity, context);
+    // Every instance shares the effect's modifiers and actions, so only the first one
+    // adds them
+    if !has_effect(engine_state, entity, effect.id()) {
+        if let Some(on_apply) = &effect.on_apply {
+            on_apply(engine_state, entity, context);
+        }
+        update_granted_actions(engine_state, entity, effect, EffectPhase::Apply);
     }
 
+    replaced
+}
+
+fn update_granted_actions(
+    engine_state: &mut EngineState,
+    entity: Entity,
+    effect: &Effect,
+    phase: EffectPhase,
+) {
     for action in &effect.actions {
         debug!(
-            "Applying action granted by effect {:?} to entity {:?}: {:?}",
-            effect.id, entity, action
+            "{:?} action granted by effect {:?} to entity {:?}: {:?}",
+            phase, effect.id, entity, action
         );
 
         match action {
             EffectGrantedAction::Action { id } => {
-                // TODO: Might need some work under the hood
-                systems::actions::add_action(&mut engine_state.world, entity, id);
+                match phase {
+                    EffectPhase::Apply => {
+                        // TODO: Might need some work under the hood
+                        systems::actions::add_action(&mut engine_state.world, entity, id)
+                    }
+                    EffectPhase::Unapply => {
+                        systems::actions::remove_action(&mut engine_state.world, entity, id)
+                    }
+                }
             }
             EffectGrantedAction::Spell { id, level } => {
-                let _ = systems::spells::add_spell(
-                    engine_state,
-                    entity,
-                    id,
-                    &SpellSource::Granted {
-                        source: GrantedSpellSource::Effect(effect.id.clone()),
-                        level: *level,
-                    },
-                );
+                let source = SpellSource::Granted {
+                    source: GrantedSpellSource::Effect(effect.id.clone()),
+                    level: *level,
+                };
+                let _ = match phase {
+                    EffectPhase::Apply => {
+                        systems::spells::add_spell(engine_state, entity, id, &source)
+                    }
+                    EffectPhase::Unapply => {
+                        systems::spells::remove_spell(engine_state, entity, id, &source)
+                    }
+                };
             }
         }
     }
-
-    replaced
 }
 
 pub fn remove_effect(
@@ -367,32 +390,12 @@ pub fn remove_effect(
         && let Some(effect_instance) = effects.remove(instance_id)
     {
         let effect = effect_instance.effect();
-        if let Some(on_unapply) = &effect.on_unapply {
-            on_unapply(engine_state, entity);
-        }
-
-        for action in &effect.actions {
-            debug!(
-                "Removing action granted by effect {:?} from entity {:?}: {:?}",
-                effect.id, entity, action
-            );
-
-            match action {
-                EffectGrantedAction::Action { id } => {
-                    systems::actions::remove_action(&mut engine_state.world, entity, id);
-                }
-                EffectGrantedAction::Spell { id, level } => {
-                    let _ = systems::spells::remove_spell(
-                        engine_state,
-                        entity,
-                        id,
-                        &SpellSource::Granted {
-                            source: GrantedSpellSource::Effect(effect.id.clone()),
-                            level: *level,
-                        },
-                    );
-                }
+        // Likewise, they stay until the last instance is gone
+        if !has_effect(engine_state, entity, effect.id()) {
+            if let Some(on_unapply) = &effect.on_unapply {
+                on_unapply(engine_state, entity);
             }
+            update_granted_actions(engine_state, entity, effect, EffectPhase::Unapply);
         }
 
         engine_state

@@ -14,7 +14,7 @@ use nat20_core::{
         CallbackResult, EventCallback, EventFilter, EventKind, EventListener, ListenerSource,
     },
     persistence::engine::can_save,
-    systems::{self, combat::EndTurnError, helpers::get_component, movement::MovementError},
+    systems::{self, combat::EndTurnError, movement::MovementError},
     test_utils::{
         players::HOST,
         scenario::{Operator, Scenario},
@@ -235,8 +235,11 @@ fn fighter_failing_a_save_at_turn_end() -> Scenario {
 }
 
 fn time(scenario: &Scenario, handle: &str, boundary: TurnBoundary) -> Duration {
-    get_component::<EntityClock>(&scenario.engine_state.world, scenario.entity(handle))
-        .time(boundary)
+    systems::helpers::get_component::<EntityClock>(
+        &scenario.engine_state.world,
+        scenario.entity(handle),
+    )
+    .time(boundary)
 }
 
 #[rstest]

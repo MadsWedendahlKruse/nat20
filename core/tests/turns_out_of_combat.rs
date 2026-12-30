@@ -7,7 +7,7 @@ use nat20_core::{
         time::{EntityClock, TurnBoundary},
     },
     engine::event::{EventKind, EventKindTag},
-    systems::helpers::get_component,
+    systems,
     test_utils::scenario::{Operator, Scenario},
 };
 use rstest::rstest;
@@ -170,8 +170,11 @@ fn no_time_passes_while_waiting_for_a_reaction() {
     }
     let times = |scenario: &Scenario| {
         ["caster", "reactor"].map(|handle| {
-            get_component::<EntityClock>(&scenario.engine_state.world, scenario.entity(handle))
-                .time(TurnBoundary::Start)
+            systems::helpers::get_component::<EntityClock>(
+                &scenario.engine_state.world,
+                scenario.entity(handle),
+            )
+            .time(TurnBoundary::Start)
         })
     };
 
