@@ -14,7 +14,7 @@ use uom::si::{
 use crate::{
     components::actions::action::ActionContext,
     registry::serialize::{
-        parser::{Evaluable, EvaluableWithoutVariables, EvaluationError, IntExpression, Parser},
+        parser::{Evaluable, EvaluableWithoutVariables, EvaluationError, FloatExpression, Parser},
         schema::EXPRESSION_VARIABLES_DOC,
         variables::VariableMap,
     },
@@ -137,7 +137,7 @@ impl QuantityDimension for MassDim {
 pub struct QuantityExpressionDefinition<D: QuantityDimension> {
     pub raw: String,
     #[serde(skip)]
-    pub expression: IntExpression,
+    pub expression: FloatExpression,
     #[serde(skip)]
     pub unit_name: String,
     #[serde(skip)]
@@ -157,7 +157,7 @@ impl<D: QuantityDimension> schemars::JsonSchema for QuantityExpressionDefinition
         schemars::json_schema!({
             "type": "string",
             "description": format!(
-                "`<integer expression> <unit>` (e.g. `10 + spell_level ft` for a length) \
+                "`<expression> <unit>` (e.g. `10 + spell_level ft` or `7.5 ft` for a length) \
                  where the unit is one of {}. {}",
                 D::SCHEMA_UNITS, EXPRESSION_VARIABLES_DOC),
         })
@@ -176,7 +176,7 @@ impl<D: QuantityDimension> FromStr for QuantityExpressionDefinition<D> {
             .ok_or_else(|| format!("Expected '<expr> <unit>', got '{}'", trimmed))?;
 
         let mut parser = Parser::new(expr_str.trim());
-        let expression = parser.parse_int_expression()?;
+        let expression = parser.parse_numeric_expression()?;
 
         Ok(QuantityExpressionDefinition {
             raw: trimmed.to_string(),
@@ -219,7 +219,7 @@ impl<D: QuantityDimension> Evaluable for QuantityExpressionDefinition<D> {
     ) -> Result<D::Quantity, EvaluationError> {
         let scalar = self
             .expression
-            .evaluate(world, entity, action_context, variables)? as f32;
+            .evaluate(world, entity, action_context, variables)?;
 
         let quantity =
             D::make_quantity(scalar, &self.unit_name).map_err(EvaluationError::UnknownVariable)?; // or add a new error kind
@@ -230,7 +230,7 @@ impl<D: QuantityDimension> Evaluable for QuantityExpressionDefinition<D> {
 
 impl<D: QuantityDimension> QuantityExpressionDefinition<D> {
     pub fn evaluate_without_variables(&self) -> Result<D::Quantity, EvaluationError> {
-        let scalar = self.expression.evaluate_without_variables()? as f32;
+        let scalar = self.expression.evaluate_without_variables()?;
 
         let quantity =
             D::make_quantity(scalar, &self.unit_name).map_err(EvaluationError::UnknownVariable)?; // or add a new error kind
@@ -322,6 +322,18 @@ mod tests {
             .unwrap();
 
         assert_eq!(time.get::<minute>(), 6.0);
+    }
+
+    #[test]
+    fn quantities_can_have_decimals() {
+        for (expression, expected) in [("1.5 seconds", 1.5), ("1 / 2 min", 30.0)] {
+            let time = expression
+                .parse::<TimeExpressionDefinition>()
+                .unwrap()
+                .evaluate_without_variables()
+                .unwrap();
+            assert_eq!(time.get::<second>(), expected, "{expression}");
+        }
     }
 
     #[test]

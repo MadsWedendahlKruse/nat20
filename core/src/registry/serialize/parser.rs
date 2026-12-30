@@ -1,6 +1,7 @@
-use std::str::FromStr;
+use std::{any::type_name, str::FromStr};
 
 use hecs::{Entity, World};
+use num_traits::{AsPrimitive, Signed};
 use strum::Display;
 
 use crate::{
@@ -13,15 +14,19 @@ use crate::{
 };
 
 #[derive(Debug, Clone)]
-pub enum IntExpression {
-    Literal(i32),
+pub enum NumericExpression<T> {
+    Literal(T),
     Variable(String),
-    Add(Box<IntExpression>, Box<IntExpression>),
-    Subtract(Box<IntExpression>, Box<IntExpression>),
-    Multiply(Box<IntExpression>, Box<IntExpression>),
-    Divide(Box<IntExpression>, Box<IntExpression>),
-    Negate(Box<IntExpression>),
+    Add(Box<Self>, Box<Self>),
+    Subtract(Box<Self>, Box<Self>),
+    Multiply(Box<Self>, Box<Self>),
+    Divide(Box<Self>, Box<Self>),
+    Negate(Box<Self>),
 }
+
+/// Division rounds down like the rules do, e.g. for how cantrips scale
+pub type IntExpression = NumericExpression<i32>;
+pub type FloatExpression = NumericExpression<f32>;
 
 #[derive(Debug, Clone, Display)]
 pub enum EvaluationError {
@@ -48,8 +53,41 @@ pub trait EvaluableWithoutVariables {
     fn evaluate_without_variables(&self) -> Result<Self::Output, EvaluationError>;
 }
 
-impl Evaluable for IntExpression {
-    type Output = i32;
+impl<T: Signed + Copy> NumericExpression<T> {
+    fn evaluate_with(
+        &self,
+        variable: &dyn Fn(&str) -> Result<T, EvaluationError>,
+    ) -> Result<T, EvaluationError> {
+        match self {
+            Self::Literal(value) => Ok(*value),
+            Self::Variable(name) => variable(name),
+            Self::Add(left, right) => {
+                Ok(left.evaluate_with(variable)? + right.evaluate_with(variable)?)
+            }
+            Self::Subtract(left, right) => {
+                Ok(left.evaluate_with(variable)? - right.evaluate_with(variable)?)
+            }
+            Self::Multiply(left, right) => {
+                Ok(left.evaluate_with(variable)? * right.evaluate_with(variable)?)
+            }
+            Self::Divide(left, right) => {
+                let denominator = right.evaluate_with(variable)?;
+                if denominator.is_zero() {
+                    return Err(EvaluationError::DivisionByZero);
+                }
+                Ok(left.evaluate_with(variable)? / denominator)
+            }
+            Self::Negate(inner) => Ok(-inner.evaluate_with(variable)?),
+        }
+    }
+}
+
+impl<T> Evaluable for NumericExpression<T>
+where
+    T: Signed + Copy + 'static,
+    i32: AsPrimitive<T>,
+{
+    type Output = T;
 
     fn evaluate(
         &self,
@@ -57,67 +95,21 @@ impl Evaluable for IntExpression {
         entity: Entity,
         action_context: &ActionContext,
         variables: &VariableMap,
-    ) -> Result<i32, EvaluationError> {
-        match self {
-            IntExpression::Literal(value) => Ok(*value),
-            IntExpression::Variable(name) => {
-                let variable = variables
-                    .get(name.as_str())
-                    .ok_or_else(|| EvaluationError::UnknownVariable(name.clone()))?;
-
-                Ok((variable.value)(world, entity, action_context))
-            }
-            IntExpression::Add(left, right) => {
-                Ok(left.evaluate(world, entity, action_context, variables)?
-                    + right.evaluate(world, entity, action_context, variables)?)
-            }
-            IntExpression::Subtract(left, right) => {
-                Ok(left.evaluate(world, entity, action_context, variables)?
-                    - right.evaluate(world, entity, action_context, variables)?)
-            }
-            IntExpression::Multiply(left, right) => {
-                Ok(left.evaluate(world, entity, action_context, variables)?
-                    * right.evaluate(world, entity, action_context, variables)?)
-            }
-            IntExpression::Divide(left, right) => {
-                let denominator = right.evaluate(world, entity, action_context, variables)?;
-                if denominator == 0 {
-                    return Err(EvaluationError::DivisionByZero);
-                }
-                Ok(left.evaluate(world, entity, action_context, variables)? / denominator)
-            }
-            IntExpression::Negate(inner) => {
-                Ok(-inner.evaluate(world, entity, action_context, variables)?)
-            }
-        }
+    ) -> Result<T, EvaluationError> {
+        self.evaluate_with(&|name| {
+            let variable = variables
+                .get(name)
+                .ok_or_else(|| EvaluationError::UnknownVariable(name.to_string()))?;
+            Ok((variable.value)(world, entity, action_context).as_())
+        })
     }
 }
 
-impl EvaluableWithoutVariables for IntExpression {
-    type Output = i32;
+impl<T: Signed + Copy> EvaluableWithoutVariables for NumericExpression<T> {
+    type Output = T;
 
-    fn evaluate_without_variables(&self) -> Result<i32, EvaluationError> {
-        match self {
-            IntExpression::Literal(value) => Ok(*value),
-            IntExpression::Variable(name) => Err(EvaluationError::UnknownVariable(name.clone())),
-            IntExpression::Add(left, right) => {
-                Ok(left.evaluate_without_variables()? + right.evaluate_without_variables()?)
-            }
-            IntExpression::Subtract(left, right) => {
-                Ok(left.evaluate_without_variables()? - right.evaluate_without_variables()?)
-            }
-            IntExpression::Multiply(left, right) => {
-                Ok(left.evaluate_without_variables()? * right.evaluate_without_variables()?)
-            }
-            IntExpression::Divide(left, right) => {
-                let denominator = right.evaluate_without_variables()?;
-                if denominator == 0 {
-                    return Err(EvaluationError::DivisionByZero);
-                }
-                Ok(left.evaluate_without_variables()? / denominator)
-            }
-            IntExpression::Negate(inner) => Ok(-inner.evaluate_without_variables()?),
-        }
+    fn evaluate_without_variables(&self) -> Result<T, EvaluationError> {
+        self.evaluate_with(&|name| Err(EvaluationError::UnknownVariable(name.to_string())))
     }
 }
 
@@ -375,28 +367,21 @@ impl<'a> Parser<'a> {
         Ok(identifier)
     }
 
-    fn parse_integer(&mut self) -> Result<i32, String> {
+    fn parse_number<T: FromStr>(&mut self) -> Result<T, String> {
         self.consume_whitespace();
-        let mut number_string = String::new();
-
-        while let Some(character) = self.peek_char() {
-            if character.is_ascii_digit() {
-                number_string.push(self.next_char().unwrap());
-            } else {
-                break;
-            }
+        let start = self.position;
+        while matches!(self.peek_char(), Some(character) if character.is_ascii_digit() || character == '.')
+        {
+            self.next_char();
         }
 
-        if number_string.is_empty() {
-            return Err("Expected integer literal".to_string());
-        }
-
-        number_string
-            .parse::<i32>()
-            .map_err(|error| format!("Invalid integer literal: {}", error))
+        let number = &self.input[start..self.position];
+        number
+            .parse()
+            .map_err(|_| format!("'{}' is not a valid {}", number, type_name::<T>()))
     }
 
-    fn parse_factor(&mut self) -> Result<IntExpression, String> {
+    fn parse_factor<T: FromStr>(&mut self) -> Result<NumericExpression<T>, String> {
         self.consume_whitespace();
 
         if let Some(character) = self.peek_char() {
@@ -411,15 +396,15 @@ impl<'a> Parser<'a> {
                 '-' => {
                     self.next_char(); // consume '-'
                     let inner_expression = self.parse_factor()?;
-                    Ok(IntExpression::Negate(Box::new(inner_expression)))
+                    Ok(NumericExpression::Negate(Box::new(inner_expression)))
                 }
                 character if character.is_ascii_digit() => {
-                    let value = self.parse_integer()?;
-                    Ok(IntExpression::Literal(value))
+                    let value = self.parse_number()?;
+                    Ok(NumericExpression::Literal(value))
                 }
                 character if character.is_ascii_alphabetic() || character == '_' => {
                     let name = self.parse_identifier()?;
-                    Ok(IntExpression::Variable(name))
+                    Ok(NumericExpression::Variable(name))
                 }
                 _ => Err(format!("Unexpected character in factor: '{}'", character)),
             };
@@ -429,7 +414,7 @@ impl<'a> Parser<'a> {
     }
 
     /// term := factor (('*' | '/') factor)*
-    fn parse_term(&mut self) -> Result<IntExpression, String> {
+    fn parse_term<T: FromStr>(&mut self) -> Result<NumericExpression<T>, String> {
         let mut expression = self.parse_factor()?;
 
         loop {
@@ -448,8 +433,10 @@ impl<'a> Parser<'a> {
 
             let right_expression = self.parse_factor()?;
             expression = match operator {
-                '*' => IntExpression::Multiply(Box::new(expression), Box::new(right_expression)),
-                '/' => IntExpression::Divide(Box::new(expression), Box::new(right_expression)),
+                '*' => {
+                    NumericExpression::Multiply(Box::new(expression), Box::new(right_expression))
+                }
+                '/' => NumericExpression::Divide(Box::new(expression), Box::new(right_expression)),
                 _ => unreachable!(),
             };
         }
@@ -458,7 +445,7 @@ impl<'a> Parser<'a> {
     }
 
     /// expression := term (('+' | '-') term)*
-    fn parse_expression(&mut self) -> Result<IntExpression, String> {
+    fn parse_expression<T: FromStr>(&mut self) -> Result<NumericExpression<T>, String> {
         let mut expression = self.parse_term()?;
 
         loop {
@@ -477,8 +464,10 @@ impl<'a> Parser<'a> {
 
             let right_expression = self.parse_term()?;
             expression = match operator {
-                '+' => IntExpression::Add(Box::new(expression), Box::new(right_expression)),
-                '-' => IntExpression::Subtract(Box::new(expression), Box::new(right_expression)),
+                '+' => NumericExpression::Add(Box::new(expression), Box::new(right_expression)),
+                '-' => {
+                    NumericExpression::Subtract(Box::new(expression), Box::new(right_expression))
+                }
                 _ => unreachable!(),
             };
         }
@@ -501,7 +490,7 @@ impl<'a> Parser<'a> {
             }
             Some(character) if character.is_ascii_digit() => {
                 // Single integer literal
-                let value = self.parse_integer()?;
+                let value = self.parse_number()?;
                 Ok(IntExpression::Literal(value))
             }
             Some(character)
@@ -548,12 +537,12 @@ impl<'a> Parser<'a> {
         Ok(dice_expression)
     }
 
-    /// Parses a standalone integer expression and ensures there is no trailing junk.
-    pub fn parse_int_expression(&mut self) -> Result<IntExpression, String> {
+    /// Parses a standalone numeric expression and ensures there is no trailing junk.
+    pub fn parse_numeric_expression<T: FromStr>(&mut self) -> Result<NumericExpression<T>, String> {
         let expression = self.parse_expression()?;
         self.consume_whitespace();
         if !self.is_at_end() {
-            return Err("Unexpected characters after integer expression".to_string());
+            return Err("Unexpected characters after numeric expression".to_string());
         }
         Ok(expression)
     }
@@ -792,6 +781,51 @@ mod tests {
         let mut parser = Parser::new("1d6 + 1 lorem ipsum");
         let result = parser.parse_dice_expression();
         assert!(result.is_err());
+    }
+
+    #[test]
+    fn only_floats_have_decimals() {
+        for (expression, int, float) in [
+            ("7 / 2", Some(3), Some(3.5)),
+            ("7 / 2 * 2", Some(6), Some(7.0)),
+            ("1.5 * 2", None, Some(3.0)),
+            ("-0.25", None, Some(-0.25)),
+            ("1.2.3", None, None),
+        ] {
+            let evaluated_int = Parser::new(expression)
+                .parse_numeric_expression::<i32>()
+                .ok()
+                .map(|expression| expression.evaluate_without_variables().unwrap());
+            let evaluated_float = Parser::new(expression)
+                .parse_numeric_expression::<f32>()
+                .ok()
+                .map(|expression| expression.evaluate_without_variables().unwrap());
+            assert_eq!(evaluated_int, int, "{expression}");
+            assert_eq!(evaluated_float, float, "{expression}");
+        }
+    }
+
+    #[test]
+    fn dice_and_modifiers_cannot_have_decimals() {
+        for expression in ["1.5d6", "1d6.5", "1d6 + 1.5", "1.5"] {
+            let result = Parser::new(expression).parse_modifier_expression();
+            assert!(result.is_err(), "{expression}: {result:?}");
+        }
+    }
+
+    #[test]
+    fn division_by_zero_error() {
+        let expression = "1 / (2 - 2)";
+        let int = Parser::new(expression).parse_numeric_expression::<i32>();
+        let float = Parser::new(expression).parse_numeric_expression::<f32>();
+        assert!(matches!(
+            int.unwrap().evaluate_without_variables(),
+            Err(EvaluationError::DivisionByZero)
+        ));
+        assert!(matches!(
+            float.unwrap().evaluate_without_variables(),
+            Err(EvaluationError::DivisionByZero)
+        ));
     }
 
     fn variables() -> VariableMap {

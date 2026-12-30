@@ -1912,6 +1912,7 @@ dependencies = [
  "indexmap 2.14.0",
  "kinded",
  "mlua",
+ "num-traits",
  "obj-rs",
  "parry3d",
  "paste",

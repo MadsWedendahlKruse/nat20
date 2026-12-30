@@ -135,7 +135,7 @@ impl FromStr for IntExpressionDefinition {
 
     fn from_str(input: &str) -> Result<Self, Self::Err> {
         let mut parser = Parser::new(input);
-        let expression = parser.parse_int_expression()?;
+        let expression = parser.parse_numeric_expression()?;
         Ok(IntExpressionDefinition {
             raw: input.to_string(),
             expression,
