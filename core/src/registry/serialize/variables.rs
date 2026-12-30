@@ -117,7 +117,7 @@ pub static PARSER_VARIABLES: LazyLock<VariableMap> = LazyLock::new(|| {
 
     for ability in Ability::iter() {
         map.insert(
-            format!("{}.modifier", ability),
+            format!("{}.modifier", String::from(ability)),
             Variable::new(
                 move |world, entity, _| ability_modifier(world, entity, &ability),
                 move |_, _, _| ModifierSource::Ability(ability),

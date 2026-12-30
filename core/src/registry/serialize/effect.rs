@@ -78,7 +78,7 @@ impl From<TimeDurationDefinition> for TimeDuration {
     fn from(definition: TimeDurationDefinition) -> Self {
         match definition {
             TimeDurationDefinition::RealTime { time } => {
-                TimeDuration::from_seconds(time.evaluate_without_variables().unwrap().value)
+                TimeDuration::from_seconds(time.evaluate_constant().unwrap().value)
             }
             TimeDurationDefinition::Turns { turns } => TimeDuration::from_turns(turns),
             TimeDurationDefinition::Saved(duration) => duration.into(),
@@ -607,7 +607,7 @@ impl EffectModifier {
                         SpeedModifier::Flat(bonus) => {
                             speed.add_flat_modifier(
                                 source,
-                                bonus.evaluate_without_variables().unwrap().value,
+                                bonus.evaluate_constant().unwrap().value,
                             );
                         }
                         SpeedModifier::Multiplier(multiplier) => {
@@ -908,8 +908,7 @@ impl HookEffect<AttackedHook> for AttackedHookDefinition {
                             )
                             .unwrap();
 
-                            let max_distance =
-                                distance_expression.evaluate_without_variables().unwrap();
+                            let max_distance = distance_expression.evaluate_constant().unwrap();
 
                             if distance_between > max_distance {
                                 return;

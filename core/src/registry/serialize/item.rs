@@ -38,7 +38,7 @@ impl From<ItemDefinition> for Item {
             description: def.description,
             weight: def
                 .weight
-                .evaluate_without_variables()
+                .evaluate_constant()
                 .expect("Failed to evaluate weight expression"),
             value: def.value,
             rarity: def.rarity,

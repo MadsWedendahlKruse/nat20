@@ -36,7 +36,7 @@ impl From<SpeciesDefinition> for Species {
             subspecies: value.subspecies,
             creature_type: value.creature_type,
             size: value.size,
-            speed: Speed::new(value.speed.evaluate_without_variables().unwrap()),
+            speed: Speed::new(value.speed.evaluate_constant().unwrap()),
         }
     }
 }

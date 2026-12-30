@@ -54,9 +54,7 @@ use crate::{
         registry::{ActionsRegistry, ItemsRegistry},
         serialize::{
             modifier::SpeedModifier,
-            parser::{
-                Evaluable, EvaluableWithoutVariables, EvaluationError, ModifierExpression, Parser,
-            },
+            parser::{Evaluable, EvaluationError, ModifierExpression, Parser},
             quantity::TimeExpressionDefinition,
             variables::{PARSER_VARIABLES, VariableMap},
         },
@@ -477,7 +475,7 @@ fn parse_modifier(modifier: &str) -> Result<ModifierKind, LuaError> {
         .parse::<ModifierExpression>()
         .map_err(|e| LuaError::RuntimeError(format!("Failed to parse modifier expression: {e}")))
         .and_then(|modifier| {
-            modifier.evaluate_without_variables().map_err(|e| {
+            modifier.evaluate_constant().map_err(|e| {
                 LuaError::RuntimeError(format!("Failed to evaluate modifier expression: {e}"))
             })
         })
@@ -516,39 +514,14 @@ impl Evaluable for ModifierTable {
     }
 }
 
-impl EvaluableWithoutVariables for ModifierTable {
-    type Output = ModifierMap;
-
-    fn evaluate_without_variables(&self) -> Result<ModifierMap, EvaluationError> {
-        let mut map = ModifierMap::default();
-        for (source, modifier) in self {
-            let value = modifier.evaluate_without_variables()?;
-            map.add_modifier(source.clone(), value);
-        }
-        Ok(map)
-    }
-}
-
 fn parse_modifier_map(
     table: Table,
-    entity: ScriptEntity,
-    with_variables: bool,
+    world: &World,
+    entity: Entity,
 ) -> Result<ModifierMap, LuaError> {
-    let modifier_table = parse_modifier_table(table)?;
-    if with_variables {
-        modifier_table
-            .evaluate(
-                &World::default(),
-                entity.into(),
-                &ActionContext::default(),
-                &PARSER_VARIABLES,
-            )
-            .map_err(|e| LuaError::RuntimeError(format!("Failed to evaluate DC map: {e}")))
-    } else {
-        modifier_table
-            .evaluate_without_variables()
-            .map_err(|e| LuaError::RuntimeError(format!("Failed to evaluate DC map: {e}")))
-    }
+    parse_modifier_table(table)?
+        .evaluate(world, entity, &ActionContext::default(), &PARSER_VARIABLES)
+        .map_err(|e| LuaError::RuntimeError(format!("Failed to evaluate modifier table: {e}")))
 }
 
 impl UserData for D20CheckDC {
@@ -597,7 +570,7 @@ impl UserData for ModifierMap {
                 let modifier: ModifierExpression = value.parse()?;
                 this.add_modifier(
                     source,
-                    modifier.evaluate_without_variables().map_err(|e| {
+                    modifier.evaluate_constant().map_err(|e| {
                         LuaError::RuntimeError(format!(
                             "Failed to evaluate modifier expression: {e}"
                         ))
@@ -640,7 +613,7 @@ impl UserData for Speed {
                 let modifier: SpeedModifier = value.parse().map_err(LuaError::RuntimeError)?;
                 match modifier {
                     SpeedModifier::Flat(length) => {
-                        let length = length.evaluate_without_variables().map_err(|e| {
+                        let length = length.evaluate_constant().map_err(|e| {
                             LuaError::RuntimeError(format!(
                                 "Failed to evaluate length expression: {e}"
                             ))
@@ -1173,7 +1146,7 @@ impl UserData for EngineState {
             |_, this, (target, amount): (ScriptEntity, Table)| {
                 let target: Entity = target.into();
 
-                let healing_map = parse_modifier_map(amount, target.into(), true)?;
+                let healing_map = parse_modifier_map(amount, &this.world, target)?;
 
                 let healing = healing_map.evaluate();
 
@@ -1200,7 +1173,7 @@ impl UserData for EngineState {
                 let saving_throw = SavingThrowKind::from_str(&kind).map_err(|e| {
                     LuaError::RuntimeError(format!("Invalid saving throw kind '{kind}': {e}"))
                 })?;
-                let dc_map = parse_modifier_map(dc, entity.into(), true)?;
+                let dc_map = parse_modifier_map(dc, &this.world, entity.into())?;
 
                 let dc = D20CheckDC::SavingThrow {
                     saving_throw,
@@ -1373,7 +1346,7 @@ impl UserData for Lifetime {
         methods.add_method_mut("set_duration", |_, this, value: String| {
             let expression: TimeExpressionDefinition =
                 value.parse().map_err(LuaError::RuntimeError)?;
-            let time = expression.evaluate_without_variables().map_err(|e| {
+            let time = expression.evaluate_constant().map_err(|e| {
                 LuaError::RuntimeError(format!("Failed to evaluate time expression: {e}"))
             })?;
             if !matches!(this, Lifetime::TurnBoundary { .. }) {

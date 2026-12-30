@@ -14,7 +14,7 @@ use uom::si::{
 use crate::{
     components::actions::action::ActionContext,
     registry::serialize::{
-        parser::{Evaluable, EvaluableWithoutVariables, EvaluationError, FloatExpression, Parser},
+        parser::{Evaluable, EvaluationError, FloatExpression, Parser},
         schema::EXPRESSION_VARIABLES_DOC,
         variables::VariableMap,
     },
@@ -221,19 +221,17 @@ impl<D: QuantityDimension> Evaluable for QuantityExpressionDefinition<D> {
             .expression
             .evaluate(world, entity, action_context, variables)?;
 
-        let quantity =
-            D::make_quantity(scalar, &self.unit_name).map_err(EvaluationError::UnknownVariable)?; // or add a new error kind
+        let quantity = D::make_quantity(scalar, &self.unit_name).map_err(EvaluationError::Other)?;
 
         Ok(quantity)
     }
 }
 
 impl<D: QuantityDimension> QuantityExpressionDefinition<D> {
-    pub fn evaluate_without_variables(&self) -> Result<D::Quantity, EvaluationError> {
-        let scalar = self.expression.evaluate_without_variables()?;
+    pub fn evaluate_constant(&self) -> Result<D::Quantity, EvaluationError> {
+        let scalar = self.expression.evaluate_constant()?;
 
-        let quantity =
-            D::make_quantity(scalar, &self.unit_name).map_err(EvaluationError::UnknownVariable)?; // or add a new error kind
+        let quantity = D::make_quantity(scalar, &self.unit_name).map_err(EvaluationError::Other)?;
 
         Ok(quantity)
     }
@@ -330,7 +328,7 @@ mod tests {
             let time = expression
                 .parse::<TimeExpressionDefinition>()
                 .unwrap()
-                .evaluate_without_variables()
+                .evaluate_constant()
                 .unwrap();
             assert_eq!(time.get::<second>(), expected, "{expression}");
         }

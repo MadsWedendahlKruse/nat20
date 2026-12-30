@@ -30,8 +30,11 @@ pub type FloatExpression = NumericExpression<f32>;
 
 #[derive(Debug, Clone, Display)]
 pub enum EvaluationError {
+    #[strum(to_string = "Unknown variable '{0}'")]
     UnknownVariable(String),
+    #[strum(to_string = "Division by zero")]
     DivisionByZero,
+    #[strum(to_string = "{0}")]
     Other(String),
 }
 
@@ -47,13 +50,12 @@ pub trait Evaluable {
     ) -> Result<Self::Output, EvaluationError>;
 }
 
-pub trait EvaluableWithoutVariables {
-    type Output;
-
-    fn evaluate_without_variables(&self) -> Result<Self::Output, EvaluationError>;
-}
-
 impl<T: Signed + Copy> NumericExpression<T> {
+    /// Fails if there are any variables in the expression
+    pub fn evaluate_constant(&self) -> Result<T, EvaluationError> {
+        self.evaluate_with(&|name| Err(EvaluationError::UnknownVariable(name.to_string())))
+    }
+
     fn evaluate_with(
         &self,
         variable: &dyn Fn(&str) -> Result<T, EvaluationError>,
@@ -102,14 +104,6 @@ where
                 .ok_or_else(|| EvaluationError::UnknownVariable(name.to_string()))?;
             Ok((variable.value)(world, entity, action_context).as_())
         })
-    }
-}
-
-impl<T: Signed + Copy> EvaluableWithoutVariables for NumericExpression<T> {
-    type Output = T;
-
-    fn evaluate_without_variables(&self) -> Result<T, EvaluationError> {
-        self.evaluate_with(&|name| Err(EvaluationError::UnknownVariable(name.to_string())))
     }
 }
 
@@ -179,12 +173,10 @@ impl Evaluable for DiceExpression {
     }
 }
 
-impl EvaluableWithoutVariables for DiceExpression {
-    type Output = DiceSet;
-
-    fn evaluate_without_variables(&self) -> Result<DiceSet, EvaluationError> {
-        let count = self.count_expression.evaluate_without_variables()?;
-        let size = self.size_expression.evaluate_without_variables()?;
+impl DiceExpression {
+    pub fn evaluate_constant(&self) -> Result<DiceSet, EvaluationError> {
+        let count = self.count_expression.evaluate_constant()?;
+        let size = self.size_expression.evaluate_constant()?;
 
         Ok(DiceSet::from_str(format!("{}d{}", count, size).as_str()).unwrap())
     }
@@ -271,25 +263,21 @@ impl ModifierExpression {
         }
         Ok(modifiers)
     }
-}
 
-impl EvaluableWithoutVariables for ModifierExpression {
-    type Output = ModifierKind;
-
-    fn evaluate_without_variables(&self) -> Result<ModifierKind, EvaluationError> {
+    pub fn evaluate_constant(&self) -> Result<ModifierKind, EvaluationError> {
         match self {
             ModifierExpression::Int(int_expr) => {
-                let value = int_expr.evaluate_without_variables()?;
+                let value = int_expr.evaluate_constant()?;
                 Ok(ModifierKind::Flat(value))
             }
             ModifierExpression::Dice(dice_expr) => {
-                let dice_set = dice_expr.evaluate_without_variables()?;
+                let dice_set = dice_expr.evaluate_constant()?;
                 Ok(ModifierKind::Dice(dice_set))
             }
             ModifierExpression::Composite(expressions) => {
                 let mut modifier_source = ModifierKind::Composite(Vec::new());
                 for expr in expressions {
-                    let evaluated = expr.evaluate_without_variables()?;
+                    let evaluated = expr.evaluate_constant()?;
                     if let ModifierKind::Composite(ref mut vec) = modifier_source {
                         vec.push(evaluated);
                     }
@@ -795,11 +783,11 @@ mod tests {
             let evaluated_int = Parser::new(expression)
                 .parse_numeric_expression::<i32>()
                 .ok()
-                .map(|expression| expression.evaluate_without_variables().unwrap());
+                .map(|expression| expression.evaluate_constant().unwrap());
             let evaluated_float = Parser::new(expression)
                 .parse_numeric_expression::<f32>()
                 .ok()
-                .map(|expression| expression.evaluate_without_variables().unwrap());
+                .map(|expression| expression.evaluate_constant().unwrap());
             assert_eq!(evaluated_int, int, "{expression}");
             assert_eq!(evaluated_float, float, "{expression}");
         }
@@ -814,16 +802,31 @@ mod tests {
     }
 
     #[test]
+    fn unknown_variable_error_names_the_variable() {
+        let error = Parser::new("1d4 + wisdom.modifer")
+            .parse_modifier_expression()
+            .unwrap()
+            .evaluate(
+                &World::new(),
+                Entity::DANGLING,
+                &ActionContext::default(),
+                &variables(),
+            )
+            .unwrap_err();
+        assert_eq!(error.to_string(), "Unknown variable 'wisdom.modifer'");
+    }
+
+    #[test]
     fn division_by_zero_error() {
         let expression = "1 / (2 - 2)";
         let int = Parser::new(expression).parse_numeric_expression::<i32>();
         let float = Parser::new(expression).parse_numeric_expression::<f32>();
         assert!(matches!(
-            int.unwrap().evaluate_without_variables(),
+            int.unwrap().evaluate_constant(),
             Err(EvaluationError::DivisionByZero)
         ));
         assert!(matches!(
-            float.unwrap().evaluate_without_variables(),
+            float.unwrap().evaluate_constant(),
             Err(EvaluationError::DivisionByZero)
         ));
     }

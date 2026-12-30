@@ -98,13 +98,13 @@ impl TryFrom<WalkingSpeedDefinition> for WalkingSpeed {
         let reference_movement = definition
             .reference
             .movement
-            .evaluate_without_variables()
-            .map_err(|error| format!("Invalid walking speed movement: {error:?}"))?;
+            .evaluate_constant()
+            .map_err(|error| format!("Invalid walking speed movement: {error}"))?;
         let reference_speed = definition
             .reference
             .speed
-            .evaluate_without_variables()
-            .map_err(|error| format!("Invalid walking speed: {error:?}"))?;
+            .evaluate_constant()
+            .map_err(|error| format!("Invalid walking speed: {error}"))?;
         let exponent = definition.exponent;
 
         if reference_movement.value <= 0.0 || reference_speed.value <= 0.0 || exponent < 0.0 {

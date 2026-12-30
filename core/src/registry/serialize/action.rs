@@ -280,10 +280,10 @@ impl From<PayloadDeliveryDefinition> for PayloadDelivery {
             } => PayloadDelivery::Projectile {
                 trajectory: match trajectory {
                     TrajectoryTemplateDefinition::Ray => ProjectileTrajectory::Ray {
-                        velocity: velocity.evaluate_without_variables().unwrap(),
+                        velocity: velocity.evaluate_constant().unwrap(),
                     },
                     TrajectoryTemplateDefinition::Parabola => ProjectileTrajectory::Parabola {
-                        launch_velocity: velocity.evaluate_without_variables().unwrap(),
+                        launch_velocity: velocity.evaluate_constant().unwrap(),
                     },
                 },
             },

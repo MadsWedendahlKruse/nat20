@@ -353,7 +353,7 @@ function EngineState:add_resource(entity, resource_id, amount, source) end
 --- Note that the callback runs immediately and inline, before this function returns.
 ---@param entity ScriptEntity
 ---@param saving_throw string  -- "constitution" | "dexterity" | "death" | ...
----@param dc table
+---@param dc table<string, string|integer>  -- source to expression, e.g. { ["wisdom"] = "8 + wisdom.modifier" } (evaluated for `entity`)
 ---@param callback fun(engine_state: EngineState, success: boolean, result: D20CheckResult)
 function EngineState:saving_throw(entity, saving_throw, dc, callback) end
 
@@ -452,7 +452,7 @@ function EngineState:effect_remaining_duration(entity, effect_id) end
 function EngineState:extend_effect_duration(entity, effect_id, turns) end
 
 ---@param target ScriptEntity
----@param amount table
+---@param amount table<string, string|integer>  -- source to expression, e.g. { ["wisdom"] = "wisdom.modifier" } (evaluated for `target`)
 function EngineState:heal(target, amount) end
 
 ------------------------------------------------------------

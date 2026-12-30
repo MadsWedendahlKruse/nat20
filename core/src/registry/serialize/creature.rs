@@ -84,7 +84,7 @@ impl From<MonsterDefinition> for Monster {
             HitPoints::new(def.hit_points),
             def.size,
             def.creature_type,
-            Speed::new(def.speed.evaluate_without_variables().expect(&format!(
+            Speed::new(def.speed.evaluate_constant().expect(&format!(
                 "Failed to evaluate speed expression for monster {}",
                 def.id
             ))),

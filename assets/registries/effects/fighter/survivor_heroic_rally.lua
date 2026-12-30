@@ -7,7 +7,7 @@ local function turn_start_hook(engine_state, entity)
             entity,
             {
                 ["base"] = "5",
-                ["constitution"] = engine_state:ability_modifier(entity, "constitution").total,
+                ["constitution"] = "constitution.modifier",
             }
         )
     end
