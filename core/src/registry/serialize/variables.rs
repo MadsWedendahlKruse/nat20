@@ -115,6 +115,11 @@ fn spellcasting_ability(world: &World, entity: Entity, context: &ActionContext) 
 mod tests {
     use rstest::rstest;
 
+    use crate::registry::{
+        registry::{REGISTRIES, RegistryError},
+        registry_reference::{RegistryReference, record_references_scoped},
+    };
+
     use super::*;
 
     #[rstest]
@@ -139,5 +144,30 @@ mod tests {
             name.parse::<Variable>(),
             Err(format!("Unknown variable '{name}'"))
         );
+    }
+
+    #[test]
+    fn unknown_classes_are_missing_references() {
+        let (variable, references) =
+            record_references_scoped(|| "class.figter.level".parse::<Variable>());
+        assert!(variable.is_ok());
+
+        let mut errors = Vec::new();
+        REGISTRIES.validate_registry_references(&mut errors, &references);
+        let [
+            RegistryError::MissingRegistryEntry {
+                reference,
+                suggestion,
+                ..
+            },
+        ] = errors.as_slice()
+        else {
+            panic!("Expected one missing entry, found {errors:?}");
+        };
+        assert_eq!(
+            *reference,
+            RegistryReference::Class(ClassId::new("nat20_core", "class.figter"))
+        );
+        assert_eq!(suggestion.as_deref(), Some("nat20_core::class.fighter"));
     }
 }
