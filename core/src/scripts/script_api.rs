@@ -51,12 +51,12 @@ use crate::{
         event::{Event, EventKind},
     },
     registry::{
-        registry::{ActionsRegistry, ItemsRegistry},
+        registry::{ActionsRegistry, ItemsRegistry, REGISTRIES, RegistryError},
+        registry_reference::record_references_scoped,
         serialize::{
             modifier::SpeedModifier,
             parser::{Evaluable, EvaluationError, ModifierExpression, Parser},
             quantity::TimeExpressionDefinition,
-            variables::{PARSER_VARIABLES, VariableMap},
         },
     },
     systems,
@@ -99,9 +99,21 @@ impl FromStr for ModifierExpression {
     type Err = LuaError;
 
     fn from_str(s: &str) -> Result<Self, Self::Err> {
-        Parser::new(s).parse_modifier_expression().map_err(|e| {
-            LuaError::RuntimeError(format!("Failed to parse modifier expression: {e}"))
-        })
+        let (expression, references) = record_references_scoped(|| {
+            Parser::new(s).parse_modifier_expression().map_err(|e| {
+                LuaError::RuntimeError(format!("Failed to parse modifier expression: {e}"))
+            })
+        });
+
+        // For JSON this is done when loading the registries
+        let mut errors = Vec::new();
+        REGISTRIES.validate_registry_references(&mut errors, &references);
+        if !errors.is_empty() {
+            return Err(LuaError::RuntimeError(
+                RegistryError::Many(errors).to_string(),
+            ));
+        }
+        expression
     }
 }
 
@@ -503,11 +515,10 @@ impl Evaluable for ModifierTable {
         world: &World,
         entity: Entity,
         action_context: &ActionContext,
-        variables: &VariableMap,
     ) -> Result<ModifierMap, EvaluationError> {
         let mut map = ModifierMap::default();
         for (source, modifier) in self {
-            let value = modifier.evaluate(world, entity, action_context, variables)?;
+            let value = modifier.evaluate(world, entity, action_context)?;
             map.add_modifier(source.clone(), value);
         }
         Ok(map)
@@ -520,7 +531,7 @@ fn parse_modifier_map(
     entity: Entity,
 ) -> Result<ModifierMap, LuaError> {
     parse_modifier_table(table)?
-        .evaluate(world, entity, &ActionContext::default(), &PARSER_VARIABLES)
+        .evaluate(world, entity, &ActionContext::default())
         .map_err(|e| LuaError::RuntimeError(format!("Failed to evaluate modifier table: {e}")))
 }
 

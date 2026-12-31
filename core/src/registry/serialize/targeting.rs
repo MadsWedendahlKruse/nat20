@@ -33,7 +33,6 @@ use crate::{
             AngleExpressionDefinition, LengthExpressionDefinition, VelocityExpressionDefinition,
         },
         schema::{EXPRESSION_VARIABLES_DOC, impl_string_schema},
-        variables::{PARSER_VARIABLES, VariableMap},
     },
     systems,
 };
@@ -124,9 +123,8 @@ impl Evaluable for IntExpressionDefinition {
         world: &World,
         entity: Entity,
         context: &ActionContext,
-        variables: &VariableMap,
     ) -> Result<i32, EvaluationError> {
-        self.expression.evaluate(world, entity, context, variables)
+        self.expression.evaluate(world, entity, context)
     }
 }
 
@@ -205,32 +203,31 @@ impl Evaluable for AreaShapeDefinition {
         world: &World,
         entity: Entity,
         context: &ActionContext,
-        variables: &VariableMap,
     ) -> Result<AreaShape, EvaluationError> {
         match self {
             AreaShapeDefinition::Cone {
                 angle,
                 length: radius,
             } => Ok(AreaShape::Cone {
-                angle: angle.evaluate(world, entity, context, variables)?,
-                length: radius.evaluate(world, entity, context, variables)?,
+                angle: angle.evaluate(world, entity, context)?,
+                length: radius.evaluate(world, entity, context)?,
             }),
             AreaShapeDefinition::Sphere { radius } => Ok(AreaShape::Sphere {
-                radius: radius.evaluate(world, entity, context, variables)?,
+                radius: radius.evaluate(world, entity, context)?,
             }),
             AreaShapeDefinition::Cube { side } => Ok(AreaShape::Cube {
-                side_length: side.evaluate(world, entity, context, variables)?,
+                side_length: side.evaluate(world, entity, context)?,
             }),
             AreaShapeDefinition::Cylinder { radius, height } => Ok(AreaShape::Cylinder {
-                radius: radius.evaluate(world, entity, context, variables)?,
-                height: height.evaluate(world, entity, context, variables)?,
+                radius: radius.evaluate(world, entity, context)?,
+                height: height.evaluate(world, entity, context)?,
             }),
             AreaShapeDefinition::Line { length, width } => Ok(AreaShape::Line {
-                length: length.evaluate(world, entity, context, variables)?,
-                width: width.evaluate(world, entity, context, variables)?,
+                length: length.evaluate(world, entity, context)?,
+                width: width.evaluate(world, entity, context)?,
             }),
             AreaShapeDefinition::Emmanation { radius } => Ok(AreaShape::Emmanation {
-                radius: radius.evaluate(world, entity, context, variables)?,
+                radius: radius.evaluate(world, entity, context)?,
             }),
             AreaShapeDefinition::Actor => {
                 let Some(actor_shape) = systems::geometry::get_shape(world, entity) else {
@@ -277,7 +274,6 @@ impl Evaluable for TargetingKindDefinition {
         world: &World,
         entity: Entity,
         context: &ActionContext,
-        variables: &VariableMap,
     ) -> Result<TargetingKind, EvaluationError> {
         match self {
             TargetingKindDefinition::SelfTarget => Ok(TargetingKind::SelfTarget),
@@ -286,9 +282,7 @@ impl Evaluable for TargetingKindDefinition {
                 max_targets,
                 allow_duplicates,
             } => {
-                let value = max_targets
-                    .expression
-                    .evaluate(world, entity, context, variables)?;
+                let value = max_targets.expression.evaluate(world, entity, context)?;
 
                 Ok(TargetingKind::Multiple {
                     max_targets: value.max(0) as usize,
@@ -300,7 +294,7 @@ impl Evaluable for TargetingKindDefinition {
                 fixed_on_actor,
                 filters,
             } => Ok(TargetingKind::Area {
-                shape: shape.evaluate(world, entity, context, variables)?,
+                shape: shape.evaluate(world, entity, context)?,
                 fixed_on_actor: *fixed_on_actor,
                 filters: filters.iter().map(|f| f.clone().into()).collect(),
             }),
@@ -435,14 +429,13 @@ impl Evaluable for LineOfSightTrajectoryDefinition {
         world: &World,
         entity: Entity,
         context: &ActionContext,
-        variables: &VariableMap,
     ) -> Result<LineOfSightTrajectory, EvaluationError> {
         match self {
             LineOfSightTrajectoryDefinition::Ignore => Ok(LineOfSightTrajectory::Ignore),
             LineOfSightTrajectoryDefinition::Ray => Ok(LineOfSightTrajectory::Ray),
             LineOfSightTrajectoryDefinition::Parabola { launch_velocity } => {
                 Ok(LineOfSightTrajectory::Parabola {
-                    launch_velocity: launch_velocity.evaluate(world, entity, context, variables)?,
+                    launch_velocity: launch_velocity.evaluate(world, entity, context)?,
                 })
             }
         }
@@ -468,7 +461,6 @@ impl Evaluable for LineOfSightExtentTemplateDefinition {
         world: &World,
         entity: Entity,
         context: &ActionContext,
-        variables: &VariableMap,
     ) -> Result<LineOfSightExtentTemplate, EvaluationError> {
         match self {
             LineOfSightExtentTemplateDefinition::Point => Ok(LineOfSightExtentTemplate::Point),
@@ -476,7 +468,7 @@ impl Evaluable for LineOfSightExtentTemplateDefinition {
                 shape,
                 fixed_on_actor,
             } => Ok(LineOfSightExtentTemplate::Shape {
-                shape: shape.evaluate(world, entity, context, variables)?,
+                shape: shape.evaluate(world, entity, context)?,
                 fixed_on_actor: *fixed_on_actor,
             }),
         }
@@ -498,13 +490,10 @@ impl Evaluable for LineOfSightDefinition {
         world: &World,
         entity: Entity,
         context: &ActionContext,
-        variables: &VariableMap,
     ) -> Result<LineOfSight, EvaluationError> {
         Ok(LineOfSight {
-            trajectory: self
-                .trajectory
-                .evaluate(world, entity, context, variables)?,
-            extent: self.extent.evaluate(world, entity, context, variables)?,
+            trajectory: self.trajectory.evaluate(world, entity, context)?,
+            extent: self.extent.evaluate(world, entity, context)?,
         })
     }
 }
@@ -524,19 +513,19 @@ impl TargetingContextDefinition {
             move |world: &World, entity: Entity, action_context: &ActionContext| {
                 let range = definition
                     .range
-                    .evaluate(world, entity, action_context, &PARSER_VARIABLES)
+                    .evaluate(world, entity, action_context)
                     .unwrap();
                 let range = TargetingRange::new::<meter>(range.get::<meter>());
 
                 TargetingContext {
                     kind: definition
                         .kind
-                        .evaluate(world, entity, action_context, &PARSER_VARIABLES)
+                        .evaluate(world, entity, action_context)
                         .unwrap(),
                     range,
                     line_of_sight: definition
                         .line_of_sight
-                        .evaluate(world, entity, action_context, &PARSER_VARIABLES)
+                        .evaluate(world, entity, action_context)
                         .unwrap(),
                     allowed_entities: definition
                         .allowed_targets

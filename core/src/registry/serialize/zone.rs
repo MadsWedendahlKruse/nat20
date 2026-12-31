@@ -17,7 +17,6 @@ use crate::{
         },
         parser::Evaluable,
         targeting::{AreaShapeDefinition, EntityFilterDefinition},
-        variables::PARSER_VARIABLES,
     },
 };
 
@@ -100,7 +99,7 @@ impl From<ZoneDefinition> for Zone {
             id: value.id,
             shape: Arc::new(move |world, entity, action_context| {
                 shape
-                    .evaluate(world, entity, action_context, &PARSER_VARIABLES)
+                    .evaluate(world, entity, action_context)
                     .expect("Failed to evaluate zone shape")
             }),
             allowed_entities: value.allowed_targets.into_iter().map(Into::into).collect(),

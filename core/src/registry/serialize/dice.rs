@@ -16,7 +16,6 @@ use crate::{
     registry::serialize::{
         parser::Parser,
         schema::{EXPRESSION_VARIABLES_DOC, impl_string_schema},
-        variables::PARSER_VARIABLES,
     },
     systems,
 };
@@ -79,25 +78,22 @@ impl FromStr for DamageEquation {
             return Err(format!("Invalid damage formula: {}", s));
         }
         let dice_part = parts[0];
-        let damage_type: DamageType = serde_plain::from_str(parts[1]).unwrap();
+        let invalid = |error: String| format!("Invalid damage formula '{s}': {error}");
+        let damage_type: DamageType =
+            serde_plain::from_str(parts[1]).map_err(|error| invalid(error.to_string()))?;
+        let modifier_expression = Parser::new(dice_part)
+            .parse_modifier_expression()
+            .map_err(invalid)?;
 
-        if let Ok(modifier_expression) = Parser::new(dice_part).parse_modifier_expression() {
-            let function = Arc::new(
-                move |world: &World, entity: Entity, action_context: &ActionContext| {
-                    let damage = modifier_expression
-                        .evaluate_by_source(world, entity, action_context, &PARSER_VARIABLES)
-                        .unwrap();
-                    DamageRoll::new(damage, damage_type)
-                },
-            );
-
-            return Ok(DamageEquation {
-                raw: s.to_string(),
-                function,
-            });
-        }
-
-        Err(format!("Unknown damage formula: {}", s))
+        Ok(DamageEquation {
+            raw: s.to_string(),
+            function: Arc::new(move |world, entity, action_context| {
+                let damage = modifier_expression
+                    .evaluate_by_source(world, entity, action_context)
+                    .unwrap();
+                DamageRoll::new(damage, damage_type)
+            }),
+        })
     }
 }
 
@@ -134,22 +130,18 @@ impl FromStr for HealEquation {
     fn from_str(s: &str) -> Result<Self, Self::Err> {
         // Example format: "(1d8 + spell_level)"
 
-        if let Ok(modifier_expression) = Parser::new(s).parse_modifier_expression() {
-            let function = Arc::new(
-                move |world: &World, entity: Entity, action_context: &ActionContext| {
-                    modifier_expression
-                        .evaluate_by_source(world, entity, action_context, &PARSER_VARIABLES)
-                        .unwrap()
-                },
-            );
+        let modifier_expression = Parser::new(s)
+            .parse_modifier_expression()
+            .map_err(|error| format!("Invalid heal formula '{s}': {error}"))?;
 
-            return Ok(HealEquation {
-                raw: s.to_string(),
-                function,
-            });
-        }
-
-        Err(format!("Unknown heal formula: {}", s))
+        Ok(HealEquation {
+            raw: s.to_string(),
+            function: Arc::new(move |world, entity, action_context| {
+                modifier_expression
+                    .evaluate_by_source(world, entity, action_context)
+                    .unwrap()
+            }),
+        })
     }
 }
 

@@ -28,7 +28,6 @@ use crate::{
             reaction::{ReactionBodyDefinition, ReactionTriggerDefinition},
             script,
             targeting::{AreaShapeDefinition, TargetingDefinition, TargetingKindDefinition},
-            variables::{PARSER_VARIABLES, VariableMap},
         },
     },
     systems::{self, geometry::DisplacementTemplate},
@@ -311,17 +310,16 @@ impl Evaluable for DisplacementTemplateDefinition {
         world: &World,
         entity: Entity,
         action_context: &ActionContext,
-        variables: &VariableMap,
     ) -> Result<Self::Output, EvaluationError> {
         match self {
             DisplacementTemplateDefinition::Teleport => Ok(DisplacementTemplate::Teleport),
 
             DisplacementTemplateDefinition::Push { distance } => Ok(DisplacementTemplate::Push {
-                distance: distance.evaluate(world, entity, action_context, variables)?,
+                distance: distance.evaluate(world, entity, action_context)?,
             }),
 
             DisplacementTemplateDefinition::Pull { distance } => Ok(DisplacementTemplate::Pull {
-                distance: distance.evaluate(world, entity, action_context, variables)?,
+                distance: distance.evaluate(world, entity, action_context)?,
             }),
         }
     }
@@ -388,7 +386,7 @@ impl From<ActionPayloadComponentDefinition> for ActionPayloadComponent {
                 ActionPayloadComponent::Displacement(Arc::new(
                     move |world, entity, action_context| {
                         displacement
-                            .evaluate(world, entity, action_context, &PARSER_VARIABLES)
+                            .evaluate(world, entity, action_context)
                             .unwrap()
                     },
                 ))
@@ -423,9 +421,7 @@ impl From<PhaseTargetsDefinition> for PhaseTargets {
             PhaseTargetsDefinition::Inherited => PhaseTargets::Inherited,
             PhaseTargetsDefinition::Shape(shape) => {
                 PhaseTargets::Shape(Arc::new(move |world, entity, action_context| {
-                    shape
-                        .evaluate(world, entity, action_context, &PARSER_VARIABLES)
-                        .unwrap()
+                    shape.evaluate(world, entity, action_context).unwrap()
                 }))
             }
             PhaseTargetsDefinition::Actor => PhaseTargets::Actor,

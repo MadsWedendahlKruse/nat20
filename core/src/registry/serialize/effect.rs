@@ -893,22 +893,24 @@ impl HookEffect<AttackedHook> for AttackedHookDefinition {
                 Arc::new({
                     let modifier = modifier.clone();
                     let attacked_by = *attacked_by;
-                    let distance = distance.clone();
+                    let max_distance = distance.as_ref().map(|distance| {
+                        distance
+                            .evaluate_constant()
+                            .unwrap_or_else(|error| panic!("{effect}: invalid distance: {error}"))
+                    });
 
                     move |engine_state: &EngineState,
                           effect: &EffectInstance,
                           victim: Entity,
                           attacker: Entity,
                           check: &mut D20Check| {
-                        if let Some(distance_expression) = &distance {
+                        if let Some(max_distance) = max_distance {
                             let distance_between = systems::geometry::distance_between_entities(
                                 &engine_state.world,
                                 victim,
                                 attacker,
                             )
                             .unwrap();
-
-                            let max_distance = distance_expression.evaluate_constant().unwrap();
 
                             if distance_between > max_distance {
                                 return;

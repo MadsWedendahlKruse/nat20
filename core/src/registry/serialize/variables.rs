@@ -1,55 +1,98 @@
 use std::{
-    collections::HashMap,
-    sync::{Arc, LazyLock},
+    fmt::{self, Display},
+    str::FromStr,
 };
 
 use hecs::{Entity, World};
-use strum::IntoEnumIterator;
 
 use crate::{
     components::{
         ability::{Ability, AbilityScoreMap},
         actions::action::ActionContext,
+        id::ClassId,
         level::CharacterLevels,
         modifier::ModifierSource,
         spells::spellbook::Spellbook,
     },
-    registry::registry::ClassesRegistry,
     systems,
 };
 
-pub type VariableFunction = dyn Fn(&World, Entity, &ActionContext) -> i32 + Send + Sync;
+/// Something an expression can refer to by name. Whether the class of a `ClassLevel`
+/// exists is checked along with every other reference to the registry.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Variable {
+    SpellLevel,
+    CasterLevel,
+    CharacterLevel,
+    ClassLevel(ClassId),
+    AbilityModifier(Ability),
+    SpellcastingAbilityModifier,
+}
 
-pub type VariableSourceFunction =
-    dyn Fn(&World, Entity, &ActionContext) -> ModifierSource + Send + Sync;
+impl FromStr for Variable {
+    type Err = String;
 
-#[derive(Clone)]
-pub struct Variable {
-    pub value: Arc<VariableFunction>,
-    /// What a modifier that comes from this variable is attributed to
-    pub source: Arc<VariableSourceFunction>,
+    fn from_str(name: &str) -> Result<Self, Self::Err> {
+        let unknown = || format!("Unknown variable '{name}'");
+        match name {
+            "spell_level" => Ok(Self::SpellLevel),
+            "caster_level" => Ok(Self::CasterLevel),
+            "character_level" => Ok(Self::CharacterLevel),
+            "spellcasting_ability.modifier" => Ok(Self::SpellcastingAbilityModifier),
+            _ => {
+                if let Some(ability) = name.strip_suffix(".modifier") {
+                    let ability = ability.parse().map_err(|_| unknown())?;
+                    return Ok(Self::AbilityModifier(ability));
+                }
+                // TODO: Consider if namespace should be included in variable name
+                let class = name.strip_suffix(".level").ok_or_else(unknown)?;
+                Ok(Self::ClassLevel(class.parse().map_err(|_| unknown())?))
+            }
+        }
+    }
+}
+
+impl Display for Variable {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::SpellLevel => write!(f, "spell_level"),
+            Self::CasterLevel => write!(f, "caster_level"),
+            Self::CharacterLevel => write!(f, "character_level"),
+            Self::ClassLevel(class) => write!(f, "{}.level", class.id()),
+            Self::AbilityModifier(ability) => write!(f, "{}.modifier", String::from(*ability)),
+            Self::SpellcastingAbilityModifier => write!(f, "spellcasting_ability.modifier"),
+        }
+    }
 }
 
 impl Variable {
-    pub fn new(
-        value: impl Fn(&World, Entity, &ActionContext) -> i32 + Send + Sync + 'static,
-        source: impl Fn(&World, Entity, &ActionContext) -> ModifierSource + Send + Sync + 'static,
-    ) -> Self {
-        Self {
-            value: Arc::new(value),
-            source: Arc::new(source),
+    pub fn value(&self, world: &World, entity: Entity, context: &ActionContext) -> i32 {
+        match self {
+            Self::SpellLevel => context.spell.as_ref().map_or(0, |spell| spell.level as i32),
+            Self::CasterLevel => systems::spells::spellcaster_levels(world, entity) as i32,
+            Self::CharacterLevel => {
+                systems::helpers::get_component::<CharacterLevels>(world, entity).total_level()
+                    as i32
+            }
+            Self::ClassLevel(class) => systems::class::class_level(world, entity, class) as i32,
+            Self::AbilityModifier(ability) => ability_modifier(world, entity, ability),
+            Self::SpellcastingAbilityModifier => spellcasting_ability(world, entity, context)
+                .map_or(0, |ability| ability_modifier(world, entity, &ability)),
         }
     }
 
-    /// For variables which only scale something, and aren't a modifier of their own
-    pub fn base(
-        value: impl Fn(&World, Entity, &ActionContext) -> i32 + Send + Sync + 'static,
-    ) -> Self {
-        Self::new(value, |_, _, _| ModifierSource::Base)
+    /// What a modifier that comes from this variable is attributed to. It's the base for
+    /// those which only scale something, and aren't a modifier of their own.
+    pub fn source(&self, world: &World, entity: Entity, context: &ActionContext) -> ModifierSource {
+        match self {
+            Self::SpellLevel | Self::CasterLevel | Self::CharacterLevel => ModifierSource::Base,
+            Self::ClassLevel(class) => ModifierSource::Class(class.clone()),
+            Self::AbilityModifier(ability) => ModifierSource::Ability(*ability),
+            Self::SpellcastingAbilityModifier => spellcasting_ability(world, entity, context)
+                .map_or(ModifierSource::Base, ModifierSource::Ability),
+        }
     }
 }
-
-pub type VariableMap = HashMap<String, Variable>;
 
 fn ability_modifier(world: &World, entity: Entity, ability: &Ability) -> i32 {
     systems::helpers::get_component::<AbilityScoreMap>(world, entity)
@@ -68,62 +111,33 @@ fn spellcasting_ability(world: &World, entity: Entity, context: &ActionContext) 
     })
 }
 
-pub static PARSER_VARIABLES: LazyLock<VariableMap> = LazyLock::new(|| {
-    let mut map = HashMap::from([
-        (
-            "spell_level".to_string(),
-            Variable::base(|_, _, context| {
-                context.spell.as_ref().map_or(0, |spell| spell.level as i32)
-            }),
-        ),
-        (
-            "caster_level".to_string(),
-            Variable::base(|world, entity, _| {
-                systems::spells::spellcaster_levels(world, entity) as i32
-            }),
-        ),
-        (
-            "character_level".to_string(),
-            Variable::base(|world, entity, _| {
-                systems::helpers::get_component::<CharacterLevels>(world, entity).total_level()
-                    as i32
-            }),
-        ),
-        (
-            "spellcasting_ability.modifier".to_string(),
-            Variable::new(
-                |world, entity, context| {
-                    spellcasting_ability(world, entity, context)
-                        .map_or(0, |ability| ability_modifier(world, entity, &ability))
-                },
-                |world, entity, context| {
-                    spellcasting_ability(world, entity, context)
-                        .map_or(ModifierSource::Base, ModifierSource::Ability)
-                },
-            ),
-        ),
-    ]);
+#[cfg(test)]
+mod tests {
+    use rstest::rstest;
 
-    for class_id in ClassesRegistry::keys() {
-        // TODO: Consider if namespace should be included in variable name
-        map.insert(
-            format!("{}.level", class_id.id),
-            Variable::new(
-                move |world, entity, _| systems::class::class_level(world, entity, class_id) as i32,
-                move |_, _, _| ModifierSource::Class(class_id.clone()),
-            ),
-        );
+    use super::*;
+
+    #[rstest]
+    #[case("spell_level", Variable::SpellLevel)]
+    #[case("caster_level", Variable::CasterLevel)]
+    #[case("character_level", Variable::CharacterLevel)]
+    #[case("class.fighter.level", Variable::ClassLevel("class.fighter".into()))]
+    #[case("wisdom.modifier", Variable::AbilityModifier(Ability::Wisdom))]
+    #[case("spellcasting_ability.modifier", Variable::SpellcastingAbilityModifier)]
+    fn variables_have_a_name(#[case] name: &str, #[case] variable: Variable) {
+        assert_eq!(name.parse(), Ok(variable.clone()));
+        assert_eq!(variable.to_string(), name);
     }
 
-    for ability in Ability::iter() {
-        map.insert(
-            format!("{}.modifier", String::from(ability)),
-            Variable::new(
-                move |world, entity, _| ability_modifier(world, entity, &ability),
-                move |_, _, _| ModifierSource::Ability(ability),
-            ),
+    #[rstest]
+    #[case("spel_level")]
+    #[case("wisdom")]
+    #[case("wisdm.modifier")]
+    #[case("fighter.level")]
+    fn unknown_variables_are_rejected(#[case] name: &str) {
+        assert_eq!(
+            name.parse::<Variable>(),
+            Err(format!("Unknown variable '{name}'"))
         );
     }
-
-    map
-});
+}

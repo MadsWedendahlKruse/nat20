@@ -496,6 +496,9 @@ impl FromStr for SpeedModifier {
             let length_expr: LengthExpressionDefinition = normalized
                 .parse()
                 .map_err(|e| format!("Invalid length expression in '{}': {}", input, e))?;
+            length_expr
+                .evaluate_constant()
+                .map_err(|e| format!("Invalid length expression in '{}': {}", input, e))?;
             Ok(SpeedModifier::Flat(length_expr))
         }
     }

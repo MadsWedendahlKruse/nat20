@@ -1,4 +1,7 @@
-use std::{fmt::Display, marker::PhantomData, str::FromStr};
+use std::{
+    fmt::{Debug, Display},
+    str::FromStr,
+};
 
 use hecs::{Entity, World};
 use serde::{Deserialize, Serialize};
@@ -16,22 +19,22 @@ use crate::{
     registry::serialize::{
         parser::{Evaluable, EvaluationError, FloatExpression, Parser},
         schema::EXPRESSION_VARIABLES_DOC,
-        variables::VariableMap,
     },
 };
 
-/// Dimension-specific behavior: how to turn a scalar + "unit" string into a uom quantity.
+/// Dimension-specific behavior: which units there are, and how to turn a number in one of
+/// them into a uom quantity.
 pub trait QuantityDimension: Clone + 'static {
     /// The uom quantity type for this dimension (e.g. `uom::si::f32::Length`).
-    type Quantity;
+    type Quantity: Debug + Clone;
 
     /// Name for the JSON schema of expressions in this dimension.
     const SCHEMA_NAME: &'static str;
     /// Accepted unit names, for the JSON schema documentation.
     const SCHEMA_UNITS: &'static str;
 
-    /// Parse the unit name and construct the quantity.
-    fn make_quantity(value: f32, unit_name: &str) -> Result<Self::Quantity, String>;
+    /// The function that makes a quantity from a number in this unit
+    fn parse_unit(unit_name: &str) -> Result<fn(f32) -> Self::Quantity, String>;
 }
 
 /// Marker type for lengths
@@ -44,10 +47,10 @@ impl QuantityDimension for LengthDim {
     const SCHEMA_NAME: &'static str = "LengthExpression";
     const SCHEMA_UNITS: &'static str = "`m`/`meter(s)`, `ft`/`foot`/`feet`";
 
-    fn make_quantity(value: f32, unit_name: &str) -> Result<Self::Quantity, String> {
+    fn parse_unit(unit_name: &str) -> Result<fn(f32) -> Self::Quantity, String> {
         match unit_name.to_ascii_lowercase().as_str() {
-            "m" | "meter" | "meters" => Ok(Length::new::<meter>(value)),
-            "ft" | "foot" | "feet" => Ok(Length::new::<foot>(value)),
+            "m" | "meter" | "meters" => Ok(Length::new::<meter>),
+            "ft" | "foot" | "feet" => Ok(Length::new::<foot>),
             other => Err(format!("Unknown length unit: '{}'", other)),
         }
     }
@@ -62,11 +65,11 @@ impl QuantityDimension for TimeDim {
     const SCHEMA_NAME: &'static str = "TimeExpression";
     const SCHEMA_UNITS: &'static str = "`s`/`sec`/`second(s)`, `min`/`minute(s)`, `hr`/`hour(s)`";
 
-    fn make_quantity(value: f32, unit_name: &str) -> Result<Self::Quantity, String> {
+    fn parse_unit(unit_name: &str) -> Result<fn(f32) -> Self::Quantity, String> {
         match unit_name.to_ascii_lowercase().as_str() {
-            "s" | "sec" | "second" | "seconds" => Ok(Time::new::<second>(value)),
-            "min" | "minute" | "minutes" => Ok(Time::new::<minute>(value)),
-            "hr" | "hour" | "hours" => Ok(Time::new::<hour>(value)),
+            "s" | "sec" | "second" | "seconds" => Ok(Time::new::<second>),
+            "min" | "minute" | "minutes" => Ok(Time::new::<minute>),
+            "hr" | "hour" | "hours" => Ok(Time::new::<hour>),
             other => Err(format!("Unknown time unit: '{}'", other)),
         }
     }
@@ -81,16 +84,14 @@ impl QuantityDimension for VelocityDim {
     const SCHEMA_NAME: &'static str = "VelocityExpression";
     const SCHEMA_UNITS: &'static str = "`m/s`, `ft/s`, `km/h`, `mph`";
 
-    fn make_quantity(value: f32, unit_name: &str) -> Result<Self::Quantity, String> {
+    fn parse_unit(unit_name: &str) -> Result<fn(f32) -> Self::Quantity, String> {
         match unit_name.to_ascii_lowercase().as_str() {
-            "m/s" | "meter/second" | "meters/second" => {
-                Ok(Velocity::new::<meter_per_second>(value))
-            }
-            "ft/s" | "foot/second" | "feet/second" => Ok(Velocity::new::<foot_per_second>(value)),
+            "m/s" | "meter/second" | "meters/second" => Ok(Velocity::new::<meter_per_second>),
+            "ft/s" | "foot/second" | "feet/second" => Ok(Velocity::new::<foot_per_second>),
             "km/h" | "kilometer/hour" | "kilometers/hour" => {
-                Ok(Velocity::new::<kilometer_per_hour>(value))
+                Ok(Velocity::new::<kilometer_per_hour>)
             }
-            "mph" | "mile/hour" | "miles/hour" => Ok(Velocity::new::<mile_per_hour>(value)),
+            "mph" | "mile/hour" | "miles/hour" => Ok(Velocity::new::<mile_per_hour>),
             other => Err(format!("Unknown velocity unit: '{}'", other)),
         }
     }
@@ -105,10 +106,10 @@ impl QuantityDimension for AngleDim {
     const SCHEMA_NAME: &'static str = "AngleExpression";
     const SCHEMA_UNITS: &'static str = "`deg`/`degree(s)`, `rad`/`radian(s)`";
 
-    fn make_quantity(value: f32, unit_name: &str) -> Result<Self::Quantity, String> {
+    fn parse_unit(unit_name: &str) -> Result<fn(f32) -> Self::Quantity, String> {
         match unit_name.to_ascii_lowercase().as_str() {
-            "deg" | "degree" | "degrees" => Ok(Angle::new::<degree>(value)),
-            "rad" | "radian" | "radians" => Ok(Angle::new::<radian>(value)),
+            "deg" | "degree" | "degrees" => Ok(Angle::new::<degree>),
+            "rad" | "radian" | "radians" => Ok(Angle::new::<radian>),
             other => Err(format!("Unknown angle unit: '{}'", other)),
         }
     }
@@ -123,10 +124,10 @@ impl QuantityDimension for MassDim {
     const SCHEMA_NAME: &'static str = "MassExpression";
     const SCHEMA_UNITS: &'static str = "`kg`/`kilogram(s)`, `lb`/`pound(s)`";
 
-    fn make_quantity(value: f32, unit_name: &str) -> Result<Self::Quantity, String> {
+    fn parse_unit(unit_name: &str) -> Result<fn(f32) -> Self::Quantity, String> {
         match unit_name.to_ascii_lowercase().as_str() {
-            "kg" | "kilogram" | "kilograms" => Ok(Mass::new::<kilogram>(value)),
-            "lb" | "pound" | "pounds" => Ok(Mass::new::<pound>(value)),
+            "kg" | "kilogram" | "kilograms" => Ok(Mass::new::<kilogram>),
+            "lb" | "pound" | "pounds" => Ok(Mass::new::<pound>),
             other => Err(format!("Unknown mass unit: '{}'", other)),
         }
     }
@@ -139,9 +140,7 @@ pub struct QuantityExpressionDefinition<D: QuantityDimension> {
     #[serde(skip)]
     pub expression: FloatExpression,
     #[serde(skip)]
-    pub unit_name: String,
-    #[serde(skip)]
-    marker: PhantomData<D>,
+    unit: fn(f32) -> D::Quantity,
 }
 
 impl<D: QuantityDimension> schemars::JsonSchema for QuantityExpressionDefinition<D> {
@@ -181,8 +180,7 @@ impl<D: QuantityDimension> FromStr for QuantityExpressionDefinition<D> {
         Ok(QuantityExpressionDefinition {
             raw: trimmed.to_string(),
             expression,
-            unit_name: unit_str.trim().to_string(),
-            marker: PhantomData,
+            unit: D::parse_unit(unit_str)?,
         })
     }
 }
@@ -215,25 +213,16 @@ impl<D: QuantityDimension> Evaluable for QuantityExpressionDefinition<D> {
         world: &World,
         entity: Entity,
         action_context: &ActionContext,
-        variables: &VariableMap,
     ) -> Result<D::Quantity, EvaluationError> {
-        let scalar = self
-            .expression
-            .evaluate(world, entity, action_context, variables)?;
-
-        let quantity = D::make_quantity(scalar, &self.unit_name).map_err(EvaluationError::Other)?;
-
-        Ok(quantity)
+        self.expression
+            .evaluate(world, entity, action_context)
+            .map(self.unit)
     }
 }
 
 impl<D: QuantityDimension> QuantityExpressionDefinition<D> {
     pub fn evaluate_constant(&self) -> Result<D::Quantity, EvaluationError> {
-        let scalar = self.expression.evaluate_constant()?;
-
-        let quantity = D::make_quantity(scalar, &self.unit_name).map_err(EvaluationError::Other)?;
-
-        Ok(quantity)
+        self.expression.evaluate_constant().map(self.unit)
     }
 }
 
@@ -245,13 +234,10 @@ pub type MassExpressionDefinition = QuantityExpressionDefinition<MassDim>;
 
 #[cfg(test)]
 mod tests {
-    use crate::{
-        components::{
-            class::ClassAndSubclass,
-            id::{ClassId, SpellId},
-            spells::spellbook::SpellSource,
-        },
-        registry::serialize::variables::PARSER_VARIABLES,
+    use crate::components::{
+        class::ClassAndSubclass,
+        id::{ClassId, SpellId},
+        spells::spellbook::SpellSource,
     };
 
     use super::*;
@@ -262,7 +248,6 @@ mod tests {
         let expr: LengthExpressionDefinition = expr_str.parse().unwrap();
 
         assert_eq!(expr.raw, expr_str);
-        assert_eq!(expr.unit_name, "ft");
     }
 
     #[test]
@@ -282,9 +267,7 @@ mod tests {
             5,
         );
 
-        let length = expr
-            .evaluate(&world, entity, &action_context, &PARSER_VARIABLES)
-            .unwrap();
+        let length = expr.evaluate(&world, entity, &action_context).unwrap();
 
         assert_eq!(length.get::<foot>(), 15.0);
     }
@@ -295,7 +278,6 @@ mod tests {
         let expr: QuantityExpressionDefinition<TimeDim> = expr_str.parse().unwrap();
 
         assert_eq!(expr.raw, expr_str);
-        assert_eq!(expr.unit_name, "minutes");
     }
 
     #[test]
@@ -315,9 +297,7 @@ mod tests {
             3,
         );
 
-        let time = expr
-            .evaluate(&world, entity, &action_context, &PARSER_VARIABLES)
-            .unwrap();
+        let time = expr.evaluate(&world, entity, &action_context).unwrap();
 
         assert_eq!(time.get::<minute>(), 6.0);
     }
@@ -335,12 +315,17 @@ mod tests {
     }
 
     #[test]
+    fn unknown_units_are_rejected() {
+        let error = "15 fet".parse::<LengthExpressionDefinition>().unwrap_err();
+        assert_eq!(error, "Unknown length unit: 'fet'");
+    }
+
+    #[test]
     fn mass_expression_parsing() {
         let expr_str = "5 + spell_level kg";
         let expr: MassExpressionDefinition = expr_str.parse().unwrap();
 
         assert_eq!(expr.raw, expr_str);
-        assert_eq!(expr.unit_name, "kg");
     }
 
     #[test]
@@ -360,9 +345,7 @@ mod tests {
             4,
         );
 
-        let mass = expr
-            .evaluate(&world, entity, &action_context, &PARSER_VARIABLES)
-            .unwrap();
+        let mass = expr.evaluate(&world, entity, &action_context).unwrap();
 
         assert_eq!(mass.get::<kilogram>(), 9.0);
     }

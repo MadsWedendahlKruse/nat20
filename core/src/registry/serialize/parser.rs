@@ -10,13 +10,13 @@ use crate::{
         dice::DiceSet,
         modifier::{FlatModifierMap, ModifierKind, ModifierMap, ModifierSource},
     },
-    registry::serialize::variables::VariableMap,
+    registry::serialize::variables::Variable,
 };
 
 #[derive(Debug, Clone)]
 pub enum NumericExpression<T> {
     Literal(T),
-    Variable(String),
+    Variable(Variable),
     Add(Box<Self>, Box<Self>),
     Subtract(Box<Self>, Box<Self>),
     Multiply(Box<Self>, Box<Self>),
@@ -30,8 +30,8 @@ pub type FloatExpression = NumericExpression<f32>;
 
 #[derive(Debug, Clone, Display)]
 pub enum EvaluationError {
-    #[strum(to_string = "Unknown variable '{0}'")]
-    UnknownVariable(String),
+    #[strum(to_string = "The variable '{0}' can't be used here")]
+    NotConstant(Variable),
     #[strum(to_string = "Division by zero")]
     DivisionByZero,
     #[strum(to_string = "{0}")]
@@ -46,40 +46,39 @@ pub trait Evaluable {
         world: &World,
         entity: Entity,
         action_context: &ActionContext,
-        variables: &VariableMap,
     ) -> Result<Self::Output, EvaluationError>;
 }
 
 impl<T: Signed + Copy> NumericExpression<T> {
     /// Fails if there are any variables in the expression
     pub fn evaluate_constant(&self) -> Result<T, EvaluationError> {
-        self.evaluate_with(&|name| Err(EvaluationError::UnknownVariable(name.to_string())))
+        self.evaluate_with(&|variable| Err(EvaluationError::NotConstant(variable.clone())))
     }
 
     fn evaluate_with(
         &self,
-        variable: &dyn Fn(&str) -> Result<T, EvaluationError>,
+        value_of: &dyn Fn(&Variable) -> Result<T, EvaluationError>,
     ) -> Result<T, EvaluationError> {
         match self {
             Self::Literal(value) => Ok(*value),
-            Self::Variable(name) => variable(name),
+            Self::Variable(variable) => value_of(variable),
             Self::Add(left, right) => {
-                Ok(left.evaluate_with(variable)? + right.evaluate_with(variable)?)
+                Ok(left.evaluate_with(value_of)? + right.evaluate_with(value_of)?)
             }
             Self::Subtract(left, right) => {
-                Ok(left.evaluate_with(variable)? - right.evaluate_with(variable)?)
+                Ok(left.evaluate_with(value_of)? - right.evaluate_with(value_of)?)
             }
             Self::Multiply(left, right) => {
-                Ok(left.evaluate_with(variable)? * right.evaluate_with(variable)?)
+                Ok(left.evaluate_with(value_of)? * right.evaluate_with(value_of)?)
             }
             Self::Divide(left, right) => {
-                let denominator = right.evaluate_with(variable)?;
+                let denominator = right.evaluate_with(value_of)?;
                 if denominator.is_zero() {
                     return Err(EvaluationError::DivisionByZero);
                 }
-                Ok(left.evaluate_with(variable)? / denominator)
+                Ok(left.evaluate_with(value_of)? / denominator)
             }
-            Self::Negate(inner) => Ok(-inner.evaluate_with(variable)?),
+            Self::Negate(inner) => Ok(-inner.evaluate_with(value_of)?),
         }
     }
 }
@@ -96,14 +95,8 @@ where
         world: &World,
         entity: Entity,
         action_context: &ActionContext,
-        variables: &VariableMap,
     ) -> Result<T, EvaluationError> {
-        self.evaluate_with(&|name| {
-            let variable = variables
-                .get(name)
-                .ok_or_else(|| EvaluationError::UnknownVariable(name.to_string()))?;
-            Ok((variable.value)(world, entity, action_context).as_())
-        })
+        self.evaluate_with(&|variable| Ok(variable.value(world, entity, action_context).as_()))
     }
 }
 
@@ -115,15 +108,10 @@ impl IntExpression {
         world: &World,
         entity: Entity,
         action_context: &ActionContext,
-        variables: &VariableMap,
     ) -> ModifierSource {
         match self {
-            IntExpression::Variable(name) => variables
-                .get(name)
-                .map_or(ModifierSource::Base, |variable| {
-                    (variable.source)(world, entity, action_context)
-                }),
-            IntExpression::Negate(inner) => inner.source(world, entity, action_context, variables),
+            IntExpression::Variable(variable) => variable.source(world, entity, action_context),
+            IntExpression::Negate(inner) => inner.source(world, entity, action_context),
             _ => ModifierSource::Base,
         }
     }
@@ -160,14 +148,13 @@ impl Evaluable for DiceExpression {
         world: &World,
         entity: Entity,
         action_context: &ActionContext,
-        variables: &VariableMap,
     ) -> Result<DiceSet, EvaluationError> {
         let count = self
             .count_expression
-            .evaluate(world, entity, action_context, variables)?;
+            .evaluate(world, entity, action_context)?;
         let size = self
             .size_expression
-            .evaluate(world, entity, action_context, variables)?;
+            .evaluate(world, entity, action_context)?;
 
         Ok(DiceSet::from_str(format!("{}d{}", count, size).as_str()).unwrap())
     }
@@ -197,21 +184,20 @@ impl Evaluable for ModifierExpression {
         world: &World,
         entity: Entity,
         action_context: &ActionContext,
-        variables: &VariableMap,
     ) -> Result<ModifierKind, EvaluationError> {
         match self {
             ModifierExpression::Int(int_expr) => {
-                let value = int_expr.evaluate(world, entity, action_context, variables)?;
+                let value = int_expr.evaluate(world, entity, action_context)?;
                 Ok(ModifierKind::Flat(value))
             }
             ModifierExpression::Dice(dice_expr) => {
-                let dice_set = dice_expr.evaluate(world, entity, action_context, variables)?;
+                let dice_set = dice_expr.evaluate(world, entity, action_context)?;
                 Ok(ModifierKind::Dice(dice_set))
             }
             ModifierExpression::Composite(expressions) => {
                 let mut modifier_source = ModifierKind::Composite(Vec::new());
                 for expr in expressions {
-                    let evaluated = expr.evaluate(world, entity, action_context, variables)?;
+                    let evaluated = expr.evaluate(world, entity, action_context)?;
                     if let ModifierKind::Composite(ref mut vec) = modifier_source {
                         vec.push(evaluated);
                     }
@@ -230,7 +216,6 @@ impl ModifierExpression {
         world: &World,
         entity: Entity,
         action_context: &ActionContext,
-        variables: &VariableMap,
     ) -> Result<ModifierMap, EvaluationError> {
         let mut modifiers = ModifierMap::default();
         match self {
@@ -238,8 +223,8 @@ impl ModifierExpression {
                 let mut flat = FlatModifierMap::default();
                 for addend in expression.addends() {
                     flat.add_modifier(
-                        addend.source(world, entity, action_context, variables),
-                        addend.evaluate(world, entity, action_context, variables)?,
+                        addend.source(world, entity, action_context),
+                        addend.evaluate(world, entity, action_context)?,
                     );
                 }
                 for (source, value) in flat.iter() {
@@ -248,7 +233,7 @@ impl ModifierExpression {
             }
             ModifierExpression::Dice(expression) => modifiers.add_modifier(
                 ModifierSource::Base,
-                expression.evaluate(world, entity, action_context, variables)?,
+                expression.evaluate(world, entity, action_context)?,
             ),
             ModifierExpression::Composite(expressions) => {
                 for expression in expressions {
@@ -256,7 +241,6 @@ impl ModifierExpression {
                         world,
                         entity,
                         action_context,
-                        variables,
                     )?);
                 }
             }
@@ -355,6 +339,10 @@ impl<'a> Parser<'a> {
         Ok(identifier)
     }
 
+    fn parse_variable(&mut self) -> Result<Variable, String> {
+        self.parse_identifier()?.parse()
+    }
+
     fn parse_number<T: FromStr>(&mut self) -> Result<T, String> {
         self.consume_whitespace();
         let start = self.position;
@@ -391,8 +379,7 @@ impl<'a> Parser<'a> {
                     Ok(NumericExpression::Literal(value))
                 }
                 character if character.is_ascii_alphabetic() || character == '_' => {
-                    let name = self.parse_identifier()?;
-                    Ok(NumericExpression::Variable(name))
+                    Ok(NumericExpression::Variable(self.parse_variable()?))
                 }
                 _ => Err(format!("Unexpected character in factor: '{}'", character)),
             };
@@ -485,8 +472,7 @@ impl<'a> Parser<'a> {
                 if character.is_ascii_alphabetic() || character == '_' || character == '.' =>
             {
                 // Single variable name
-                let name = self.parse_identifier()?;
-                Ok(IntExpression::Variable(name))
+                Ok(IntExpression::Variable(self.parse_variable()?))
             }
             Some(character) => Err(format!(
                 "Invalid start of dice count: '{}'. Use a literal, variable, or '(...)'.",
@@ -598,7 +584,14 @@ impl<'a> Parser<'a> {
 #[cfg(test)]
 mod tests {
     use crate::{
-        components::{ability::Ability, dice::DieSize},
+        components::{
+            ability::{Ability, AbilityScore, AbilityScoreMap},
+            class::ClassAndSubclass,
+            dice::DieSize,
+            id::{ClassId, SpellId},
+            level::CharacterLevels,
+            spells::spellbook::SpellSource,
+        },
         registry::serialize::variables::Variable,
     };
 
@@ -611,10 +604,10 @@ mod tests {
         }
     }
 
-    fn expect_variable(expr: &IntExpression, expected: &str) {
+    fn expect_variable(expr: &IntExpression, expected: Variable) {
         match expr {
-            IntExpression::Variable(name) => assert_eq!(name, expected),
-            other => panic!("Expected variable {}, found {:?}", expected, other),
+            IntExpression::Variable(variable) => assert_eq!(*variable, expected),
+            other => panic!("Expected variable {:?}, found {:?}", expected, other),
         }
     }
 
@@ -757,11 +750,11 @@ mod tests {
 
     #[test]
     fn parses_variable_identifiers() {
-        let mut parser = Parser::new("spell_level d spell_die");
+        let mut parser = Parser::new("spell_level d caster_level");
         let dice_expression = parser.parse_dice_expression().expect("failed to parse");
 
-        expect_variable(&dice_expression.count_expression, "spell_level");
-        expect_variable(&dice_expression.size_expression, "spell_die");
+        expect_variable(&dice_expression.count_expression, Variable::SpellLevel);
+        expect_variable(&dice_expression.size_expression, Variable::CasterLevel);
     }
 
     #[test]
@@ -803,17 +796,32 @@ mod tests {
 
     #[test]
     fn unknown_variable_error_names_the_variable() {
-        let error = Parser::new("1d4 + wisdom.modifer")
+        for expression in [
+            "1d4 + wisdm.modifier",
+            "(1 + wisdm.modifier)d4",
+            "2 * wisdm.modifier",
+        ] {
+            assert_eq!(
+                Parser::new(expression)
+                    .parse_modifier_expression()
+                    .unwrap_err(),
+                "Unknown variable 'wisdm.modifier'",
+                "{expression}"
+            );
+        }
+    }
+
+    #[test]
+    fn constants_cannot_have_variables() {
+        let error = Parser::new("1d4 + wisdom.modifier")
             .parse_modifier_expression()
             .unwrap()
-            .evaluate(
-                &World::new(),
-                Entity::DANGLING,
-                &ActionContext::default(),
-                &variables(),
-            )
+            .evaluate_constant()
             .unwrap_err();
-        assert_eq!(error.to_string(), "Unknown variable 'wisdom.modifer'");
+        assert_eq!(
+            error.to_string(),
+            "The variable 'wisdom.modifier' can't be used here"
+        );
     }
 
     #[test]
@@ -831,24 +839,34 @@ mod tests {
         ));
     }
 
-    fn variables() -> VariableMap {
-        let mut vars = VariableMap::new();
-        vars.insert("spell_level".to_string(), Variable::base(|_, _, _| 3));
-        vars.insert("caster_level".to_string(), Variable::base(|_, _, _| 5));
-        vars.insert("character_level".to_string(), Variable::base(|_, _, _| 7));
-        vars.insert(
-            "wisdom.modifier".to_string(),
-            Variable::new(
-                |_, _, _| 4,
-                |_, _, _| ModifierSource::Ability(Ability::Wisdom),
-            ),
+    /// A level 5 wizard and level 2 fighter with 18 Wisdom, casting a level 3 spell
+    fn spellcaster() -> (World, Entity, ActionContext) {
+        let wizard = ClassId::from("class.wizard");
+        let mut levels = CharacterLevels::new();
+        for (class, level) in [(&wizard, 5), (&"class.fighter".into(), 2)] {
+            for _ in 0..level {
+                levels.level_up(class).unwrap();
+            }
+        }
+        let mut ability_scores = AbilityScoreMap::new();
+        ability_scores.set(Ability::Wisdom, AbilityScore::new(Ability::Wisdom, 18));
+
+        let mut world = World::new();
+        let entity = world.spawn((levels, ability_scores));
+        let context = ActionContext::spell(
+            SpellId::from("spell.test"),
+            SpellSource::Class(ClassAndSubclass {
+                class: wizard,
+                subclass: None,
+            }),
+            3,
         );
-        vars
+        (world, entity, context)
     }
 
     #[test]
     fn modifiers_are_attributed_to_the_variable_they_come_from() {
-        let world = World::new();
+        let (world, entity, context) = spellcaster();
         let wisdom = ModifierSource::Ability(Ability::Wisdom);
         let dice = ModifierKind::Dice(DiceSet::new(2, DieSize::D4));
         let base = |flat| ModifierKind::Composite(vec![dice.clone(), ModifierKind::Flat(flat)]);
@@ -877,12 +895,7 @@ mod tests {
             let modifiers = Parser::new(expression)
                 .parse_modifier_expression()
                 .unwrap()
-                .evaluate_by_source(
-                    &world,
-                    Entity::DANGLING,
-                    &ActionContext::default(),
-                    &variables(),
-                )
+                .evaluate_by_source(&world, entity, &context)
                 .unwrap();
             assert_eq!(modifiers, ModifierMap::from_iter(expected), "{expression}");
         }
@@ -893,13 +906,10 @@ mod tests {
         let mut parser = Parser::new("(spell_level + 2) d (caster_level * 2) + character_level");
         let modifier_expression = parser.parse_modifier_expression().expect("failed to parse");
 
-        let variables = variables();
-        let mut world = World::new();
-        let entity = world.spawn(());
-        let action_context = ActionContext::default();
+        let (world, entity, context) = spellcaster();
 
         let modifier = modifier_expression
-            .evaluate(&world, entity, &action_context, &variables)
+            .evaluate(&world, entity, &context)
             .expect("failed to evaluate");
 
         assert_eq!(
