@@ -23,7 +23,7 @@ local DamageRoll = {}
 
 ---@param dice string         -- e.g. "1d6"
 ---@param damage_type string  -- e.g. "necrotic", "fire"
----@param source string       -- e.g. "nat20_core::action.spell.hex"
+---@param source string       -- e.g. "nat20_core::effect.spell.hex.strength"
 function DamageRoll:add_damage(dice, damage_type, source) end
 
 ---@class DamageComponentResult
@@ -39,7 +39,7 @@ function DamageRollResult:clamp_damage_dice_min(min) end
 
 ---@param dice string         -- e.g. "1d6"
 ---@param damage_type string  -- e.g. "necrotic", "fire"
----@param source string       -- e.g. "nat20_core::action.spell.hex"
+---@param source string       -- e.g. "nat20_core::effect.spell.hex.strength"
 function DamageRollResult:add_damage(dice, damage_type, source) end
 
 ---@class DamageMitigationResult
@@ -404,19 +404,19 @@ function EngineState:preview_attack_roll(entity, target, context, action_id) end
 ---@param applier ScriptEntity
 ---@param target ScriptEntity
 ---@param effect_id string
----@param source_effect string
+---@param source string       -- e.g. "nat20_core::action.hex"
 ---@param context ActionContext?
-function EngineState:apply_effect(applier, target, effect_id, source_effect, context) end
+function EngineState:apply_effect(applier, target, effect_id, source, context) end
 
 ---@param applier ScriptEntity
 ---@param target ScriptEntity
 ---@param effect_id string
 ---@param turns integer
----@param source_effect string
+---@param source string       -- e.g. "nat20_core::action.hex"
 ---@param context ActionContext?
 ---@param resolution ActionConditionResolution?
 function EngineState:apply_effect_for_turns(
-    applier, target, effect_id, turns, source_effect, context, resolution
+    applier, target, effect_id, turns, source, context, resolution
 )
 end
 

@@ -1,0 +1,43 @@
+{
+    "id": "nat20_core::zone.spirit_guardians.necrotic",
+    "shape": {
+        "emmanation": {
+            "radius": "15 ft"
+        }
+    },
+    "allowed_targets": [
+        {
+            "attitudes": [
+                "hostile"
+            ]
+        },
+        {
+            "life_states": [
+                "dead"
+            ],
+            "invert": true
+        }
+    ],
+    "rules": [
+        {
+            "effect_while_inside": "nat20_core::effect.spell.spirit_guardians"
+        },
+        {
+            "trigger": {
+                "events": [
+                    "zone_entered",
+                    "turn_ended"
+                ],
+                "condition": {
+                    "saving_throw": "spell_save_dc;wisdom"
+                },
+                "components": [
+                    {
+                        "damage": "(3 + spell_level - 3)d8;necrotic",
+                        "damage_on_failure": "half"
+                    }
+                ]
+            }
+        }
+    ]
+}

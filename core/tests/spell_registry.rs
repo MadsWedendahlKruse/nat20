@@ -33,6 +33,7 @@ use strum::IntoEnumIterator;
 
 const CASTER: &str = "caster";
 const TARGET: &str = "target";
+const ENEMY: &str = "enemy";
 
 fn spell_scenario() -> Scenario {
     let mut scenario = Scenario::new();
@@ -48,13 +49,20 @@ fn spell_scenario() -> Scenario {
         .level(5)
         .position([1.0, 0.0, 0.0], true)
         .spawn();
+    // Some zones only affect enemies
+    scenario
+        .spawn_hero(ENEMY, "hero.fighter")
+        .level(5)
+        .faction("faction.goblins")
+        .position([-2.0, 0.0, 0.0], true)
+        .spawn();
 
     scenario.probe(CASTER).d20_force_outcome(
         D20CheckKind::AttackRoll(AttackSource::Spell),
         D20CheckOutcome::Success,
     );
     // The caster can be hit by their own area spells
-    for handle in [CASTER, TARGET] {
+    for handle in [CASTER, TARGET, ENEMY] {
         for ability in Ability::iter() {
             scenario.probe(handle).d20_force_outcome(
                 D20CheckKind::SavingThrow(SavingThrowKind::Ability(ability)),
@@ -152,8 +160,16 @@ fn cast(spell: &Spell, variant: Option<&ActionVariantId>) {
         .flat_map(|result| result.components())
         .collect::<Vec<_>>();
     assert!(!components.is_empty(), "It didn't do anything");
-    for component in components {
+    for component in &components {
         assert!(had_effect(component), "No effect: {component:#?}");
+    }
+    let is_zone =
+        |component: &&ActionResultComponent| matches!(component, ActionResultComponent::Zone(_));
+    if components.iter().any(is_zone) {
+        assert!(
+            !components.iter().all(is_zone),
+            "The zone didn't do anything"
+        );
     }
 
     for (resource, remaining) in costs {

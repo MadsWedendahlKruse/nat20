@@ -554,6 +554,7 @@ mod tests {
         scenario
             .probe("cleric")
             .act("action.spirit_guardians")
+            .variant("variant.spirit_guardians.radiant")
             .perform();
         let entity = scenario
             .engine_state

@@ -110,6 +110,7 @@ fn busy_zone() -> Scenario {
     scenario
         .probe("cleric")
         .act("action.spirit_guardians")
+        .variant("variant.spirit_guardians.radiant")
         .perform();
     assert_eq!(zone_results(&scenario), 0);
     scenario
@@ -121,6 +122,7 @@ fn busy_zone_in_encounter() -> Scenario {
     scenario
         .probe("cleric")
         .act("action.spirit_guardians")
+        .variant("variant.spirit_guardians.radiant")
         .perform();
     scenario
         .encounter()
@@ -143,6 +145,7 @@ fn everyone_is_affected_at_once() {
     scenario
         .probe("cleric")
         .act("action.spirit_guardians")
+        .variant("variant.spirit_guardians.radiant")
         .perform();
 
     for (handle, x) in dummies {
@@ -187,6 +190,7 @@ fn zone_finishes_after_a_reaction_to_its_saving_throw() {
     scenario
         .probe("cleric")
         .act("action.spirit_guardians")
+        .variant("variant.spirit_guardians.radiant")
         .perform();
     assert_eq!(zone_results(&scenario), 0);
 
@@ -221,6 +225,7 @@ fn zone_still_works_after_loading() {
     scenario
         .probe("cleric")
         .act("action.spirit_guardians")
+        .variant("variant.spirit_guardians.radiant")
         .perform();
     assert_eq!(zone_results(&scenario), 0);
 
@@ -244,6 +249,7 @@ fn zone_follows_its_owner() {
     scenario
         .probe("cleric")
         .act("action.spirit_guardians")
+        .variant("variant.spirit_guardians.radiant")
         .perform();
     assert_eq!(zone_results(&scenario), 0);
 
@@ -284,6 +290,7 @@ fn encounter_with_zone(initiative_order: Vec<&str>) -> Scenario {
     scenario
         .probe("cleric")
         .act("action.spirit_guardians")
+        .variant("variant.spirit_guardians.radiant")
         .perform();
     scenario
         .encounter()
@@ -336,6 +343,7 @@ fn every_turn_counts_no_matter_whose_it_is() {
     scenario
         .probe("cleric")
         .act("action.spirit_guardians")
+        .variant("variant.spirit_guardians.radiant")
         .perform();
     scenario
         .encounter()
@@ -394,10 +402,11 @@ fn losing_concentration_removes_the_zone(#[values(false, true)] after_loading: b
     scenario
         .probe("cleric")
         .act("action.spirit_guardians")
+        .variant("variant.spirit_guardians.radiant")
         .perform();
     scenario
         .probe("cleric")
-        .assert_concentration("zone.spirit_guardians");
+        .assert_concentration("zone.spirit_guardians.radiant");
     if after_loading {
         let save = scenario.save_to_target(SaveFileTarget::String).unwrap();
         scenario
@@ -429,6 +438,7 @@ fn zone_expires_out_of_combat(#[values(false, true)] after_loading: bool) {
     scenario
         .probe("cleric")
         .act("action.spirit_guardians")
+        .variant("variant.spirit_guardians.radiant")
         .perform();
     for _ in 0..9 {
         scenario.update(60.0);
@@ -458,6 +468,7 @@ fn zone_expires_at_the_start_of_the_casters_turn() {
     scenario
         .probe("cleric")
         .act("action.spirit_guardians")
+        .variant("variant.spirit_guardians.radiant")
         .perform();
 
     for _ in 0..99 {
@@ -477,12 +488,14 @@ fn casting_it_again_replaces_the_zone() {
     scenario
         .probe("cleric")
         .act("action.spirit_guardians")
+        .variant("variant.spirit_guardians.radiant")
         .perform();
     let first = zones(&scenario);
     wait_a_turn(&mut scenario);
     scenario
         .probe("cleric")
         .act("action.spirit_guardians")
+        .variant("variant.spirit_guardians.radiant")
         .perform();
 
     let second = zones(&scenario);
@@ -490,7 +503,7 @@ fn casting_it_again_replaces_the_zone() {
     assert_ne!(first, second);
     scenario
         .probe("cleric")
-        .assert_concentration("zone.spirit_guardians");
+        .assert_concentration("zone.spirit_guardians.radiant");
 }
 
 /// The fighter's save no longer has anyone waiting for its result
@@ -512,6 +525,7 @@ fn despawned_zone_leaves_concentration() {
     scenario
         .probe("cleric")
         .act("action.spirit_guardians")
+        .variant("variant.spirit_guardians.radiant")
         .perform();
     scenario.engine_state.despawn(zones(&scenario)[0]).unwrap();
     scenario.probe("cleric").assert_no_concentration();
@@ -534,6 +548,7 @@ fn staying_inside_out_of_combat_triggers_every_turn() {
     scenario
         .probe("cleric")
         .act("action.spirit_guardians")
+        .variant("variant.spirit_guardians.radiant")
         .perform();
     wait_a_turn(&mut scenario);
     assert_eq!(zone_results(&scenario), 0);
@@ -598,6 +613,7 @@ fn zone_finishes_after_a_reaction_from_inside_an_encounter() {
     scenario
         .probe("cleric")
         .act("action.spirit_guardians")
+        .variant("variant.spirit_guardians.radiant")
         .perform();
     assert_can_save(&scenario, false);
 
@@ -618,6 +634,7 @@ fn next_turn_waits_for_the_zone_at_the_end_of_a_turn() {
     scenario
         .probe("cleric")
         .act("action.spirit_guardians")
+        .variant("variant.spirit_guardians.radiant")
         .perform();
     scenario
         .encounter()
@@ -664,6 +681,7 @@ fn being_revived_in_a_zone_is_not_entering_it() {
     scenario
         .probe("cleric")
         .act("action.spirit_guardians")
+        .variant("variant.spirit_guardians.radiant")
         .perform();
     assert_eq!(zone_results(&scenario), 0);
 
@@ -685,6 +703,7 @@ fn idle_zone_is_not_replicated_again() {
     scenario
         .probe("cleric")
         .act("action.spirit_guardians")
+        .variant("variant.spirit_guardians.radiant")
         .perform();
 
     let zone = scenario
@@ -716,6 +735,7 @@ fn cast_with_walker(position: [f32; 3]) -> Scenario {
     scenario
         .probe("cleric")
         .act("action.spirit_guardians")
+        .variant("variant.spirit_guardians.radiant")
         .perform();
     scenario
 }
@@ -784,6 +804,7 @@ fn overlapping_zones() {
     scenario
         .probe("other")
         .act("action.spirit_guardians")
+        .variant("variant.spirit_guardians.radiant")
         .perform();
     scenario.update(0.0);
 

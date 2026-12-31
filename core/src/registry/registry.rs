@@ -21,8 +21,8 @@ use crate::{
         feat::Feat,
         id::{
             ActionId, ActionVariantId, BackgroundId, ClassId, EffectId, FactionId, FeatId,
-            IdProvider, ItemId, MonsterId, ResourceId, ScriptId, SpeciesId, SpellId, SubclassId,
-            SubspeciesId, ZoneId,
+            IdProvider, ItemId, MonsterId, RegistryId, ResourceId, ScriptId, SpeciesId, SpellId,
+            SubclassId, SubspeciesId, ZoneId,
         },
         items::inventory::ItemInstance,
         resource::Resource,
@@ -100,6 +100,11 @@ pub enum RegistryError {
         first_path: PathBuf,
         second_path: PathBuf,
     },
+    MisplacedEntry {
+        id: String,
+        path: PathBuf,
+        expected_path: PathBuf,
+    },
     MissingRegistryEntry {
         label: ReferenceLabel,
         reference: RegistryReference,
@@ -148,6 +153,17 @@ impl fmt::Display for RegistryError {
                     id_debug, first_path, second_path
                 )
             }
+            RegistryError::MisplacedEntry {
+                id,
+                path,
+                expected_path,
+            } => {
+                write!(
+                    f,
+                    "{} is in the wrong file:\n  found:    {:?}\n  expected: {:?}",
+                    id, path, expected_path
+                )
+            }
             RegistryError::MissingRegistryEntry {
                 label,
                 reference,
@@ -182,7 +198,7 @@ impl std::error::Error for RegistryError {}
 
 impl<K, V, D> Registry<K, V, D>
 where
-    K: Eq + Hash + Clone + Debug + Display,
+    K: RegistryId + Eq + Hash + Clone + Debug + Display,
     V: IdProvider<Id = K> + From<D>,
     D: DeserializeOwned + Clone,
 {
@@ -194,6 +210,17 @@ where
         let mut errors: Vec<RegistryError> = Vec::new();
 
         Self::load_directory_recursive(directory, &mut entries, &mut id_to_path, &mut errors);
+
+        for (id, entry) in &entries {
+            let expected_path = directory.join(id.registry_path());
+            if entry.path != expected_path {
+                errors.push(RegistryError::MisplacedEntry {
+                    id: id.to_string(),
+                    path: entry.path.clone(),
+                    expected_path,
+                });
+            }
+        }
 
         if errors.is_empty() {
             Ok(Self { entries })
@@ -784,4 +811,38 @@ define_registry!(ZonesRegistry, ZoneId, Zone, zones);
 
 pub fn rules() -> &'static Rules {
     &REGISTRIES.rules
+}
+
+#[cfg(test)]
+mod tests {
+    use rstest::rstest;
+
+    use super::*;
+    use crate::test_utils::temp_directory::TempDirectory;
+
+    #[rstest]
+    #[case::top_level("effect.dash", "dash.json", true)]
+    #[case::folders("effect.spell.hex.charisma", "spell/hex/charisma.json", true)]
+    #[case::flattened("effect.spell.hex.charisma", "spell/hex_charisma.json", false)]
+    #[case::dot_in_file_name("effect.spell.hex.charisma", "spell/hex.charisma.json", false)]
+    #[case::missing_folder("effect.spell.hex.charisma", "hex/charisma.json", false)]
+    #[case::other_name("effect.dash", "disengage.json", false)]
+    fn id_has_to_match_the_path(#[case] id: &str, #[case] path: &str, #[case] valid: bool) {
+        let content = format!(r#"{{"id": "nat20_core::{id}", "kind": "buff", "description": ""}}"#);
+        let directory = TempDirectory::new(&[(path, &content)]);
+
+        let error =
+            Registry::<EffectId, Effect, EffectDefinition>::load_from_directory(directory.path())
+                .err();
+
+        match error {
+            None => assert!(valid, "{path} was accepted for {id}"),
+            Some(RegistryError::Many(errors))
+                if matches!(errors.as_slice(), [RegistryError::MisplacedEntry { .. }]) =>
+            {
+                assert!(!valid, "{path} was rejected for {id}")
+            }
+            Some(error) => panic!("{error}"),
+        }
+    }
 }

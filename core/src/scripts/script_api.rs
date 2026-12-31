@@ -1035,7 +1035,7 @@ impl UserData for EngineState {
             "apply_effect",
             |_,
              this,
-             (applier, target, effect_id, source_effect, context): (
+             (applier, target, effect_id, source, context): (
                 ScriptEntity,
                 ScriptEntity,
                 String,
@@ -1048,7 +1048,7 @@ impl UserData for EngineState {
                     target,
                     parse_id::<EffectId>(&effect_id)?,
                     None,
-                    parse_id::<EffectId>(&source_effect)?,
+                    parse_source(&source)?,
                     get_type_from_value(context)?,
                     ActionConditionResolution::Unconditional,
                 );
@@ -1060,7 +1060,7 @@ impl UserData for EngineState {
             "apply_effect_for_turns",
             |_,
              this,
-             (applier, target, effect_id, turns, source_effect, context, resolution): (
+             (applier, target, effect_id, turns, source, context, resolution): (
                 ScriptEntity,
                 ScriptEntity,
                 String,
@@ -1081,7 +1081,7 @@ impl UserData for EngineState {
                     target,
                     parse_id::<EffectId>(&effect_id)?,
                     Some(turns as u32),
-                    parse_id::<EffectId>(&source_effect)?,
+                    parse_source(&source)?,
                     get_type_from_value(context)?,
                     resolution.unwrap_or(ActionConditionResolution::Unconditional),
                 );
@@ -1284,7 +1284,7 @@ fn apply_effect_impl(
     target: ScriptEntity,
     effect_id: EffectId,
     turns: Option<u32>,
-    source: EffectId,
+    source: ModifierSource,
     context: Option<ActionContext>,
     resolution: ActionConditionResolution,
 ) {
@@ -1308,7 +1308,7 @@ fn apply_effect_impl(
         world,
         EntityIdentifier::from_world(world, applier.into()),
         target,
-        ModifierSource::Effect(source),
+        source,
         resolution,
     );
     systems::effects::add_and_announce_effect(engine_state, target, instance, context.as_ref());

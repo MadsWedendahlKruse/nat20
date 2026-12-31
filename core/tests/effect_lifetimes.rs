@@ -338,5 +338,5 @@ fn casting_false_life_again_gives_new_temporary_hit_points() {
     assert!(temp_hp(&scenario) > 1);
     scenario
         .probe("wizard")
-        .assert_effect_instances("effect.false_life", 1);
+        .assert_effect_instances("effect.spell.false_life", 1);
 }

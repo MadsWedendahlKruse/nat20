@@ -15,7 +15,7 @@
                         "components": [
                             {
                                 "effect": {
-                                    "effect_id": "nat20_core::effect.false_life",
+                                    "effect_id": "nat20_core::effect.spell.false_life",
                                     "lifetime": {
                                         "turn_boundary": {
                                             "entity": "applier",

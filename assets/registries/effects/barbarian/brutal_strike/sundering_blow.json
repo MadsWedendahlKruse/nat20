@@ -5,7 +5,7 @@
     "stacking_policy": "refresh_duration",
     "on_attacked": [
         {
-            "script": "nat20_core::script.effect.barbarian.brutal_strike_sundering_blow"
+            "script": "nat20_core::script.effect.barbarian.brutal_strike.sundering_blow"
         }
     ],
     "end_conditions": [
@@ -15,7 +15,7 @@
                     "events": [
                         "d20_check_performed"
                     ],
-                    "script": "nat20_core::script.effect.barbarian.brutal_strike_sundering_blow"
+                    "script": "nat20_core::script.effect.barbarian.brutal_strike.sundering_blow"
                 }
             },
             "on_trigger": "remove"

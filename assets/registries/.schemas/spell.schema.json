@@ -1206,68 +1206,6 @@
                 }
             ]
         },
-        "FeatId": {
-            "description": "Registry id `[namespace::]feat.<name>`, e.g. `nat20_core::feat.example`. The namespace defaults to `nat20_core`.",
-            "type": "string",
-            "pattern": "^([A-Za-z0-9_]+::)?feat[A-Za-z0-9_.]*$"
-        },
-        "GrantedSpellSource": {
-            "oneOf": [
-                {
-                    "type": "object",
-                    "properties": {
-                        "Item": {
-                            "$ref": "#/definitions/ItemId"
-                        }
-                    },
-                    "additionalProperties": false,
-                    "required": [
-                        "Item"
-                    ]
-                },
-                {
-                    "type": "object",
-                    "properties": {
-                        "Feat": {
-                            "$ref": "#/definitions/FeatId"
-                        }
-                    },
-                    "additionalProperties": false,
-                    "required": [
-                        "Feat"
-                    ]
-                },
-                {
-                    "type": "object",
-                    "properties": {
-                        "Species": {
-                            "$ref": "#/definitions/SpeciesId"
-                        }
-                    },
-                    "additionalProperties": false,
-                    "required": [
-                        "Species"
-                    ]
-                },
-                {
-                    "type": "object",
-                    "properties": {
-                        "Effect": {
-                            "$ref": "#/definitions/EffectId"
-                        }
-                    },
-                    "additionalProperties": false,
-                    "required": [
-                        "Effect"
-                    ]
-                }
-            ]
-        },
-        "ItemId": {
-            "description": "Registry id `[namespace::]item.<name>`, e.g. `nat20_core::item.example`. The namespace defaults to `nat20_core`.",
-            "type": "string",
-            "pattern": "^([A-Za-z0-9_]+::)?item[A-Za-z0-9_.]*$"
-        },
         "LifeState": {
             "oneOf": [
                 {
@@ -1510,11 +1448,6 @@
             "type": "string",
             "pattern": "^([A-Za-z0-9_]+::)?script[A-Za-z0-9_.]*$"
         },
-        "SpeciesId": {
-            "description": "Registry id `[namespace::]species.<name>`, e.g. `nat20_core::species.example`. The namespace defaults to `nat20_core`.",
-            "type": "string",
-            "pattern": "^([A-Za-z0-9_]+::)?species[A-Za-z0-9_.]*$"
-        },
         "SpellFlag": {
             "type": "string",
             "enum": [
@@ -1555,7 +1488,11 @@
                                     "minimum": 0
                                 },
                                 "source": {
-                                    "$ref": "#/definitions/GrantedSpellSource"
+                                    "description": "The id of the item, feat, species or effect that grants the spell.",
+                                    "type": "string",
+                                    "examples": [
+                                        "nat20_core::effect.spell.hex.reapply"
+                                    ]
                                 }
                             },
                             "required": [

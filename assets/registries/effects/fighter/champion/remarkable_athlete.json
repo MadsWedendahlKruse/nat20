@@ -12,7 +12,7 @@
     ],
     "on_action_result": [
         {
-            "script": "nat20_core::script.effect.fighter.remarkable_athlete"
+            "script": "nat20_core::script.effect.fighter.champion.remarkable_athlete"
         }
     ]
 }

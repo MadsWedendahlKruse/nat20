@@ -37,6 +37,15 @@ struct RegistryFile {
     stem: String,
 }
 
+impl RegistryFile {
+    /// The folders are part of the name too, e.g. `effects/spell/hex/charisma.json` is
+    /// part of Hex.
+    fn matches(&self, feature: &str) -> bool {
+        let mut folders = self.relative.split('/').rev().skip(1);
+        stem_matches(&self.stem, feature) || folders.any(|folder| folder == feature)
+    }
+}
+
 struct TestFunction {
     /// Path relative to the repository root, e.g. `core/tests/class_barbarian.rs`.
     relative: String,
@@ -117,7 +126,7 @@ fn main() {
         let snake = snake_case(&row.feature);
         let matched_files: Vec<&RegistryFile> = registry_files
             .iter()
-            .filter(|file| stem_matches(&file.stem, &snake))
+            .filter(|file| file.matches(&snake))
             .collect();
         let matched_tests: Vec<&TestFunction> = test_functions
             .iter()

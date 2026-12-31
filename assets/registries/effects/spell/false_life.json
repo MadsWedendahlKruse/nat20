@@ -1,5 +1,5 @@
 {
-    "id": "nat20_core::effect.false_life",
+    "id": "nat20_core::effect.spell.false_life",
     "kind": "buff",
     "stacking_policy": "replace",
     "description": "You've bolstered yourself with a necromantic facsimile of life, granting you temporary hit points for the duration.",

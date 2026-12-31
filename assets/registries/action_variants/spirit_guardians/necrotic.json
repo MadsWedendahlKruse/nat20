@@ -1,0 +1,21 @@
+{
+    "id": "nat20_core::variant.spirit_guardians.necrotic",
+    "description": "The damage type is necrotic",
+    "phases": [
+        {
+            "payload": {
+                "components": [
+                    {
+                        "zone": {
+                            "zone_id": "nat20_core::zone.spirit_guardians.necrotic",
+                            "duration": {
+                                "time": "10 minutes"
+                            }
+                        }
+                    }
+                ],
+                "delivery": "immediate"
+            }
+        }
+    ]
+}

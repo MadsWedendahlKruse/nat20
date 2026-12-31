@@ -1,7 +1,7 @@
 use crate::registry::registry_reference;
 use hecs::Entity;
 use serde::{Deserialize, Serialize};
-use std::{fmt, fmt::Debug, hash::Hash, str::FromStr};
+use std::{fmt, fmt::Debug, hash::Hash, path::PathBuf, str::FromStr};
 use strum::Display;
 
 pub const DEFAULT_NAMESPACE: &str = "nat20_core";
@@ -11,6 +11,13 @@ pub const NAMESPACE_SEPARATOR: &str = "::";
 pub enum IdError {
     InvalidPrefix { expected: String, found: String },
     EmptyId,
+}
+
+pub trait RegistryId {
+    /// The file the entry with this id has to be in, relative to its registry's
+    /// folder. Every `.` after the prefix is a folder, so `effect.spell.hex.charisma`
+    /// is in `spell/hex/charisma.json`.
+    fn registry_path(&self) -> PathBuf;
 }
 
 macro_rules! id_newtypes {
@@ -73,6 +80,18 @@ macro_rules! id_newtypes {
                     registry_reference::record_id(|| Id::$name(parsed.clone()));
 
                     Ok(parsed)
+                }
+            }
+
+            impl RegistryId for $name {
+                fn registry_path(&self) -> PathBuf {
+                    self.id
+                        .strip_prefix(Self::PREFIX)
+                        .and_then(|name| name.strip_prefix('.'))
+                        .unwrap_or(&self.id)
+                        .split('.')
+                        .collect::<PathBuf>()
+                        .with_extension("json")
                 }
             }
 

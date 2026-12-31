@@ -1,0 +1,21 @@
+{
+    "id": "nat20_core::variant.spirit_guardians.radiant",
+    "description": "The damage type is radiant",
+    "phases": [
+        {
+            "payload": {
+                "components": [
+                    {
+                        "zone": {
+                            "zone_id": "nat20_core::zone.spirit_guardians.radiant",
+                            "duration": {
+                                "time": "10 minutes"
+                            }
+                        }
+                    }
+                ],
+                "delivery": "immediate"
+            }
+        }
+    ]
+}

@@ -9,23 +9,10 @@
         "concentration"
     ],
     "kind": {
-        "standard": {
-            "phases": [
-                {
-                    "payload": {
-                        "components": [
-                            {
-                                "zone": {
-                                    "zone_id": "nat20_core::zone.spirit_guardians",
-                                    "duration": {
-                                        "time": "10 minutes"
-                                    }
-                                }
-                            }
-                        ],
-                        "delivery": "immediate"
-                    }
-                }
+        "variant": {
+            "variants": [
+                "nat20_core::variant.spirit_guardians.radiant",
+                "nat20_core::variant.spirit_guardians.necrotic"
             ]
         }
     },

@@ -31,14 +31,17 @@ use crate::{
         class::{CastingReadinessModel, ClassAndSubclass, SpellAccessModel},
         d20::{D20Check, D20CheckDC, D20CheckKind},
         damage::AttackSource,
-        id::{EffectId, FeatId, ItemId, ResourceId, SpeciesId, SpellId},
+        id::{EffectId, FeatId, Id, ItemId, ResourceId, SpeciesId, SpellId},
         modifier::{Modifiable, ModifierKind, ModifierMap, ModifierSource},
         proficiency::{Proficiency, ProficiencyLevel},
         resource::{ResourceAmount, ResourceAmountMap, ResourceBudgetKind, ResourceMap},
         saving_throw::SavingThrowKind,
         spells::concentration::ConcentrationTracker,
     },
-    registry::registry::{ClassesRegistry, SpellsRegistry},
+    registry::{
+        registry::{ClassesRegistry, SpellsRegistry},
+        serialize::schema::impl_string_schema,
+    },
     systems,
 };
 
@@ -192,12 +195,47 @@ impl ClassSpellcastingState {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+/// Saved as just the id, since it's a key in [`Spellbook::granted`] and JSON only
+/// allows strings for those
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
 pub enum GrantedSpellSource {
     Item(ItemId),
     Feat(FeatId),
     Species(SpeciesId),
     Effect(EffectId),
+}
+
+impl_string_schema!(
+    GrantedSpellSource,
+    "GrantedSpellSource",
+    "description": "The id of the item, feat, species or effect that grants the spell.",
+    "examples": ["nat20_core::effect.spell.hex.reapply"]
+);
+
+impl From<GrantedSpellSource> for String {
+    fn from(source: GrantedSpellSource) -> Self {
+        match source {
+            GrantedSpellSource::Item(id) => id.into(),
+            GrantedSpellSource::Feat(id) => id.into(),
+            GrantedSpellSource::Species(id) => id.into(),
+            GrantedSpellSource::Effect(id) => id.into(),
+        }
+    }
+}
+
+impl TryFrom<String> for GrantedSpellSource {
+    type Error = String;
+
+    fn try_from(value: String) -> Result<Self, Self::Error> {
+        match value.parse::<Id>() {
+            Ok(Id::ItemId(id)) => Ok(GrantedSpellSource::Item(id)),
+            Ok(Id::FeatId(id)) => Ok(GrantedSpellSource::Feat(id)),
+            Ok(Id::SpeciesId(id)) => Ok(GrantedSpellSource::Species(id)),
+            Ok(Id::EffectId(id)) => Ok(GrantedSpellSource::Effect(id)),
+            _ => Err(format!("{value} can't grant spells")),
+        }
+    }
 }
 
 /// A class-independent spell source (items/feats/race/boons).
@@ -998,5 +1036,26 @@ impl ActionProvider for Spellbook {
         }
 
         actions
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use rstest::rstest;
+
+    use super::*;
+
+    #[rstest]
+    #[case(GrantedSpellSource::Item("item.dagger".into()))]
+    #[case(GrantedSpellSource::Feat("feat.fighting_style.archery".into()))]
+    #[case(GrantedSpellSource::Species("species.dragonborn".into()))]
+    #[case(GrantedSpellSource::Effect("effect.spell.hex.reapply".into()))]
+    fn granted_spells_can_be_saved(#[case] source: GrantedSpellSource) {
+        let mut spellbook = Spellbook::new();
+        spellbook.insert_granted_spell_source(source.clone(), GrantedSpellMap::new());
+
+        let json = serde_json::to_string(&spellbook).unwrap();
+        let loaded: Spellbook = serde_json::from_str(&json).unwrap();
+        assert!(loaded.granted_spell_set(&source).is_some(), "{json}");
     }
 }

@@ -59,34 +59,11 @@ impl Fnv1a {
 
 #[cfg(test)]
 mod tests {
-    use std::{env, path::PathBuf};
-
-    use uuid::Uuid;
-
     use super::*;
-
-    struct TempDirectory(PathBuf);
-
-    impl TempDirectory {
-        fn new(files: &[(&str, &str)]) -> Self {
-            let root = env::temp_dir().join(format!("nat20_content_hash_{}", Uuid::new_v4()));
-            for (path, content) in files {
-                let path = root.join(path);
-                fs::create_dir_all(path.parent().unwrap()).unwrap();
-                fs::write(path, content).unwrap();
-            }
-            Self(root)
-        }
-    }
-
-    impl Drop for TempDirectory {
-        fn drop(&mut self) {
-            let _ = fs::remove_dir_all(&self.0);
-        }
-    }
+    use crate::test_utils::temp_directory::TempDirectory;
 
     fn hash(files: &[(&str, &str)]) -> u64 {
-        hash_directory(&TempDirectory::new(files).0).unwrap()
+        hash_directory(TempDirectory::new(files).path()).unwrap()
     }
 
     #[test]

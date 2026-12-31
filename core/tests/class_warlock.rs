@@ -3,11 +3,11 @@ use nat20_core::{
         d20::{AdvantageType, D20CheckKind, D20CheckOutcome},
         damage::{AttackSource, DamageComponent, DamageType},
         dice::{DiceSet, DieSize},
-        id::EffectId,
         items::equipment::weapon::WeaponKind,
         modifier::{ModifierMap, ModifierSource},
         skill::Skill,
     },
+    persistence::{engine::SaveFileTarget, registry::LoadPolicy},
     test_utils::scenario::Scenario,
 };
 use rstest::rstest;
@@ -198,17 +198,23 @@ fn warlock_hex_damage() {
             "fighter",
             DamageComponent::new(
                 ModifierMap::from(
-                    ModifierSource::Effect(EffectId::new("nat20_core", "effect.spell.hex")),
+                    ModifierSource::Effect("effect.spell.hex.strength".into()),
                     DiceSet::new(1, DieSize::D6),
                 ),
                 DamageType::Necrotic,
             ),
         )
         .assert_event_count(2);
+
+    // The damage is in the event log, so its source has to exist
+    let save = scenario.save_to_target(SaveFileTarget::String).unwrap();
+    scenario
+        .load_from_source(save, LoadPolicy::Strict, false)
+        .unwrap();
 }
 
-#[test]
-fn warlock_hex_reapply_on_kill() {
+#[rstest]
+fn warlock_hex_reapply_on_kill(#[values(false, true)] after_loading: bool) {
     let mut scenario = Scenario::new();
     scenario
         .spawn_hero("warlock", "hero.warlock")
@@ -248,8 +254,15 @@ fn warlock_hex_reapply_on_kill() {
 
     scenario
         .probe("warlock")
-        .assert_effect("effect.spell.hex_reapply")
+        .assert_effect("effect.spell.hex.reapply")
         .assert_has_action("action.hex_reapply");
+
+    if after_loading {
+        let save = scenario.save_to_target(SaveFileTarget::String).unwrap();
+        scenario
+            .load_from_source(save, LoadPolicy::Strict, false)
+            .unwrap();
+    }
 
     // Start a new turn to recharge the bonus action for Hex reapplication
     scenario.probe("warlock").end_turn();
@@ -272,6 +285,6 @@ fn warlock_hex_reapply_on_kill() {
     scenario
         .probe("warlock")
         .assert_concentration("effect.spell.hex.strength")
-        .assert_no_effect("effect.spell.hex_reapply")
+        .assert_no_effect("effect.spell.hex.reapply")
         .assert_no_action("action.hex_reapply");
 }
