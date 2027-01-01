@@ -30,7 +30,11 @@ use crate::{
             SubspeciesId,
         },
         items::{
-            equipment::{armor::ArmorTrainingMap, loadout::Loadout, weapon::WeaponProficiencyMap},
+            equipment::{
+                armor::{ArmorTrainingMap, UnarmoredArmorClass},
+                loadout::Loadout,
+                weapon::WeaponProficiencyMap,
+            },
             inventory::Inventory,
         },
         level::{ChallengeRating, CharacterLevels, ExperienceAwarded},
@@ -233,6 +237,7 @@ saved_components! {
     "resistances" => Resistances(DamageResistances),
     "weapon_proficiencies" => WeaponProficiencies(WeaponProficiencyMap),
     "armor_training" => ArmorTraining(ArmorTrainingMap),
+    "unarmored_armor_class" => UnarmoredArmorClass(UnarmoredArmorClass),
     "inventory" => Inventory(Inventory),
     "loadout" => Loadout(Loadout),
     "spellbook" => Spellbook(Spellbook),

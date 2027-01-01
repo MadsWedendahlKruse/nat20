@@ -57,8 +57,15 @@ pub struct MonsterDefinition {
     pub speed: LengthExpressionDefinition,
     pub abilities: AbilityScoreDefinition,
     pub factions: FactionSet,
+    /// How hard it is to wound without armor: the Armor Class from its stat block, which
+    /// already includes Dexterity. Any armor in its `gear` is used instead. If left out
+    /// it's 10 + Dexterity.
     #[serde(default)]
-    pub gear: Vec<ItemId>,
+    pub unarmored_armor_class: Option<i32>,
+    /// Leave it out for creatures that can't use items at all, like a wolf. They also
+    /// can't make weapon attacks or unarmed strikes.
+    #[serde(default)]
+    pub gear: Option<Vec<ItemId>>,
     #[serde(default)]
     pub actions: Vec<ActionId>,
     #[serde(default)]

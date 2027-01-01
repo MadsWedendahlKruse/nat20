@@ -18,7 +18,7 @@ use crate::{
         id::ItemId,
         items::{
             equipment::{
-                armor::{Armor, ArmorClass, ArmorDexterityBonus, Shield},
+                armor::{Armor, Shield},
                 slots::{EquipmentSlot, SlotProvider},
                 weapon::{
                     MELEE_RANGE_DEFAULT, Weapon, WeaponKind, WeaponProficiencyMap, WeaponProperties,
@@ -26,11 +26,10 @@ use crate::{
             },
             inventory::ItemInstance,
         },
-        modifier::{FlatModifiable, Modifiable, ModifierMap, ModifierSource},
+        modifier::{Modifiable, ModifierMap, ModifierSource},
         proficiency::{Proficiency, ProficiencyLevel},
         saving_throw::SavingThrowKind,
     },
-    engine::engine_state::EngineState,
     registry::registry::{self, ItemsRegistry},
     systems::{self},
 };
@@ -233,32 +232,6 @@ impl Loadout {
         } else {
             None
         }
-    }
-
-    pub fn armor_class(&self, engine_state: &EngineState, entity: Entity) -> ArmorClass {
-        let mut armor_class = {
-            let ability_scores =
-                systems::helpers::get_component::<AbilityScoreMap>(&engine_state.world, entity);
-            match self.armor() {
-                Some(armor) => armor.armor_class(&ability_scores),
-                None => ArmorClass::unarmored(&ability_scores),
-            }
-        };
-
-        if let Some(shield) = self.shield() {
-            armor_class.add_modifier(
-                ModifierSource::Item(shield.item.id.clone()),
-                shield.armor_class_bonus,
-            );
-        }
-
-        systems::effects::effects(&engine_state.world, entity).armor_class(
-            engine_state,
-            entity,
-            &mut armor_class,
-        );
-
-        armor_class
     }
 
     pub fn weapon_in_hand(&self, slot: &EquipmentSlot) -> Option<&Weapon> {

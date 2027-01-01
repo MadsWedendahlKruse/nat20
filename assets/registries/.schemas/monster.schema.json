@@ -46,8 +46,12 @@
             "uniqueItems": true
         },
         "gear": {
-            "type": "array",
-            "default": [],
+            "description": "Leave it out for creatures that can't use items at all, like a wolf. They also\ncan't make weapon attacks or unarmed strikes.",
+            "type": [
+                "array",
+                "null"
+            ],
+            "default": null,
             "items": {
                 "$ref": "#/definitions/ItemId"
             }
@@ -152,6 +156,15 @@
         "speed": {
             "description": "`<expression> <unit>` (e.g. `10 + spell_level ft` or `7.5 ft` for a length) where the unit is one of `m`/`meter(s)`, `ft`/`foot`/`feet`. Expressions may use the variables `spell_level`, `caster_level`, `character_level`, `<class>.level` (e.g. `class.wizard.level`), `<ability>.modifier` (e.g. `wisdom.modifier`) and `spellcasting_ability.modifier`.",
             "type": "string"
+        },
+        "unarmored_armor_class": {
+            "description": "How hard it is to wound without armor: the Armor Class from its stat block, which\nalready includes Dexterity. Any armor in its `gear` is used instead. If left out\nit's 10 + Dexterity.",
+            "type": [
+                "integer",
+                "null"
+            ],
+            "format": "int32",
+            "default": null
         }
     },
     "required": [

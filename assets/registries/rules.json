@@ -1,14 +1,16 @@
 {
     "default_actions": [
         "nat20_core::action.dash",
-        "nat20_core::action.disengage",
-        "nat20_core::action.pick_up"
+        "nat20_core::action.disengage"
     ],
     "loadout_attack_actions": [
         "nat20_core::action.melee_attack",
         "nat20_core::action.ranged_attack",
         "nat20_core::action.unarmed_attack",
         "nat20_core::action.opportunity_attack"
+    ],
+    "inventory_actions": [
+        "nat20_core::action.pick_up"
     ],
     "default_character_faction": "nat20_core::faction.players",
     "default_resources": {

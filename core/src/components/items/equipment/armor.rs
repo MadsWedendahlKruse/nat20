@@ -21,6 +21,24 @@ use crate::{
 
 pub const DEFAULT_ARMOR_CLASS: i32 = 10;
 
+/// How hard a creature is to wound without armor, before its Dexterity. Only creatures
+/// that are tougher (or softer) than `DEFAULT_ARMOR_CLASS` have it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UnarmoredArmorClass(i32);
+
+impl UnarmoredArmorClass {
+    /// Stat blocks only have the total, which already includes Dexterity
+    pub fn from_total(total: i32, ability_scores: &AbilityScoreMap) -> Self {
+        Self(total - ability_scores.ability_modifier(&Ability::Dexterity).total())
+    }
+}
+
+impl Default for UnarmoredArmorClass {
+    fn default() -> Self {
+        Self(DEFAULT_ARMOR_CLASS)
+    }
+}
+
 #[derive(
     Debug, Clone, PartialEq, Eq, Hash, Display, EnumIter, Serialize, Deserialize, JsonSchema,
 )]
@@ -69,13 +87,9 @@ impl ArmorClass {
         }
     }
 
-    pub fn unarmored(ability_scores: &AbilityScoreMap) -> Self {
-        Self::new(
-            DEFAULT_ARMOR_CLASS,
-            ModifierSource::Base,
-            ArmorDexterityBonus::Unlimited,
-        )
-        .with_dexterity(ability_scores)
+    pub fn unarmored(base: UnarmoredArmorClass, ability_scores: &AbilityScoreMap) -> Self {
+        Self::new(base.0, ModifierSource::Base, ArmorDexterityBonus::Unlimited)
+            .with_dexterity(ability_scores)
     }
 
     fn with_dexterity(mut self, ability_scores: &AbilityScoreMap) -> Self {

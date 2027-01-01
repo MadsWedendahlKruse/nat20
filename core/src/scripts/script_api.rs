@@ -30,7 +30,7 @@ use crate::{
         },
         health::hit_points::HitPoints,
         id::{ClassId, EffectId, EntityIdentifier, ResourceId},
-        items::inventory::ItemInstance,
+        items::{equipment::loadout::Loadout, inventory::ItemInstance},
         level::CharacterLevels,
         modifier::{
             FlatModifierMap, Modifiable, ModifierKind, ModifierKindResult, ModifierMap,
@@ -984,8 +984,8 @@ impl UserData for EngineState {
 
         // -- Loadout --
         methods.add_method("armor_type", |_, this, entity: ScriptEntity| {
-            let loadout = systems::loadout::loadout(&this.world, entity.into());
-            Ok(match loadout.armor() {
+            let loadout = this.world.get::<&Loadout>(entity.into()).ok();
+            Ok(match loadout.as_ref().and_then(|loadout| loadout.armor()) {
                 Some(armor) => armor.armor_type.to_string(),
                 None => "None".to_string(),
             })
@@ -1024,8 +1024,10 @@ impl UserData for EngineState {
                 let kind = serde_plain::from_str(&weapon_kind.to_lowercase()).map_err(|e| {
                     LuaError::RuntimeError(format!("Failed to parse WeaponKind: {e}"))
                 })?;
-                let loadout = systems::loadout::loadout(&this.world, entity.into());
-                Ok(loadout.is_wielding_weapon_with_both_hands(&kind))
+                Ok(this
+                    .world
+                    .get::<&Loadout>(entity.into())
+                    .is_ok_and(|loadout| loadout.is_wielding_weapon_with_both_hands(&kind)))
             },
         );
 

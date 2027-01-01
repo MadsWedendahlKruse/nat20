@@ -24,6 +24,7 @@ use crate::{
         damage::{DamageRoll, DamageType},
         dice::{DiceSet, DieSize},
         id::EntityIdentifier,
+        items::equipment::loadout::Loadout,
         modifier::{ModifierKind, ModifierMap, ModifierSource},
         speed::{EffectiveSpeed, Speed},
     },
@@ -497,6 +498,11 @@ fn get_opportunity_attack_point(
         return None;
     };
 
+    // Nothing to make the attack with
+    let Ok(attacker_loadout) = engine_state.world.get::<&Loadout>(attacker) else {
+        return None;
+    };
+
     let attacker_reach = {
         let Some(attacker_shape) = systems::geometry::get_shape(&engine_state.world, attacker)
         else {
@@ -513,7 +519,6 @@ fn get_opportunity_attack_point(
             );
             return None;
         };
-        let attacker_loadout = systems::loadout::loadout(&engine_state.world, attacker);
         attacker_loadout.melee_range().max().get::<meter>() + capsule.radius
     };
     let attacker_reach_squared = attacker_reach.powi(2);

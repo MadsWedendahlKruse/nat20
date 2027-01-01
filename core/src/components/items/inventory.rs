@@ -1,18 +1,24 @@
+use hecs::{Entity, World};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::components::{
-    id::{EffectId, IdProvider, ItemId},
-    items::{
-        equipment::{
-            armor::{Armor, Shield},
-            equipment::EquipmentItem,
-            slots::{EquipmentSlot, SlotProvider},
-            weapon::Weapon,
+use crate::{
+    components::{
+        actions::action::{ActionMap, ActionProvider},
+        id::{EffectId, IdProvider, ItemId},
+        items::{
+            equipment::{
+                armor::{Armor, Shield},
+                equipment::EquipmentItem,
+                slots::{EquipmentSlot, SlotProvider},
+                weapon::Weapon,
+            },
+            item::Item,
+            money::{MonetaryValue, MonetaryValueError},
         },
-        item::Item,
-        money::{MonetaryValue, MonetaryValueError},
     },
+    registry::registry::rules,
+    systems,
 };
 
 #[derive(Debug, Clone, PartialEq, Deserialize, JsonSchema)]
@@ -228,6 +234,26 @@ impl Inventory {
             self.money.remove(currency, value)?;
         }
         Ok(())
+    }
+}
+
+impl ActionProvider for Inventory {
+    fn actions(&self, _world: &World, _entity: Entity) -> ActionMap {
+        let mut action_map = ActionMap::new();
+        for action_id in &rules().inventory_actions {
+            let Some(action) = systems::actions::get_action(action_id) else {
+                continue;
+            };
+            for context in &action.contexts {
+                systems::actions::add_action_to_map(
+                    &mut action_map,
+                    action_id,
+                    context,
+                    &action.resource_cost,
+                );
+            }
+        }
+        action_map
     }
 }
 

@@ -1,4 +1,4 @@
-use hecs::{Entity, World};
+use hecs::{Component, Entity, World};
 use parry3d::na::Point3;
 use tracing::debug;
 
@@ -18,7 +18,7 @@ use crate::{
         },
         activity::ActivityState,
         id::{ActionId, ActionVariantId, EntityIdentifier, ResourceId},
-        items::equipment::loadout::Loadout,
+        items::{equipment::loadout::Loadout, inventory::Inventory},
         resource::{RechargeRule, ResourceAmountMap},
         spells::{concentration::ConcentrationError, spellbook::Spellbook},
     },
@@ -95,19 +95,17 @@ pub fn set_cooldown(
 }
 
 pub fn all_actions(engine_state: &EngineState, entity: Entity) -> ActionMap {
-    let mut actions =
-        systems::helpers::get_component_clone::<ActionMap>(&engine_state.world, entity);
+    let world = &engine_state.world;
+    let mut actions = systems::helpers::get_component_clone::<ActionMap>(world, entity);
 
-    merge_action_maps(
-        &mut actions,
-        systems::helpers::get_component::<Spellbook>(&engine_state.world, entity)
-            .actions(&engine_state.world, entity),
-    );
-    merge_action_maps(
-        &mut actions,
-        systems::helpers::get_component::<Loadout>(&engine_state.world, entity)
-            .actions(&engine_state.world, entity),
-    );
+    // hecs can't query by trait, so a new ActionProvider has to be added here
+    for provided in [
+        provided_actions::<Spellbook>(world, entity),
+        provided_actions::<Loadout>(world, entity),
+        provided_actions::<Inventory>(world, entity),
+    ] {
+        merge_action_maps(&mut actions, provided);
+    }
 
     // Make sure we have the correct resource costs
     actions
@@ -127,6 +125,14 @@ pub fn all_actions(engine_state: &EngineState, entity: Entity) -> ActionMap {
         });
 
     actions
+}
+
+/// Nothing, if the entity doesn't have the component
+fn provided_actions<T: ActionProvider + Component>(world: &World, entity: Entity) -> ActionMap {
+    world
+        .get::<&T>(entity)
+        .map(|provider| provider.actions(world, entity))
+        .unwrap_or_default()
 }
 
 fn merge_action_maps(destination: &mut ActionMap, source: ActionMap) {
@@ -231,11 +237,13 @@ pub fn action_usable(
         return Err(ActionUsabilityError::InvalidContext(action_context.clone()));
     }
 
-    if action_context.attack.is_some() {
-        let loadout = systems::helpers::get_component::<Loadout>(&engine_state.world, actor);
-        if !loadout.is_valid_context(action_context) {
-            return Err(ActionUsabilityError::InvalidContext(action_context.clone()));
-        }
+    if action_context.attack.is_some()
+        && !engine_state
+            .world
+            .get::<&Loadout>(actor)
+            .is_ok_and(|loadout| loadout.is_valid_context(action_context))
+    {
+        return Err(ActionUsabilityError::InvalidContext(action_context.clone()));
     }
 
     if systems::spells::requires_concentration(action_context)

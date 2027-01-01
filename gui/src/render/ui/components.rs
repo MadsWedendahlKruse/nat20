@@ -769,8 +769,9 @@ impl ImguiRenderableWithContext<(&World, Entity)> for Weapon {
         self.item().rarity.render(ui);
         let damage_roll = self.damage_roll(
             systems::helpers::get_component::<AbilityScoreMap>(world, entity).deref(),
-            systems::helpers::get_component::<Loadout>(world, entity)
-                .is_wielding_weapon_with_both_hands(self.kind()),
+            world
+                .get::<&Loadout>(entity)
+                .is_ok_and(|loadout| loadout.is_wielding_weapon_with_both_hands(self.kind())),
         );
         damage_roll.render(ui);
         ui.separator();

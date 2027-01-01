@@ -15,6 +15,5 @@
     },
     "hit_points": 1000,
     "speed": "0 ft",
-    "factions": [],
-    "gear": []
+    "factions": []
 }

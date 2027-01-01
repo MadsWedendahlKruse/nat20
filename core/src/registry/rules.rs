@@ -32,6 +32,8 @@ pub struct Rules {
     /// i.e. melee_attack, ranged_attack, unarmed_attack, etc.
     /// These are granted to all creatures with a `Loadout`.
     pub loadout_attack_actions: Vec<ActionId>,
+    /// Granted to all creatures with an `Inventory`, e.g. picking up items
+    pub inventory_actions: Vec<ActionId>,
     /// The default faction assigned to all (player) characters.
     pub default_character_faction: FactionId,
     /// The default resources available to all creatures.

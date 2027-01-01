@@ -2,6 +2,7 @@ use hecs::{Entity, Ref, World};
 
 use crate::{
     components::{
+        ability::AbilityScoreMap,
         actions::{
             action::{ActionAttackKind, ActionContext},
             targeting::TargetingRange,
@@ -10,14 +11,14 @@ use crate::{
         id::{EntityIdentifier, ItemId},
         items::{
             equipment::{
-                armor::{ArmorClass, ArmorTrainingMap, ArmorType},
+                armor::{ArmorClass, ArmorTrainingMap, ArmorType, UnarmoredArmorClass},
                 loadout::{Loadout, TryEquipError},
                 slots::EquipmentSlot,
                 weapon::{MELEE_RANGE_DEFAULT, WeaponProficiencyMap},
             },
             inventory::ItemInstance,
         },
-        modifier::ModifierSource,
+        modifier::{FlatModifiable, ModifierSource},
     },
     engine::{
         engine_state::EngineState,
@@ -27,6 +28,7 @@ use crate::{
     systems,
 };
 
+/// Panics if the entity can't equip anything, like a monster without `gear`
 pub fn loadout(world: &World, entity: Entity) -> Ref<'_, Loadout> {
     systems::helpers::get_component::<Loadout>(world, entity)
 }
@@ -116,8 +118,34 @@ fn equipment_changed_event(
     }));
 }
 
+/// Also for creatures without a `Loadout`, which are always unarmored
 pub fn armor_class(engine_state: &EngineState, entity: Entity) -> ArmorClass {
-    loadout(&engine_state.world, entity).armor_class(engine_state, entity)
+    let world = &engine_state.world;
+    let loadout = world.get::<&Loadout>(entity).ok();
+
+    let mut armor_class = {
+        let ability_scores = systems::helpers::get_component::<AbilityScoreMap>(world, entity);
+        match loadout.as_ref().and_then(|loadout| loadout.armor()) {
+            Some(armor) => armor.armor_class(&ability_scores),
+            None => {
+                let base = world
+                    .get::<&UnarmoredArmorClass>(entity)
+                    .map_or_else(|_| UnarmoredArmorClass::default(), |base| *base);
+                ArmorClass::unarmored(base, &ability_scores)
+            }
+        }
+    };
+
+    if let Some(shield) = loadout.as_ref().and_then(|loadout| loadout.shield()) {
+        armor_class.add_modifier(
+            ModifierSource::Item(shield.item.id.clone()),
+            shield.armor_class_bonus,
+        );
+    }
+
+    systems::effects::effects(world, entity).armor_class(engine_state, entity, &mut armor_class);
+
+    armor_class
 }
 
 pub fn can_equip(world: &World, entity: Entity, item: &ItemId) -> bool {

@@ -8,7 +8,10 @@ use nat20_core::{
         damage::AttackSource,
         health::hit_points::HitPoints,
         id::{EffectId, EntityIdentifier, ItemId, ResourceId, SpeciesId},
-        items::{equipment::slots::EquipmentSlot, inventory::InventoryItemIdentifier},
+        items::{
+            equipment::{armor::UnarmoredArmorClass, slots::EquipmentSlot},
+            inventory::InventoryItemIdentifier,
+        },
         modifier::{KeyedFlatModifiable, ModifierSource},
         resource::{ResourceBudget, ResourceBudgetKind, ResourceMap, ResourceMergePolicy},
         saving_throw::SavingThrowKind,
@@ -39,6 +42,8 @@ fn save_all_creature_components() {
         .spawn();
 
     let world = &scenario.engine_state.world;
+    // Nothing in the registry has an Armor Class of its own yet
+    assert!(should_save(TypeId::of::<UnarmoredArmorClass>()));
     let unsaved: Vec<(&str, TypeId)> = ["hero", "goblin"]
         .into_iter()
         .flat_map(|handle| {

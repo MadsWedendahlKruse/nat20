@@ -26,7 +26,7 @@ use crate::{
         id::{AIControllerId, BackgroundId, FeatId, MonsterId, Name, SpeciesId, SubspeciesId},
         items::{
             equipment::{
-                armor::{ArmorTrainingMap, ArmorType},
+                armor::{ArmorTrainingMap, ArmorType, UnarmoredArmorClass},
                 loadout::Loadout,
                 weapon::WeaponProficiencyMap,
             },
@@ -53,6 +53,7 @@ use crate::{
     registry::{
         self,
         registry::{ItemsRegistry, MonstersRegistry, rules},
+        serialize::creature::MonsterDefinition,
     },
     systems::{
         self, combat::CombatState, entities::EntityKind, geometry::Pose,
@@ -227,19 +228,23 @@ pub struct Monster {
     pub saving_throws: SavingThrowSet,
     pub resistances: DamageResistances,
     // TODO: alignment?
-    // TODO: ArmorClass or just Loadout?
-    pub loadout: Loadout,
-    pub inventory: Inventory,
     pub spellbook: Spellbook,
     pub resources: ResourceMap,
     pub effects: EffectManager,
     pub actions: ActionMap,
     pub action_executor: ActionExecutor,
     pub cooldowns: ActionCooldownMap,
-    pub weapon_proficiencies: WeaponProficiencyMap,
-    pub armor_training: ArmorTrainingMap,
     pub factions: FactionSet,
     pub scratchpad: Scratchpad,
+}
+
+/// What a monster needs to use items. Characters always have these.
+#[derive(Bundle, Clone, Default)]
+pub struct MonsterGear {
+    pub loadout: Loadout,
+    pub inventory: Inventory,
+    pub weapon_proficiencies: WeaponProficiencyMap,
+    pub armor_training: ArmorTrainingMap,
 }
 
 impl Monster {
@@ -273,16 +278,12 @@ impl Monster {
             skills: SkillSet::default(),
             saving_throws: SavingThrowSet::default(),
             resistances: DamageResistances::default(),
-            loadout: Loadout::default(),
-            inventory: Inventory::default(),
             spellbook: Spellbook::new(),
             resources: ResourceMap::default(),
             effects: EffectManager::new(),
             actions: DEFAULT_ACTIONS.clone(),
             action_executor: ActionExecutor::default(),
             cooldowns: ActionCooldownMap::default(),
-            weapon_proficiencies: WeaponProficiencyMap::default(),
-            armor_training: ArmorTrainingMap::default(),
             factions,
             scratchpad: Scratchpad::default(),
         }
@@ -325,84 +326,103 @@ impl EntityTemplate for MonsterTemplate {
             ));
         };
 
-        let entity =
-            entities::common::spawn_bundle(engine_state, Monster::from(monster.clone()), id);
-
-        systems::effects::add_permanent_effects(
-            engine_state,
-            entity,
-            &monster.effects,
-            &ModifierSource::Base,
-            None,
-        );
-
-        for item_id in &monster.gear {
-            let index =
-                systems::inventory::add_item(&mut engine_state.world, entity, item_id.clone());
-
-            // Monsters are considered proficient with all their equipment
-            // so we can add proficiency for what they equip
-            match ItemsRegistry::get(item_id).unwrap() {
-                ItemInstance::Armor(armor) => {
-                    systems::helpers::get_component_mut::<ArmorTrainingMap>(
-                        &mut engine_state.world,
-                        entity,
-                    )
-                    .set_proficient(armor.armor_type.clone(), ModifierSource::Base);
-                }
-                ItemInstance::Shield(_) => {
-                    systems::helpers::get_component_mut::<ArmorTrainingMap>(
-                        &mut engine_state.world,
-                        entity,
-                    )
-                    .set_proficient(ArmorType::Shield, ModifierSource::Base);
-                }
-                ItemInstance::Weapon(weapon) => {
-                    systems::helpers::get_component_mut::<WeaponProficiencyMap>(
-                        &mut engine_state.world,
-                        entity,
-                    )
-                    .set_proficient(weapon.category().clone(), ModifierSource::Base);
-                }
-                _ => {}
-            }
-
-            if let Err(error) = systems::inventory::equip(
-                engine_state,
-                entity,
-                &InventoryItemIdentifier::Index(index),
-            ) {
-                warn!(
-                    "Failed to equip item {:?} on entity {:?}: {:?}",
-                    item_id, entity, error
-                );
-            }
-        }
-
-        for action in &monster.actions {
-            systems::actions::add_action(&mut engine_state.world, entity, action);
-        }
-
-        for (skill, bonus) in &monster.skills {
-            systems::helpers::get_component_mut::<SkillSet>(&mut engine_state.world, entity)
-                .set_proficiency(
-                    skill,
-                    Proficiency::new(ProficiencyLevel::Proficient, ModifierSource::Base),
-                );
-
-            // Add whatever modifier is necessary to reach the desired bonus
-            let result = systems::helpers::get_component::<SkillSet>(&engine_state.world, entity)
-                .get(skill)
-                .roll_hooks(engine_state, entity);
-            let total = result.modifier_result.total();
-            if total < *bonus {
-                systems::helpers::get_component_mut::<SkillSet>(&mut engine_state.world, entity)
-                    .add_modifier(skill, ModifierSource::Base, bonus - total);
-            }
-        }
-
-        Ok(entity)
+        Ok(spawn_monster(engine_state, monster, id))
     }
+}
+
+fn spawn_monster(
+    engine_state: &mut EngineState,
+    monster: &MonsterDefinition,
+    id: Option<Entity>,
+) -> Entity {
+    let entity = entities::common::spawn_bundle(engine_state, Monster::from(monster.clone()), id);
+
+    if let Some(total) = monster.unarmored_armor_class {
+        let armor_class = UnarmoredArmorClass::from_total(
+            total,
+            &systems::helpers::get_component::<AbilityScoreMap>(&engine_state.world, entity),
+        );
+        systems::helpers::set_component(&mut engine_state.world, entity, armor_class);
+    }
+
+    if monster.gear.is_some() {
+        engine_state
+            .world
+            .insert(entity, MonsterGear::default())
+            .expect("Monster was just spawned");
+    }
+
+    systems::effects::add_permanent_effects(
+        engine_state,
+        entity,
+        &monster.effects,
+        &ModifierSource::Base,
+        None,
+    );
+
+    for item_id in monster.gear.iter().flatten() {
+        let index = systems::inventory::add_item(&mut engine_state.world, entity, item_id.clone());
+
+        // Monsters are considered proficient with all their equipment
+        // so we can add proficiency for what they equip
+        match ItemsRegistry::get(item_id).unwrap() {
+            ItemInstance::Armor(armor) => {
+                systems::helpers::get_component_mut::<ArmorTrainingMap>(
+                    &mut engine_state.world,
+                    entity,
+                )
+                .set_proficient(armor.armor_type.clone(), ModifierSource::Base);
+            }
+            ItemInstance::Shield(_) => {
+                systems::helpers::get_component_mut::<ArmorTrainingMap>(
+                    &mut engine_state.world,
+                    entity,
+                )
+                .set_proficient(ArmorType::Shield, ModifierSource::Base);
+            }
+            ItemInstance::Weapon(weapon) => {
+                systems::helpers::get_component_mut::<WeaponProficiencyMap>(
+                    &mut engine_state.world,
+                    entity,
+                )
+                .set_proficient(weapon.category().clone(), ModifierSource::Base);
+            }
+            _ => {}
+        }
+
+        if let Err(error) =
+            systems::inventory::equip(engine_state, entity, &InventoryItemIdentifier::Index(index))
+        {
+            warn!(
+                "Failed to equip item {:?} on entity {:?}: {:?}",
+                item_id, entity, error
+            );
+        }
+    }
+
+    for action in &monster.actions {
+        systems::actions::add_action(&mut engine_state.world, entity, action);
+    }
+
+    for (skill, bonus) in &monster.skills {
+        systems::helpers::get_component_mut::<SkillSet>(&mut engine_state.world, entity)
+            .set_proficiency(
+                skill,
+                Proficiency::new(ProficiencyLevel::Proficient, ModifierSource::Base),
+            );
+
+        // Add whatever modifier is necessary to reach the desired bonus
+        let result = systems::helpers::get_component::<SkillSet>(&engine_state.world, entity)
+            .get(skill)
+            .roll_hooks(engine_state, entity);
+        let total = result.modifier_result.total();
+        if total < *bonus {
+            systems::helpers::get_component_mut::<SkillSet>(&mut engine_state.world, entity)
+                .add_modifier(skill, ModifierSource::Base, bonus - total);
+        }
+    }
+
+    entity
 }
 
 fn should_update(engine_state: &EngineState, entity: Entity) -> bool {
@@ -709,5 +729,58 @@ fn update_displaced(engine_state: &mut EngineState, delta_time: f32, entity: Ent
     };
     if matches!(*activity, ActivityState::Displaced { .. }) {
         activity.set_idle();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use rstest::rstest;
+    use serde_json::{Value, json};
+
+    use super::*;
+    use crate::{components::modifier::FlatModifiable, test_utils::fixtures::engine::engine_state};
+
+    fn armor_class(dexterity: u8, unarmored: Option<i32>, gear: Value) -> i32 {
+        let monster: MonsterDefinition = serde_json::from_value(json!({
+            "id": "nat20_core::monster.test",
+            "name": "Test",
+            "brain": "nat20_core::ai_controller.random",
+            "challenge_rating": "1",
+            "hit_points": 1,
+            "size": "medium",
+            "creature_type": "construct",
+            "speed": "30 ft",
+            "abilities": {
+                "strength": 10,
+                "dexterity": dexterity,
+                "constitution": 10,
+                "intelligence": 10,
+                "wisdom": 10,
+                "charisma": 10
+            },
+            "factions": [],
+            "unarmored_armor_class": unarmored,
+            "gear": gear
+        }))
+        .unwrap();
+        let mut engine_state = engine_state();
+        let entity = spawn_monster(&mut engine_state, &monster, None);
+        systems::loadout::armor_class(&engine_state, entity).total()
+    }
+
+    #[rstest]
+    #[case::default(14, None, Value::Null, 12)]
+    #[case::without_gear(14, Some(17), Value::Null, 17)]
+    #[case::negative_dexterity(8, Some(11), Value::Null, 11)]
+    #[case::weapons_do_not_matter(16, Some(14), json!(["nat20_core::item.shortbow"]), 14)]
+    #[case::shield_is_added(14, Some(15), json!(["nat20_core::item.shield"]), 17)]
+    #[case::armor_is_used_instead(14, Some(18), json!(["nat20_core::item.leather_armor"]), 13)]
+    fn monster_armor_class(
+        #[case] dexterity: u8,
+        #[case] unarmored: Option<i32>,
+        #[case] gear: Value,
+        #[case] expected: i32,
+    ) {
+        assert_eq!(armor_class(dexterity, unarmored, gear), expected);
     }
 }

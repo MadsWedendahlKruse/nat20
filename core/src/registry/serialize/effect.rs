@@ -511,10 +511,12 @@ impl EffectModifier {
                 for attack_source in sources {
                     match attack_source {
                         AttackSource::Weapon(weapon_kind) => {
-                            let loadout = systems::helpers::get_component_mut::<Loadout>(
-                                &mut engine_state.world,
-                                entity,
-                            );
+                            // Without one it doesn't make weapon attacks
+                            let Ok(loadout) =
+                                engine_state.world.query_one_mut::<&mut Loadout>(entity)
+                            else {
+                                continue;
+                            };
                             Self::apply_attack_roll_modifier(
                                 loadout.attack_roll_template_mut(&weapon_kind),
                                 modifier,

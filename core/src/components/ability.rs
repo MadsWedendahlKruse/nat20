@@ -117,20 +117,25 @@ impl AbilityScore {
         }
     }
 
+    /// The total is what the rules say: (score - 10) / 2, rounded down. Each source is
+    /// listed with the difference it makes, since halving them one by one would lose the
+    /// +1 from e.g. a feat that brings a 15 up to 16.
     pub fn ability_modifier(&self) -> FlatModifierMap {
-        let mut ability_modifiers = self.modifiers.clone();
-        let mut zero_sources = Vec::new();
-        for (source, value) in ability_modifiers.iter_mut() {
-            *value /= 2;
-            if *value == 0 {
-                zero_sources.push(source.clone());
-            }
+        // Plain division rounds towards zero, i.e. up for scores below 10
+        let modifier_for = |score: i32| (score - 10).div_euclid(2);
+
+        let mut ability_modifiers = FlatModifierMap::default();
+        ability_modifiers.add_modifier(
+            ModifierSource::Ability(self.ability),
+            modifier_for(self.base),
+        );
+
+        let mut score = self.base;
+        for (source, value) in self.modifiers.iter() {
+            let previous = modifier_for(score);
+            score += value;
+            ability_modifiers.add_modifier(source.clone(), modifier_for(score) - previous);
         }
-        for source in zero_sources {
-            ability_modifiers.remove_modifier(&source);
-        }
-        let base_modifier = (self.base - 10) / 2;
-        ability_modifiers.add_modifier(ModifierSource::Ability(self.ability), base_modifier);
         ability_modifiers
     }
 }
@@ -246,10 +251,34 @@ impl From<HashMap<Ability, u8>> for AbilityScoreMap {
 
 #[cfg(test)]
 mod tests {
+    use rstest::rstest;
 
     use crate::components::id::ItemId;
 
     use super::*;
+
+    #[rstest]
+    #[case::lowest(1, &[], -5)]
+    #[case::odd_below_ten(9, &[], -1)]
+    #[case::even_below_ten(8, &[], -1)]
+    #[case::ten(10, &[], 0)]
+    #[case::odd_above_ten(15, &[], 2)]
+    #[case::bonus_completes_a_pair(15, &[1], 3)]
+    #[case::bonus_is_not_enough(16, &[1], 3)]
+    #[case::bonuses_add_up(14, &[1, 1], 3)]
+    #[case::penalty(16, &[-1], 2)]
+    fn ability_modifier_rounds_down(
+        #[case] base: i32,
+        #[case] bonuses: &[i32],
+        #[case] expected: i32,
+    ) {
+        let mut ability_score = AbilityScore::new(Ability::Strength, base);
+        for (i, bonus) in bonuses.iter().enumerate() {
+            let item = ItemId::new("nat20_core", format!("item.ring_{i}"));
+            ability_score.add_modifier(ModifierSource::Item(item), *bonus);
+        }
+        assert_eq!(ability_score.ability_modifier().total(), expected);
+    }
 
     #[test]
     fn ability_modifier() {

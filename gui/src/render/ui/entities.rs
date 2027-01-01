@@ -6,6 +6,7 @@ use nat20_core::{
         effects::effect_manager::EffectManager,
         health::{hit_points::HitPoints, life_state::LifeState},
         id::{EntityIdentifier, FeatId, Name, SpeciesId, SubspeciesId},
+        items::equipment::loadout::Loadout,
         level::{ChallengeRating, CharacterLevels},
         resource::ResourceMap,
         skill::SkillSet,
@@ -82,7 +83,9 @@ impl ImguiRenderableWithContext<(&EngineState, &CreatureRenderMode)> for Entity 
                         tab.end();
                     }
 
-                    if let Some(tab) = ui.tab_item("Inventory") {
+                    if has_gear(&engine_state.world, entity)
+                        && let Some(tab) = ui.tab_item("Inventory")
+                    {
                         render_loadout(ui, &engine_state.world, entity);
                         tab.end();
                     }
@@ -147,6 +150,11 @@ where
     if let Ok(component) = world.get::<&T>(entity) {
         component.render(ui);
     }
+}
+
+/// Monsters without gear don't have anything to show
+fn has_gear(world: &World, entity: Entity) -> bool {
+    world.satisfies::<&Loadout>(entity).unwrap_or(false)
 }
 
 pub fn render_species_if_present(ui: &imgui::Ui, world: &World, entity: Entity) {
@@ -292,7 +300,9 @@ pub fn render_creature_sheet(
             tab.end();
         }
 
-        if let Some(tab) = ui.tab_item("Inventory") {
+        if has_gear(&engine_state.world, entity)
+            && let Some(tab) = ui.tab_item("Inventory")
+        {
             render_loadout_inventory(ui, engine_state, entity, commands);
             tab.end();
         }

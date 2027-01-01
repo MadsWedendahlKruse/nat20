@@ -10,7 +10,7 @@ use crate::{
         id::{EntityIdentifier, ItemId},
         items::{
             equipment::{
-                loadout::TryEquipError,
+                loadout::{Loadout, TryEquipError},
                 slots::EquipmentSlot,
                 weapon::{Weapon, WeaponKind, WeaponProperties},
             },
@@ -102,6 +102,8 @@ pub fn drop_item(
 #[derive(Debug)]
 pub enum PickUpError {
     NotAWorldItem(Entity),
+    /// The creature has nowhere to put it
+    NoInventory(Entity),
 }
 
 pub fn pick_up(
@@ -114,6 +116,10 @@ pub fn pick_up(
         .get::<&WorldItem>(world_item)
         .map(|world_item| world_item.item.clone())
         .map_err(|_| PickUpError::NotAWorldItem(world_item))?;
+
+    if engine_state.world.get::<&Inventory>(entity).is_err() {
+        return Err(PickUpError::NoInventory(entity));
+    }
 
     engine_state
         .despawn(world_item)
@@ -352,7 +358,7 @@ pub fn remove_money(
 pub fn get_item(world: &World, entity: Entity, item: &ItemLocation) -> Option<ItemId> {
     match item {
         ItemLocation::Inventory(inventory_item_identifier) => {
-            let inventory = systems::helpers::get_component::<Inventory>(world, entity);
+            let inventory = world.get::<&Inventory>(entity).ok()?;
             let items = inventory.items();
 
             match inventory_item_identifier {
@@ -386,8 +392,10 @@ pub fn get_item(world: &World, entity: Entity, item: &ItemLocation) -> Option<It
             }
         }
 
-        ItemLocation::Equipped(equipment_slot) => systems::loadout::loadout(world, entity)
-            .item_in_slot(&equipment_slot)
+        ItemLocation::Equipped(equipment_slot) => world
+            .get::<&Loadout>(entity)
+            .ok()?
+            .item_in_slot(equipment_slot)
             .cloned(),
     }
 }

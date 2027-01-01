@@ -71,6 +71,13 @@
                 }
             }
         },
+        "inventory_actions": {
+            "description": "Granted to all creatures with an `Inventory`, e.g. picking up items",
+            "type": "array",
+            "items": {
+                "$ref": "#/definitions/ActionId"
+            }
+        },
         "loadout_attack_actions": {
             "description": "The underlying actions which are actually performed when making an attack,\ni.e. melee_attack, ranged_attack, unarmed_attack, etc.\nThese are granted to all creatures with a `Loadout`.",
             "type": "array",
@@ -90,6 +97,7 @@
     "required": [
         "default_actions",
         "loadout_attack_actions",
+        "inventory_actions",
         "default_character_faction",
         "default_resources",
         "experience_per_level",
