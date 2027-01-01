@@ -382,10 +382,6 @@ impl ActionContext {
         }
     }
 
-    pub fn is_spell(&self) -> bool {
-        self.spell.is_some()
-    }
-
     pub fn is_attack_action(&self) -> bool {
         self.attack.is_some()
     }

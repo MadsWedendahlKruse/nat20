@@ -11,7 +11,7 @@ local function reaction_trigger(engine_state, reactor, event)
     end
 
     -- Only react to spells.
-    return action.action_context:is_spell()
+    return engine_state:is_spell(action.action_id)
 end
 
 return {

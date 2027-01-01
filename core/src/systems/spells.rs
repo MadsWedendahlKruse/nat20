@@ -5,11 +5,12 @@ use tracing::{debug, error};
 
 use crate::{
     components::{
+        actions::action::ActionContext,
         class::{
             ClassAndSubclass, SpellAccessModel, SpellReplacementModel, SpellcastingProgression,
         },
         effects::effect::EffectInstance,
-        id::{EntityIdentifier, ResourceId, SpellId},
+        id::{ActionId, EntityIdentifier, ResourceId, SpellId},
         level::CharacterLevels,
         level_up::LevelUpPrompt,
         modifier::ModifierSource,
@@ -287,14 +288,14 @@ pub fn can_concentrate(world: &World, entity: Entity) -> Result<(), Concentratio
     spellbook.concentration_tracker().can_concentrate()
 }
 
-/// Makes the caster concentrate on something the action created, if the action is a
+/// Makes the caster concentrate on something the action created, if it belongs to a
 /// spell that requires it
 pub fn add_concentration_if_spell(
     engine_state: &mut EngineState,
     action: &ActionData,
     instance: ConcentrationInstance,
 ) {
-    if !requires_concentration(action) {
+    if !requires_concentration(&action.context) {
         return;
     }
 
@@ -379,12 +380,22 @@ pub fn release_concentration_on_effect(world: &World, effect: &EffectInstance) {
 }
 
 pub fn break_concentration_if_spell(engine_state: &mut EngineState, action: &ActionData) {
-    if requires_concentration(action) {
+    if requires_concentration(&action.context) {
         systems::spells::break_concentration(engine_state, action.actor.id());
     }
 }
 
-fn requires_concentration(action: &ActionData) -> bool {
-    SpellsRegistry::get(&action.action_id.clone().into())
+/// Whether performing the action is casting a spell. Having a spell in its context isn't
+/// enough, since that only says which spell it belongs to, e.g. moving Hex to a new target.
+pub fn is_spell(action_id: &ActionId) -> bool {
+    SpellsRegistry::get(&action_id.into()).is_some()
+}
+
+/// Also for actions that aren't spells themselves, but continue one that was already cast
+pub fn requires_concentration(context: &ActionContext) -> bool {
+    context
+        .spell
+        .as_ref()
+        .and_then(|spell| SpellsRegistry::get(&spell.id))
         .is_some_and(|spell| spell.has_flag(SpellFlag::Concentration))
 }

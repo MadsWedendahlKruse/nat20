@@ -83,9 +83,6 @@ function EffectInstance:applier(engine_state) end
 ---@class ActionContext
 local ActionContext = {}
 ---@return boolean
-function ActionContext:is_spell() end
-
----@return boolean
 function ActionContext:is_attack_action() end
 
 ---@return boolean
@@ -383,6 +380,11 @@ function EngineState:hp_max(entity) end
 ---@param ability_name string  -- "strength" | "dexterity" | ...
 ---@return FlatModifierMap
 function EngineState:ability_modifier(entity, ability_name) end
+
+--- Whether performing the action is casting a spell
+---@param action_id string
+---@return boolean
+function EngineState:is_spell(action_id) end
 
 ---@param entity ScriptEntity
 ---@return string  -- "None" | "Clothing" | "Light" | "Medium" | "Heavy"

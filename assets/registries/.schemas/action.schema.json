@@ -1451,19 +1451,19 @@
                 {
                     "type": "object",
                     "properties": {
-                        "Class": {
+                        "class": {
                             "$ref": "#/definitions/ClassAndSubclass"
                         }
                     },
                     "additionalProperties": false,
                     "required": [
-                        "Class"
+                        "class"
                     ]
                 },
                 {
                     "type": "object",
                     "properties": {
-                        "Granted": {
+                        "granted": {
                             "type": "object",
                             "properties": {
                                 "level": {
@@ -1488,7 +1488,7 @@
                     },
                     "additionalProperties": false,
                     "required": [
-                        "Granted"
+                        "granted"
                     ]
                 }
             ]

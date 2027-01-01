@@ -1,12 +1,19 @@
 {
-    "id": "nat20_core::spell.hex_reapply",
+    "id": "nat20_core::action.hex_reapply",
     "description": "You've killed a target affected by your Hex spell. You can use a bonus action to apply Hex to a new target without expending a spell slot.",
-    "base_level": 1,
-    "school": "necromancy",
-    "flags": [
-        "verbal",
-        "somatic",
-        "concentration"
+    "contexts": [
+        {
+            "spell": {
+                "id": "nat20_core::spell.hex",
+                "source": {
+                    "granted": {
+                        "source": "nat20_core::effect.spell.hex.reapply",
+                        "level": 1
+                    }
+                },
+                "level": 1
+            }
+        }
     ],
     "kind": {
         "variant": {

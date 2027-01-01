@@ -291,3 +291,53 @@ fn multiple_counterspell_same_target(#[case] target_con_save: D20CheckOutcome) {
             .assert_event_count(1);
     }
 }
+
+/// Moving Hex belongs to the spell, but it isn't casting it again, so it can't
+/// be counterspelled.
+#[rstest]
+#[case("action.hex", true)]
+#[case("action.hex_reapply", false)]
+fn only_casting_a_spell_can_be_countered(#[case] action: &str, #[case] can_be_countered: bool) {
+    let mut scenario = Scenario::new();
+    scenario
+        .spawn_hero("warlock", "hero.warlock")
+        .level(5)
+        .spawn();
+    scenario
+        .spawn_hero("wizard", "hero.wizard")
+        .level(5)
+        .position([5.0, 0.0, 0.0], false)
+        .spawn();
+
+    scenario
+        .probe("warlock")
+        .d20_force_outcome(
+            D20CheckKind::SavingThrow(SavingThrowKind::Ability(Ability::Constitution)),
+            D20CheckOutcome::CriticalFailure,
+        )
+        .apply_effect("effect.spell.hex.reapply")
+        .act(action)
+        .variant("variant.hex.strength")
+        .target_entity("wizard")
+        .perform();
+
+    if can_be_countered {
+        scenario
+            .probe("wizard")
+            .react()
+            .option_id("action.counterspell")
+            .perform();
+        scenario
+            .probe("wizard")
+            .assert_no_effect("effect.spell.hex.strength");
+        scenario.probe("warlock").assert_no_concentration();
+    } else {
+        scenario
+            .probe("wizard")
+            .assert_resource("resource.reaction", Operator::Equal(1))
+            .assert_effect("effect.spell.hex.strength");
+        scenario
+            .probe("warlock")
+            .assert_concentration("effect.spell.hex.strength");
+    }
+}

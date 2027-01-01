@@ -262,6 +262,7 @@ impl GrantedSpellMap {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
 pub enum SpellSource {
     Class(ClassAndSubclass),
     Granted {

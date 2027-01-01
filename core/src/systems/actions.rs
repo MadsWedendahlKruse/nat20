@@ -20,7 +20,7 @@ use crate::{
         id::{ActionId, ActionVariantId, EntityIdentifier, ResourceId},
         items::equipment::loadout::Loadout,
         resource::{RechargeRule, ResourceAmountMap},
-        spells::{concentration::ConcentrationError, spell::SpellFlag, spellbook::Spellbook},
+        spells::{concentration::ConcentrationError, spellbook::Spellbook},
     },
     engine::{
         action_prompt::ActionData,
@@ -238,15 +238,13 @@ pub fn action_usable(
         }
     }
 
-    if let Some(spell) = SpellsRegistry::get(&action_id.into()) {
-        if spell.has_flag(SpellFlag::Concentration)
-            && let Err(concentration_error) =
-                systems::spells::can_concentrate(&engine_state.world, actor)
-        {
-            return Err(ActionUsabilityError::ConcentrationError(
-                concentration_error,
-            ));
-        }
+    if systems::spells::requires_concentration(action_context)
+        && let Err(concentration_error) =
+            systems::spells::can_concentrate(&engine_state.world, actor)
+    {
+        return Err(ActionUsabilityError::ConcentrationError(
+            concentration_error,
+        ));
     }
 
     if let Some(usability_fn) = &action.usability

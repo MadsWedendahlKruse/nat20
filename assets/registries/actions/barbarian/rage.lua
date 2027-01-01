@@ -50,7 +50,7 @@ end
 --- Can an action be used while Rage is active
 ---@type ActionUsabilityHookFn
 local function action_usability_hook(engine_state, entity, action_id, context)
-    if context:is_spell() then
+    if engine_state:is_spell(action_id) then
         return "Cannot cast spells while Raging"
     end
 end

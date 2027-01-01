@@ -656,7 +656,6 @@ impl UserData for ModifierResult {
 
 impl UserData for ActionContext {
     fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
-        methods.add_method("is_spell", |_, this, ()| Ok(this.is_spell()));
         methods.add_method(
             "is_attack_action",
             |_, this, ()| Ok(this.is_attack_action()),
@@ -1096,6 +1095,11 @@ impl UserData for EngineState {
                 Ok(systems::effects::has_effect(this, target.into(), &id))
             },
         );
+
+        // -- Spells --
+        methods.add_method("is_spell", |_, _this, action_id: String| {
+            Ok(systems::spells::is_spell(&parse_id(&action_id)?))
+        });
 
         // -- Items --
         methods.add_method_mut(
