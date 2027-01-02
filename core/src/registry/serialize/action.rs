@@ -17,7 +17,7 @@ use crate::{
         items::equipment::slots::EquipmentSlot,
         resource::{RechargeRule, ResourceAmountMap},
     },
-    entities::{projectile::ProjectileTrajectory, zone::ZonePayload},
+    entities::{projectile::ProjectileTrajectory, summon::SummonPayload, zone::ZonePayload},
     registry::{
         registry::Registry,
         serialize::{
@@ -355,6 +355,9 @@ pub enum ActionPayloadComponentDefinition {
     Zone {
         zone: ZonePayload,
     },
+    Summon {
+        summon: SummonPayload,
+    },
 }
 
 impl From<ActionPayloadComponentDefinition> for ActionPayloadComponent {
@@ -392,6 +395,9 @@ impl From<ActionPayloadComponentDefinition> for ActionPayloadComponent {
                 ))
             }
             ActionPayloadComponentDefinition::Zone { zone } => ActionPayloadComponent::Zone(zone),
+            ActionPayloadComponentDefinition::Summon { summon } => {
+                ActionPayloadComponent::Summon(summon)
+            }
         }
     }
 }

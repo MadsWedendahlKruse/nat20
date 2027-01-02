@@ -21,8 +21,8 @@ use crate::{
         effects::effect::EffectInstanceTemplate,
         health::life_state::LifeState,
         id::{
-            ActionId, ActionVariantId, EffectId, EntityIdentifier, IdProvider, ItemId, ScriptId,
-            SpellId, ZoneId,
+            ActionId, ActionVariantId, EffectId, EntityIdentifier, IdProvider, ItemId, MonsterId,
+            ScriptId, SpellId, ZoneId,
         },
         items::equipment::slots::EquipmentSlot,
         modifier::{ModifierMap, ModifierResult},
@@ -35,7 +35,7 @@ use crate::{
         engine_state::EngineState,
         event::{Event, EventKind},
     },
-    entities::{projectile::ProjectileTrajectory, zone::ZonePayload},
+    entities::{projectile::ProjectileTrajectory, summon::SummonPayload, zone::ZonePayload},
     registry::{
         registry::{self, ActionVariantsRegistry, ActionsRegistry},
         serialize::action::ActionDefinition,
@@ -490,6 +490,7 @@ pub enum ActionPayloadComponent {
     Displacement(Arc<DisplacementFunction>),
     Script(ScriptId),
     Zone(ZonePayload),
+    Summon(SummonPayload),
 }
 
 #[derive(Clone)]
@@ -708,6 +709,7 @@ pub enum ActionResultComponent {
     Displacement(Option<Displacement>),
     Script(Option<ScriptId>),
     Zone(Option<ZoneId>),
+    Summon(Option<MonsterId>),
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

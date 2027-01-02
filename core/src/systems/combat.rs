@@ -1,6 +1,6 @@
 use std::collections::HashSet;
 
-use hecs::Entity;
+use hecs::{Entity, World};
 use serde::{Deserialize, Serialize};
 use tracing::warn;
 
@@ -10,6 +10,7 @@ use crate::{
         activity::ActivityState,
         d20::D20CheckResult,
         health::life_state::LifeState,
+        id::EntityIdentifier,
         skill::{Skill, SkillSet},
         time::{TimeMode, TimeStep, TurnBoundary},
     },
@@ -67,16 +68,17 @@ pub fn start_encounter_with_id(
     participants: HashSet<Entity>,
     encounter_id: EncounterId,
 ) -> EncounterId {
-    for entity in &participants {
-        systems::helpers::get_component_mut::<CombatState>(&mut engine_state.world, *entity)
-            .enter_combat(encounter_id);
-        systems::time::set_time_mode(
-            &mut engine_state.world,
-            *entity,
-            TimeMode::TurnBased {
-                encounter_id: Some(encounter_id),
-            },
-        );
+    // Summoned creatures don't have an initiative of their own
+    let (mut summons, others): (Vec<Entity>, Vec<Entity>) =
+        participants.iter().partition(|&&entity| {
+            systems::conjured::conjurer(&engine_state.world, entity)
+                .is_some_and(|summoner| participants.contains(&summoner))
+        });
+    // Summoners first, in case they were summoned themselves
+    summons.sort_by_key(|entity| EntityIdentifier::from_world(&engine_state.world, *entity).uid());
+
+    for entity in &others {
+        enter_combat(&mut engine_state.world, *entity, encounter_id);
     }
 
     engine_state
@@ -85,33 +87,72 @@ pub fn start_encounter_with_id(
             encounter_id,
         )));
 
-    let initiative_order = roll_initiative(engine_state, &participants);
-    let encounter = Encounter::new(encounter_id, participants, initiative_order);
+    let mut initiative_order: Vec<_> = others
+        .into_iter()
+        .map(|entity| (entity, roll_initiative(engine_state, entity)))
+        .collect();
+    initiative_order.sort_by_key(|(_, roll)| -roll.total());
+    let encounter = Encounter::new(encounter_id, initiative_order);
     log_new_round(engine_state, encounter_id, encounter.round());
 
     // The encounter has to be in the engine state before the first turn starts,
     // otherwise nothing that happens during that turn can find it
     engine_state.encounters.insert(encounter_id, encounter);
+    for summon in summons {
+        join_encounter(engine_state, encounter_id, summon);
+    }
     start_turn(engine_state, encounter_id);
 
     encounter_id
 }
 
-fn roll_initiative(
-    engine_state: &EngineState,
-    participants: &HashSet<Entity>,
-) -> Vec<(Entity, D20CheckResult)> {
-    let mut rolls: Vec<(Entity, D20CheckResult)> = participants
-        .iter()
-        .map(|entity| {
-            let roll = systems::helpers::get_component::<SkillSet>(&engine_state.world, *entity)
-                .check(&Skill::Initiative, engine_state, *entity);
-            (*entity, roll)
-        })
-        .collect();
+fn enter_combat(world: &mut World, entity: Entity, encounter_id: EncounterId) {
+    systems::helpers::get_component_mut::<CombatState>(world, entity).enter_combat(encounter_id);
+    systems::time::set_time_mode(
+        world,
+        entity,
+        TimeMode::TurnBased {
+            encounter_id: Some(encounter_id),
+        },
+    );
+}
 
-    rolls.sort_by_key(|(_, roll)| -roll.total());
-    rolls
+/// Adds someone to an encounter that has already started. Summoned creatures take their
+/// turn right after their summoner, everyone else rolls initiative. Does nothing if
+/// they're already in an encounter.
+pub fn join_encounter(engine_state: &mut EngineState, encounter_id: EncounterId, entity: Entity) {
+    if is_in_combat(engine_state, entity) || engine_state.encounter(&encounter_id).is_none() {
+        return;
+    }
+    enter_combat(&mut engine_state.world, entity, encounter_id);
+
+    let summoner = systems::conjured::conjurer(&engine_state.world, entity).filter(|summoner| {
+        let combat_state =
+            systems::helpers::get_component::<CombatState>(&engine_state.world, *summoner);
+        *combat_state == CombatState::InCombat(encounter_id)
+    });
+    const NOT_FOUND: &str = "Inconsistent state: encounter not found";
+    match summoner {
+        Some(summoner) => engine_state
+            .encounter_mut(&encounter_id)
+            .expect(NOT_FOUND)
+            .add_participant_after(entity, summoner),
+        None => {
+            let initiative = roll_initiative(engine_state, entity);
+            engine_state
+                .encounter_mut(&encounter_id)
+                .expect(NOT_FOUND)
+                .add_participant(entity, initiative);
+        }
+    }
+}
+
+fn roll_initiative(engine_state: &EngineState, entity: Entity) -> D20CheckResult {
+    systems::helpers::get_component::<SkillSet>(&engine_state.world, entity).check(
+        &Skill::Initiative,
+        engine_state,
+        entity,
+    )
 }
 
 fn log_new_round(engine_state: &mut EngineState, encounter_id: EncounterId, round: usize) {

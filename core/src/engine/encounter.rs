@@ -31,14 +31,10 @@ pub struct Encounter {
 }
 
 impl Encounter {
-    pub fn new(
-        id: EncounterId,
-        participants: HashSet<Entity>,
-        initiative_order: Vec<(Entity, D20CheckResult)>,
-    ) -> Self {
+    pub fn new(id: EncounterId, initiative_order: Vec<(Entity, D20CheckResult)>) -> Self {
         Self {
             id,
-            participants,
+            participants: initiative_order.iter().map(|(entity, _)| *entity).collect(),
             round: 1,
             turn_index: 0,
             turn_phase: TurnPhase::default(),
@@ -105,6 +101,34 @@ impl Encounter {
             self.round += 1;
         }
         new_round
+    }
+
+    /// Goes after everyone with the same initiative
+    pub(crate) fn add_participant(&mut self, entity: Entity, initiative: D20CheckResult) {
+        let index = self
+            .initiative_order
+            .partition_point(|(_, other)| other.total() >= initiative.total());
+        self.insert_participant(index, entity, initiative);
+    }
+
+    /// Shares the initiative of `leader`, who has to be in the encounter
+    pub(crate) fn add_participant_after(&mut self, entity: Entity, leader: Entity) {
+        let index = self
+            .initiative_order
+            .iter()
+            .position(|(participant, _)| *participant == leader)
+            .expect("Inconsistent state: leader not in the encounter");
+        let initiative = self.initiative_order[index].1.clone();
+        self.insert_participant(index + 1, entity, initiative);
+    }
+
+    /// The turn stays with whoever has it
+    fn insert_participant(&mut self, index: usize, entity: Entity, initiative: D20CheckResult) {
+        self.participants.insert(entity);
+        self.initiative_order.insert(index, (entity, initiative));
+        if index <= self.turn_index {
+            self.turn_index += 1;
+        }
     }
 
     /// The turn stays with whoever has it, so if that's the entity being

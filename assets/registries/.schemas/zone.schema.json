@@ -189,6 +189,17 @@
                     "required": [
                         "zone"
                     ]
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "summon": {
+                            "$ref": "#/definitions/SummonPayload"
+                        }
+                    },
+                    "required": [
+                        "summon"
+                    ]
                 }
             ]
         },
@@ -893,10 +904,37 @@
                 }
             ]
         },
+        "MonsterId": {
+            "description": "Registry id `[namespace::]monster.<name>`, e.g. `nat20_core::monster.example`. The namespace defaults to `nat20_core`.",
+            "type": "string",
+            "pattern": "^([A-Za-z0-9_]+::)?monster[A-Za-z0-9_.]*$"
+        },
         "ScriptId": {
             "description": "Registry id `[namespace::]script.<name>`, e.g. `nat20_core::script.example`. The namespace defaults to `nat20_core`.",
             "type": "string",
             "pattern": "^([A-Za-z0-9_]+::)?script[A-Za-z0-9_.]*$"
+        },
+        "SummonPayload": {
+            "description": "Creates a monster that fights for whoever performs the action",
+            "type": "object",
+            "properties": {
+                "duration": {
+                    "description": "Ends at the start of the summoner's turn",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/TimeDurationDefinition"
+                        }
+                    ]
+                },
+                "monster": {
+                    "$ref": "#/definitions/MonsterId"
+                }
+            },
+            "additionalProperties": false,
+            "required": [
+                "monster",
+                "duration"
+            ]
         },
         "TimeDurationDefinition": {
             "anyOf": [

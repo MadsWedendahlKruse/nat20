@@ -211,13 +211,6 @@ fn missing_policy(reference: &RegistryReference) -> MissingPolicy {
             }
         })),
 
-        RegistryReference::ActionVariant(action_variant_id) => {
-            panic!(
-                "Action variant should not be stored in a save file: {}",
-                action_variant_id
-            );
-        }
-
         RegistryReference::Effect(effect_id) => MissingPolicy::Droppable(Box::new({
             let effect_id = effect_id.clone();
             move |engine_state| {
@@ -322,11 +315,10 @@ fn missing_policy(reference: &RegistryReference) -> MissingPolicy {
             }
         })),
 
-        RegistryReference::Monster(monster_id) => {
-            panic!(
-                "Monster ID should not be stored in a save file: {}",
-                monster_id
-            );
+        // These only say how something came to be, e.g. in the event log. What a variant did
+        // has already happened, and a monster doesn't need its definition once it's spawned.
+        RegistryReference::ActionVariant(_) | RegistryReference::Monster(_) => {
+            MissingPolicy::Droppable(Box::new(|_| {}))
         }
 
         RegistryReference::Resource(resource_id) => MissingPolicy::Droppable(Box::new({

@@ -10,14 +10,14 @@ use nat20_core::{
             targeting::{AreaShape, TargetingKind, TargetingRange},
         },
         d20::D20CheckDC,
-        id::{ActionId, ActionVariantId, EntityIdentifier, SpellId},
+        id::{ActionId, ActionVariantId, EntityIdentifier, MonsterId, SpellId},
         items::equipment::weapon::MELEE_RANGE_DEFAULT,
         modifier::FlatModifiable,
         resource::{RechargeRule, ResourceAmountMap},
         spells::concentration::ConcentrationError,
     },
     engine::engine_state::EngineState,
-    registry::registry::{ActionVariantsRegistry, SpellsRegistry},
+    registry::registry::{ActionVariantsRegistry, MonstersRegistry, SpellsRegistry},
     systems,
     systems::{actions::ActionUsabilityError, geometry::Displacement, time::RestKind},
 };
@@ -217,6 +217,13 @@ impl ImguiRenderableWithContext<(&World, Entity, &ActionContext, Option<&ActionV
                     }
                     ActionPayloadComponent::Zone(zone) => {
                         // TODO: Render what the ZONE does
+                    }
+                    ActionPayloadComponent::Summon(summon) => {
+                        TextSegments::new(vec![
+                            ("Summons".to_string(), TextKind::Normal),
+                            (monster_name(&summon.monster), TextKind::Actor),
+                        ])
+                        .render(ui);
                     }
                 }
             }
@@ -578,8 +585,27 @@ impl ImguiRenderableWithContext<(&EngineState, Option<&EntityIdentifier>, &str)>
             ActionResultComponent::Zone(zone) => {
                 // The zone should do something, which then triggers other events.
             }
+            ActionResultComponent::Summon(monster) => {
+                if let Some(monster) = monster {
+                    if let Some(actor) = actor {
+                        TextSegment::new(engine_state.entity_name(actor).as_str(), TextKind::Actor)
+                            .render(ui);
+                        ui.same_line();
+                    }
+                    TextSegments::new(vec![
+                        ("summoned".to_string(), TextKind::Normal),
+                        (monster_name(monster), TextKind::Actor),
+                    ])
+                    .render(ui);
+                }
+            }
         }
     }
+}
+
+/// The event log can mention monsters that are no longer in the registry
+fn monster_name(id: &MonsterId) -> String {
+    MonstersRegistry::get(id).map_or_else(|| id.to_string(), |monster| monster.name.to_string())
 }
 
 fn render_damage_resolution(ui: &imgui::Ui, target_name: &str, damage: &DamageResult) {

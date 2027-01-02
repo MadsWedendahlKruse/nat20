@@ -653,7 +653,7 @@ where
     }
 
     pub fn check(&self, key: &K, engine_state: &EngineState, entity: Entity) -> D20CheckResult {
-        self.get(key).clone().roll_hooks(engine_state, entity)
+        self.get(key).roll_hooks(engine_state, entity)
     }
 }
 

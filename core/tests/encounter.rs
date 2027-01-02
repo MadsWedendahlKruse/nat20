@@ -6,8 +6,9 @@ use nat20_core::{
         activity::ActivityError,
         d20::{D20CheckDC, D20CheckKind, D20CheckOutcome, RollMode},
         damage::AttackSource,
-        modifier::{ModifierMap, ModifierSource},
+        modifier::{Modifiable, ModifierMap, ModifierSource},
         saving_throw::SavingThrowKind,
+        skill::{Skill, SkillSet},
         time::{EntityClock, TURN_DURATION, TurnBoundary},
     },
     engine::event::{
@@ -322,6 +323,29 @@ fn two_fighters_in_combat() -> Scenario {
         .initiative_order(vec!["first", "second"])
         .build();
     scenario
+}
+
+/// Summons don't, see `summons.rs`
+#[test]
+fn whoever_joins_rolls_initiative() {
+    let mut scenario = two_fighters_in_combat();
+    scenario.probe("first").end_turn();
+
+    for (handle, bonus) in [("middle", 50), ("slowest", -100), ("fastest", 1000)] {
+        scenario.spawn_hero(handle, "hero.fighter").spawn();
+        let entity = scenario.entity(handle);
+        let world = &mut scenario.engine_state.world;
+        systems::helpers::get_component_mut::<SkillSet>(world, entity)
+            .get_mut(&Skill::Initiative)
+            .add_modifier(ModifierSource::Custom("Test".to_string()), bonus);
+        let encounter_id = scenario.encounter_id.unwrap();
+        systems::combat::join_encounter(&mut scenario.engine_state, encounter_id, entity);
+    }
+
+    let order = ["fastest", "first", "middle", "second", "slowest"];
+    scenario.assert_turn_order(&order, "second");
+    scenario.probe("second").end_turn();
+    scenario.assert_turn_order(&order, "slowest");
 }
 
 #[test]

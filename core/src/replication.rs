@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Serializer;
 
 use crate::{
-    components::id::{EntityUid, Name},
+    components::id::EntityUid,
     engine::{
         encounter::{Encounter, EncounterId},
         engine_state::EngineState,
@@ -39,7 +39,7 @@ pub struct Changes {
     pub removed: Vec<(Entity, Vec<SavedComponentKey>)>,
     /// So events about entities that are gone can still name them, including those
     /// that came and went between two `Changes`
-    pub departed: Vec<(EntityUid, Name)>,
+    pub departed: Vec<(EntityUid, String)>,
     pub encounters: Option<HashMap<EncounterId, Encounter>>,
     pub prompts: Option<PromptManager>,
     pub session: Option<Session>,

@@ -17,7 +17,7 @@ use nat20_core::{
         saving_throw::SavingThrowKind,
     },
     engine::event::ListenerSource,
-    entities::{self, item::WorldItem},
+    entities::{self, item::WorldItem, zone::ZoneOccupants},
     persistence::{
         engine::{EngineLoadBlocker, SaveFile, SaveFileSource, SaveFileTarget, load_engine_state},
         registry::LoadPolicy,
@@ -414,6 +414,44 @@ fn load_drops_missing_equipment(#[case] missing: &[&str]) {
 
     let (_, snapshot) = Replicator::default().changes_and_snapshot(&scenario.engine_state);
     assert_replica_matches(&snapshot.into_replica().unwrap(), &scenario.engine_state);
+}
+
+/// Both the event log and the zone say which variant the spell was cast with, but the
+/// zone doesn't need it anymore
+#[test]
+fn load_keeps_zone_with_missing_variant() {
+    let mut scenario = Scenario::new();
+    scenario
+        .spawn_hero("cleric", "hero.cleric")
+        .level(5)
+        .spawn();
+    scenario
+        .probe("cleric")
+        .act("action.spirit_guardians")
+        .variant("variant.spirit_guardians.radiant")
+        .perform();
+
+    let Ok(SaveFileSource::String(json)) = scenario.save_to_target(SaveFileTarget::String) else {
+        panic!("Expected save file to be a string");
+    };
+    let (zone, _) = scenario
+        .engine_state
+        .world
+        .query::<&ZoneOccupants>()
+        .iter()
+        .next()
+        .unwrap();
+    let variant = "variant.spirit_guardians.radiant";
+    assert!(json.contains(variant));
+    let json = json.replace(variant, &format!("{variant}_is_missing"));
+
+    let mut load =
+        |policy| scenario.load_from_source(SaveFileSource::String(json.clone()), policy, false);
+    assert!(load(LoadPolicy::Strict).is_err());
+    load(LoadPolicy::DropDroppable).unwrap();
+
+    scenario.update(0.0);
+    scenario.probe("cleric").assert_concentration_on(zone);
 }
 
 /// Its modifiers are stored per instance rather than under the effect's id

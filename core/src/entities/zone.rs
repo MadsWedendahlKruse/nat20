@@ -12,10 +12,11 @@ use crate::{
             execution::{ActionExecutor, Executing, PhaseState},
             targeting::{AreaShape, EntityFilter, TargetInstance},
         },
+        conjured::Conjured,
         effects::effect::EffectInstance,
         id::{EffectId, EntityIdentifier, IdProvider, ZoneId},
         modifier::ModifierSource,
-        time::{Lifetime, TimeDuration, TurnBoundary},
+        time::{Lifetime, TimeDuration},
     },
     engine::{
         action_prompt::ActionData,
@@ -72,24 +73,16 @@ impl Zone {
 }
 
 /// What a zone is, which doesn't change after it's spawned. Where it is and who's in it
-/// are components of their own.
+/// are components of their own, and so is who it belongs to (`Conjured`).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ZoneInstance {
     pub(crate) id: ZoneId,
-    /// The cast that created the zone, so its actor is the zone's owner. The triggers are
-    /// executed as part of it, which is where they get e.g. the spell save DC and slot
-    /// level from.
-    action: ActionData,
     /// `None`: stays where it was created
     follows: Option<EntityIdentifier>,
-    /// Follows its owner's clock
-    lifetime: Lifetime,
 }
 
-impl ZoneInstance {
-    pub(crate) fn owner(&self) -> Entity {
-        self.action.actor.id()
-    }
+fn owner(world: &World, zone: Entity) -> Entity {
+    systems::helpers::get_component::<Conjured>(world, zone).conjurer()
 }
 
 /// Every creature inside the zone, whether the zone affects them or not. Otherwise e.g.
@@ -121,29 +114,33 @@ pub struct ZoneTriggers {
 pub fn get_zone_shape(world: &World, entity: Entity) -> Option<ShapeTransform> {
     let instance = world.get::<&ZoneInstance>(entity).ok()?;
     let pose = world.get::<&Pose>(entity).ok()?;
+    let conjured = world.get::<&Conjured>(entity).ok()?;
     let zone = ZonesRegistry::get(&instance.id)?;
 
-    // An emanation starts at the edge of the creature it follows
-    let center = instance
+    // An emanation starts at the edge of this creature, so it depends on how big they are.
+    // Where the zone is only depends on its pose.
+    let emanates_from = instance
         .follows
         .as_ref()
         .and_then(|followed| followed.live_entity(world))
-        .unwrap_or(instance.owner());
-    systems::geometry::get_shape(world, center)?;
+        .unwrap_or(conjured.conjurer());
+    systems::geometry::get_shape(world, emanates_from)?;
 
-    let shape = (zone.shape)(world, instance.owner(), &instance.action.context);
+    let shape = (zone.shape)(world, conjured.conjurer(), &conjured.action.context);
     // TODO: Cones and lines also need a direction
-    Some(shape.parry3d_shape(world, center, false, &pose.translation.vector.into()))
+    Some(shape.parry3d_shape(world, emanates_from, false, &pose.translation.vector.into()))
 }
 
 #[derive(Bundle, Debug, Clone)]
 pub struct ZoneBundle {
     entity_kind: EntityKind,
     zone: ZoneInstance,
+    conjured: Conjured,
     pose: Pose,
     occupants: ZoneOccupants,
     triggers: ZoneTriggers,
-    /// To execute the zone's triggers on behalf of its owner
+    /// To execute the zone's triggers on behalf of its owner, as part of the cast that
+    /// created it
     action_executor: ActionExecutor,
 }
 
@@ -151,26 +148,21 @@ pub struct ZoneUpdater;
 
 impl EntityUpdater for ZoneUpdater {
     fn should_update(&self, engine_state: &EngineState, entity: Entity) -> bool {
-        if let Ok(zone) = engine_state.world.get::<&ZoneInstance>(entity) {
-            systems::entities::should_update(engine_state, zone.owner())
-        } else {
-            false
-        }
+        // Without its owner it only has to disappear
+        systems::conjured::conjurer(&engine_state.world, entity)
+            .is_none_or(|owner| systems::entities::should_update(engine_state, owner))
     }
 
     fn update(&self, engine_state: &mut EngineState, _delta_time: f32, entity: Entity) {
-        let world = &engine_state.world;
-        let (is_expired, zone) = {
-            let instance = systems::helpers::get_component::<ZoneInstance>(world, entity);
-            (
-                instance.lifetime.is_expired(world),
-                ZonesRegistry::get(&instance.id),
-            )
-        };
-        if is_expired {
+        if systems::conjured::has_ended(&engine_state.world, entity) {
             let _ = engine_state.despawn(entity);
             return;
         }
+        let zone = {
+            let instance =
+                systems::helpers::get_component::<ZoneInstance>(&engine_state.world, entity);
+            ZonesRegistry::get(&instance.id)
+        };
         let Some(zone) = zone else {
             return;
         };
@@ -331,8 +323,8 @@ fn update_effects(engine_state: &mut EngineState, entity: Entity, zone: &Zone) {
     }
 
     let world = &engine_state.world;
-    let instance = systems::helpers::get_component_clone::<ZoneInstance>(world, entity);
-    let owner = instance.owner();
+    let action = systems::helpers::get_component_clone::<Conjured>(world, entity).action;
+    let owner = action.actor.id();
     let affected: Vec<Entity> = systems::helpers::get_component::<ZoneOccupants>(world, entity)
         .iter()
         .copied()
@@ -353,9 +345,9 @@ fn update_effects(engine_state: &mut EngineState, entity: Entity, zone: &Zone) {
         for effect_id in &zone.effects_while_inside {
             let effect = EffectInstance::new(
                 effect_id.clone(),
-                ModifierSource::Action(instance.action.action_id.clone()),
+                ModifierSource::Action(action.action_id.clone()),
                 lifetime,
-                Some(instance.action.actor),
+                Some(action.actor),
                 ActionConditionResolution::Unconditional,
                 None,
             );
@@ -363,7 +355,7 @@ fn update_effects(engine_state: &mut EngineState, entity: Entity, zone: &Zone) {
                 engine_state,
                 creature,
                 effect,
-                Some(&instance.action.context),
+                Some(&action.context),
             );
         }
     }
@@ -387,8 +379,7 @@ fn queue_triggers(
     kind: EventKindTag,
     creature: Entity,
 ) {
-    let owner = systems::helpers::get_component::<ZoneInstance>(world, entity).owner();
-    if !zone.affects(world, owner, creature) {
+    if !zone.affects(world, owner(world, entity), creature) {
         return;
     }
 
@@ -427,8 +418,7 @@ fn trigger_queued(engine_state: &mut EngineState, entity: Entity, zone: &Zone) {
         .translation
         .vector
         .into();
-    let mut action_data =
-        systems::helpers::get_component_clone::<ZoneInstance>(world, entity).action;
+    let mut action_data = systems::helpers::get_component_clone::<Conjured>(world, entity).action;
     // The zone is the only target, so each trigger is a single phase with everyone in it
     action_data.targets = vec![TargetInstance::Point(position)];
 
@@ -486,12 +476,7 @@ impl EntityTemplate for ZoneTemplate {
             TargetInstance::Entity { entity, .. } => Some(entity.clone()),
             TargetInstance::Point(_) => None,
         };
-        let lifetime = Lifetime::until_turn_boundary(
-            &engine_state.world,
-            self.action.actor.id(),
-            TurnBoundary::Start,
-            self.payload.duration,
-        );
+        let conjured = Conjured::new(&engine_state.world, &self.action, self.payload.duration);
 
         let entity = entities::common::spawn_bundle(
             engine_state,
@@ -499,10 +484,9 @@ impl EntityTemplate for ZoneTemplate {
                 entity_kind: EntityKind::Zone,
                 zone: ZoneInstance {
                     id: self.payload.zone_id.clone(),
-                    action: self.action.clone(),
                     follows,
-                    lifetime,
                 },
+                conjured,
                 pose,
                 occupants: ZoneOccupants::default(),
                 triggers: ZoneTriggers::default(),
@@ -641,6 +625,19 @@ mod tests {
         );
         assert!(!scenario.engine_state.world.contains(entity));
         assert_eq!(scenario.probe("cleric").hp(), max_hp - 1);
+    }
+
+    /// It normally disappears along with the concentration, but not every zone needs that
+    #[test]
+    fn zone_disappears_without_its_owner() {
+        let (mut scenario, entity) = cleric_with_zone();
+        let cleric = scenario.entity("cleric");
+        systems::spells::release_concentration(&scenario.engine_state.world, cleric, |_| true);
+        scenario.despawn("cleric");
+        assert!(scenario.engine_state.world.contains(entity));
+
+        scenario.update(0.0);
+        assert!(!scenario.engine_state.world.contains(entity));
     }
 
     #[test]

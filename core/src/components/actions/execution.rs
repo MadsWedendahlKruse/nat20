@@ -33,6 +33,7 @@ use crate::{
     entities::{
         common::EntityTemplate,
         projectile::{ProjectileData, ProjectileTemplate},
+        summon::{SummonPayload, SummonTemplate},
         zone::{ZonePayload, ZoneTemplate},
     },
     systems::{
@@ -663,6 +664,8 @@ enum PayloadResult {
     Script(Option<ScriptId>),
     /// None: the condition failed, so the zone is not spawned
     Zone(Option<ZonePayload>),
+    /// None: the condition failed
+    Summon(Option<SummonPayload>),
 }
 
 impl StepComponent {
@@ -835,6 +838,12 @@ impl StepComponent {
                 self.payload_result = Awaitable::Ready(PayloadResult::Zone(zone.clone()));
                 true
             }
+
+            ActionPayloadComponent::Summon(summon) => {
+                let summon = resolution.is_success().then(|| summon.clone());
+                self.payload_result = Awaitable::Ready(PayloadResult::Summon(summon));
+                true
+            }
         }
     }
 
@@ -901,16 +910,36 @@ impl StepComponent {
                             anchor: target.clone(),
                         };
                         let Ok(entity) = template.spawn(engine_state, None);
-                        let instance = ConcentrationInstance::Zone {
-                            zone: EntityIdentifier::from_world(&engine_state.world, entity),
-                            id: zone.zone_id.clone(),
-                        };
-                        systems::spells::add_concentration_if_spell(engine_state, action, instance);
+                        Self::concentrate_on(engine_state, action, entity);
                     }
                 }
                 ActionResultComponent::Zone(zone.map(|zone| zone.zone_id))
             }
+            PayloadResult::Summon(summon) => {
+                if let Some(summon) = &summon {
+                    for target in &action.targets {
+                        let template = SummonTemplate {
+                            payload: summon.clone(),
+                            action: action.clone(),
+                            position: target.clone(),
+                        };
+                        let entity = template
+                            .spawn(engine_state, None)
+                            .expect("References are checked when the registry is loaded");
+                        Self::concentrate_on(engine_state, action, entity);
+                    }
+                }
+                ActionResultComponent::Summon(summon.map(|summon| summon.monster))
+            }
         });
+    }
+
+    fn concentrate_on(engine_state: &mut EngineState, action: &ActionData, conjured: Entity) {
+        let instance = ConcentrationInstance::Entity(EntityIdentifier::from_world(
+            &engine_state.world,
+            conjured,
+        ));
+        systems::spells::add_concentration_if_spell(engine_state, action, instance);
     }
 
     fn apply_damage(

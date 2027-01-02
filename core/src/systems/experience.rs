@@ -3,6 +3,7 @@ use hecs::{Entity, World};
 use crate::{
     components::{
         actions::targeting::EntityFilter,
+        conjured::Conjured,
         faction::Attitude,
         id::EntityIdentifier,
         level::{ChallengeRating, CharacterLevels, ExperienceAwarded},
@@ -21,8 +22,13 @@ use crate::{
 
 // TODO: Need a more robust way to determine which entities should award experience.
 // Maybe a marker of some kind?
-/// Awards the experience for defeating `defeated`, at most once per creature
+/// Awards the experience for defeating `defeated`, at most once per creature, and nothing
+/// for summoned ones, since there's no limit to how many of them there can be
 pub fn award_for_defeat(engine_state: &mut EngineState, defeated: Entity, parent: &EventId) {
+    if engine_state.world.get::<&Conjured>(defeated).is_ok() {
+        return;
+    }
+
     let Some(challenge_rating) = engine_state
         .world
         .get::<&ChallengeRating>(defeated)

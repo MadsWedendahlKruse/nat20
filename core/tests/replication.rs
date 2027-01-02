@@ -2,7 +2,7 @@ use nat20_core::{
     components::{
         d20::{D20CheckKind, D20CheckOutcome},
         damage::AttackSource,
-        id::{ItemId, Name},
+        id::ItemId,
         items::{equipment::weapon::WeaponKind, inventory::InventoryItemIdentifier},
         ownership::OwnedBy,
     },
@@ -196,10 +196,7 @@ fn despawned_entities_keep_their_name_in_the_log() {
 
     replica.sync_and_check(&scenario);
     assert_eq!(replica.engine_state.entity_name(&known), name);
-    assert_eq!(
-        replica.engine_state.entity_name(&unseen),
-        Name::new("Goblin Warrior")
-    );
+    assert_eq!(replica.engine_state.entity_name(&unseen), "Goblin Warrior");
 }
 
 /// hecs hands out the slot of a despawned entity again

@@ -4,6 +4,7 @@ pub mod activity;
 pub mod ai;
 pub mod background;
 pub mod class;
+pub mod conjured;
 pub mod d20;
 pub mod damage;
 pub mod dice;

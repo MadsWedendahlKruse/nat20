@@ -80,7 +80,7 @@ impl EntityTemplate for SpawnTemplate {
     }
 }
 
-fn place_creature(engine_state: &mut EngineState, entity: Entity, pose: &Pose) {
+pub(crate) fn place_creature(engine_state: &mut EngineState, entity: Entity, pose: &Pose) {
     *systems::helpers::get_component_mut::<Pose>(&mut engine_state.world, entity) = *pose;
     systems::geometry::teleport_to_ground(
         &mut engine_state.world,

@@ -427,9 +427,10 @@ impl ImguiRenderableWithContext<&(&EngineState, &LogLevel)> for Event {
                         ConcentrationInstance::Effect { effect, .. } => {
                             (effect.to_string(), TextKind::Effect)
                         }
-                        ConcentrationInstance::Zone { id, .. } => {
-                            (id.to_string(), TextKind::Effect)
-                        }
+                        ConcentrationInstance::Entity(entity) => (
+                            engine_state.entity_name(entity).to_string(),
+                            TextKind::Effect,
+                        ),
                     })
                     .collect::<Vec<_>>();
 

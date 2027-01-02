@@ -70,6 +70,10 @@ pub fn recommeneded_target_attitude(
                     ActionPayloadComponent::Zone(_) => {
                         // TODO: Zones can be hostile or friendly
                     }
+
+                    ActionPayloadComponent::Summon(_) => {
+                        // Doesn't do anything to its target, which is just a position
+                    }
                 }
             }
             Attitude::Neutral

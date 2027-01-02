@@ -404,9 +404,8 @@ fn losing_concentration_removes_the_zone(#[values(false, true)] after_loading: b
         .act("action.spirit_guardians")
         .variant("variant.spirit_guardians.radiant")
         .perform();
-    scenario
-        .probe("cleric")
-        .assert_concentration("zone.spirit_guardians.radiant");
+    let zone = zones(&scenario)[0];
+    scenario.probe("cleric").assert_concentration_on(zone);
     if after_loading {
         let save = scenario.save_to_target(SaveFileTarget::String).unwrap();
         scenario
@@ -501,9 +500,7 @@ fn casting_it_again_replaces_the_zone() {
     let second = zones(&scenario);
     assert_eq!(second.len(), 1);
     assert_ne!(first, second);
-    scenario
-        .probe("cleric")
-        .assert_concentration("zone.spirit_guardians.radiant");
+    scenario.probe("cleric").assert_concentration_on(second[0]);
 }
 
 /// The fighter's save no longer has anyone waiting for its result

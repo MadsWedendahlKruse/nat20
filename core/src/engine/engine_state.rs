@@ -14,8 +14,8 @@ use crate::{
         d20::D20CheckDC,
         effects::effect_manager::EffectManager,
         health::life_state::LifeState,
-        id::{EntityIdentifier, Name},
-        spells::{concentration::ConcentrationInstance, spellbook::Spellbook},
+        id::EntityIdentifier,
+        spells::spellbook::Spellbook,
         time::TurnBoundary,
     },
     engine::{
@@ -33,7 +33,7 @@ use crate::{
         prompt::{PendingEvent, PromptManager, PromptScope},
         session::Session,
     },
-    entities::zone::{self, ZoneInstance},
+    entities::zone,
     persistence::world::EntitySnapshot,
     systems::{self, actions::ActionUsabilityError, combat::CombatState, movement::MovementError},
 };
@@ -84,7 +84,7 @@ impl EngineState {
         sandbox
     }
 
-    pub fn entity_name(&self, identifier: &EntityIdentifier) -> Name {
+    pub fn entity_name(&self, identifier: &EntityIdentifier) -> String {
         self.entity_census.name(&self.world, identifier)
     }
 
@@ -728,12 +728,7 @@ impl EngineState {
                 systems::spells::release_concentration_on_effect(&self.world, effect);
             }
         }
-        if let Ok(zone) = self.world.get::<&ZoneInstance>(entity) {
-            systems::spells::release_concentration(&self.world, zone.owner(), |concentration| {
-                matches!(concentration, ConcentrationInstance::Zone { zone, .. }
-                    if zone.id() == entity)
-            });
-        }
+        systems::conjured::release_concentration(self, entity);
 
         zone::remove_effects(self, entity);
 

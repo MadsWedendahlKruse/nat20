@@ -5,8 +5,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     components::{
+        actions::targeting::EntityFilter,
         effects::effect::EffectInstanceId,
-        id::{EffectId, EntityIdentifier, ZoneId},
+        id::{EffectId, EntityIdentifier},
         modifier::ModifierSource,
     },
     engine::{action_prompt::ActionExecutionInstanceId, engine_state::EngineState},
@@ -23,10 +24,8 @@ pub enum ConcentrationInstance {
         effect: EffectId,
         instance: EffectInstanceId,
     },
-    Zone {
-        zone: EntityIdentifier,
-        id: ZoneId,
-    },
+    /// Something conjured, which disappears once they're no longer concentrating on it
+    Entity(EntityIdentifier),
 }
 
 impl ConcentrationInstance {
@@ -38,9 +37,15 @@ impl ConcentrationInstance {
                 systems::effects::remove_effect(engine_state, *entity, instance);
             }
 
-            ConcentrationInstance::Zone { zone, .. } => {
-                if let Some(zone) = zone.live_entity(&engine_state.world) {
-                    let _ = engine_state.despawn(zone);
+            ConcentrationInstance::Entity(entity) => {
+                // Creatures leave in their own update instead. They might be attacking right
+                // now, or be one of the targets that made the caster lose concentration.
+                let is_creature =
+                    |entity| EntityFilter::Creatures.matches(&engine_state.world, entity, None);
+                if let Some(entity) = entity.live_entity(&engine_state.world)
+                    && !is_creature(entity)
+                {
+                    let _ = engine_state.despawn(entity);
                 }
             }
         }

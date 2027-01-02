@@ -13,7 +13,7 @@ use crate::{
         ability::AbilityScoreMap,
         actions::{
             action::{ActionCooldownMap, ActionMap, ActionTimeline, DEFAULT_ACTIONS},
-            execution::{ActionExecutor, ExecutionStatus},
+            execution::{ActionExecutor, Executing, ExecutionStatus},
         },
         activity::{ActivityState, ActivityStateTag},
         damage::DamageResistances,
@@ -446,6 +446,14 @@ fn update(engine_state: &mut EngineState, delta_time: f32, entity: Entity) {
             delta_seconds: delta_time,
         };
         systems::time::advance_time(engine_state, entity, time_step);
+
+        // Not in the middle of anything, e.g. if it still has an arrow in the air
+        if engine_state.world.get::<&Executing>(entity).is_err()
+            && systems::conjured::has_ended(&engine_state.world, entity)
+        {
+            let _ = engine_state.despawn(entity);
+            return;
+        }
     }
 
     systems::effects::remove_expired_effects(engine_state, entity);

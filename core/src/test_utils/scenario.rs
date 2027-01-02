@@ -25,7 +25,6 @@ use crate::{
         },
         id::{
             ActionId, ActionVariantId, EffectId, EntityIdentifier, FactionId, ItemId, ResourceId,
-            ZoneId,
         },
         items::{
             equipment::{loadout::Loadout, slots::EquipmentSlot},
@@ -149,8 +148,9 @@ impl Scenario {
             .unwrap_or_else(|| panic!("{handle} has no position"))
     }
 
+    /// Names an entity the scenario didn't spawn itself, e.g. a summoned creature
     #[track_caller]
-    fn add_handle(&mut self, handle: String, entity: Entity) {
+    pub fn add_handle(&mut self, handle: String, entity: Entity) {
         if self.entities.contains_key(&handle) {
             panic!("An entity with handle {handle} already exists in scenario");
         }
@@ -219,6 +219,28 @@ impl Scenario {
         expected.sort();
         actual.sort();
         assert_eq!(actual, expected, "Unexpected items in the world");
+        self
+    }
+
+    /// Everyone in the scenario's encounter, and who has the turn
+    #[track_caller]
+    pub fn assert_turn_order(&self, expected: &[&str], current: &str) -> &Self {
+        let encounter = self
+            .encounter_id
+            .and_then(|id| self.engine_state.encounter(&id))
+            .expect("Scenario has no encounter");
+        let order: Vec<Entity> = encounter
+            .initiative_order()
+            .iter()
+            .map(|(entity, _)| *entity)
+            .collect();
+        let expected: Vec<Entity> = expected.iter().map(|handle| self.entity(handle)).collect();
+        assert_eq!(order, expected, "Unexpected turn order");
+        assert_eq!(
+            encounter.current_entity(),
+            self.entity(current),
+            "Unexpected current turn"
+        );
         self
     }
 
@@ -1533,28 +1555,38 @@ impl ScenarioProbe<'_> {
         d20_check
     }
 
-    /// `id` is the effect or the zone they're concentrating on
+    /// See [`Self::assert_concentration_on`] for zones and summoned creatures
     #[track_caller]
-    pub fn assert_concentration(&mut self, id: &str) -> &mut Self {
+    pub fn assert_concentration(&mut self, effect_id: impl Into<EffectId>) -> &mut Self {
+        let effect_id = effect_id.into();
+        self.assert_concentration_instance(
+            &effect_id,
+            |instance| matches!(instance, ConcentrationInstance::Effect { effect, .. } if *effect == effect_id),
+        )
+    }
+
+    /// For spells that created an entity, rather than applying an effect
+    #[track_caller]
+    pub fn assert_concentration_on(&mut self, entity: Entity) -> &mut Self {
+        let expected =
+            ConcentrationInstance::Entity(EntityIdentifier::from_world(self.world(), entity));
+        self.assert_concentration_instance(&expected, |instance| *instance == expected)
+    }
+
+    #[track_caller]
+    fn assert_concentration_instance(
+        &mut self,
+        expected: &dyn Debug,
+        is_expected: impl Fn(&ConcentrationInstance) -> bool,
+    ) -> &mut Self {
         let spellbook = systems::helpers::get_component::<Spellbook>(self.world(), self.entity());
-        let concentration = spellbook
-            .concentration_tracker()
-            .instances()
-            .iter()
-            .find(|instance| match instance {
-                ConcentrationInstance::Effect { effect, .. } => {
-                    id.parse::<EffectId>().is_ok_and(|id| id == *effect)
-                }
-                ConcentrationInstance::Zone { id: zone, .. } => {
-                    id.parse::<ZoneId>().is_ok_and(|id| id == *zone)
-                }
-            });
+        let instances = spellbook.concentration_tracker().instances();
         assert!(
-            concentration.is_some(),
+            instances.iter().any(is_expected),
             "Expected creature {:?} to be concentrating on {:?}, but it was not found. Current concentration instances: {:#?}",
             self.creature(),
-            id,
-            spellbook.concentration_tracker().instances()
+            expected,
+            instances
         );
         drop(spellbook);
         self
